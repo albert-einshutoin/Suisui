@@ -28,7 +28,6 @@ __pycache__/
 /packaging/sparkle.env
 /packaging/release-evidence.json
 *.local
-Package.resolved
 
 /.claude/
 /.build-xcode/
