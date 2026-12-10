@@ -293,13 +293,13 @@ extension ProjectBoardViewModel {
             guard let approvedMutationRevision = approved.mutationRevision else {
                 throw AssistantQueueStaleReviewError()
             }
+            // A successful queue run has already reloaded the board.
             guard runAssistantQueueItem(
                 id: approved.id,
                 expectedMutationRevision: approvedMutationRevision
             ) else {
                 return
             }
-            load()
             selectedProjectID = selectedTask.projectID
             selectedTaskID = selectedTask.id
             let receipt = executionReceipt

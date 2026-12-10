@@ -2957,6 +2957,50 @@ final class ProjectBoardStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testApprovedAutomationReloadsOriginatingBoardOnce() throws {
+        let stores = try makeStoreBundle()
+        let boardStore = CountingProjectBoardStore(wrapping: stores.board)
+        let assistantQueueStore = SQLiteAssistantQueueStore(connection: stores.connection)
+        let executionReceiptStore = VolatileExecutionReceiptStore()
+        let coordinator = AssistantQueueExecutionCoordinator(
+            queueStore: assistantQueueStore,
+            executor: ActionExecutor(registry: try ToolRegistry(tools: [
+                TaskTool(name: .taskUpdate, store: stores.tasks, projectStore: stores.projects)
+            ])),
+            executionReceiptStore: executionReceiptStore
+        )
+        let originID = UUID()
+        var viewModel: ProjectBoardViewModel!
+        var notificationReloads: [Bool] = []
+        viewModel = ProjectBoardViewModel(
+            store: boardStore,
+            assistantQueueStore: assistantQueueStore,
+            assistantQueueExecutionCoordinator: coordinator,
+            executionReceiptStore: executionReceiptStore,
+            changeSourceID: originID,
+            onChange: { notificationReloads.append(viewModel.reloadAfterChange(from: originID)) }
+        )
+        viewModel.load()
+        let task = try XCTUnwrap(viewModel.createTask(
+            title: "Run single reload task",
+            detail: "Reload the board once after approved automation.",
+            status: .planned,
+            priority: .high
+        ))
+        viewModel.prepareAutomationReviewForSelectedTask()
+        notificationReloads.removeAll()
+        let loadsBeforeRun = boardStore.loadSnapshotCallCount
+
+        viewModel.runApprovedAutomationForSelectedTask()
+
+        let executedTask = try XCTUnwrap(viewModel.snapshot.projects.flatMap(\.tasks).first { $0.id == task.id })
+        XCTAssertEqual(executedTask.status, .inProgress)
+        XCTAssertEqual(boardStore.loadSnapshotCallCount - loadsBeforeRun, 1)
+        XCTAssertFalse(notificationReloads.contains(true))
+        XCTAssertNil(viewModel.errorMessage)
+    }
+
+    @MainActor
     func testApprovedAutomationResolvesDeferredCoordinatorFactoryBeforeAvailabilityGate() throws {
         let stores = try makeStoreBundle()
         let assistantQueueStore = SQLiteAssistantQueueStore(connection: stores.connection)

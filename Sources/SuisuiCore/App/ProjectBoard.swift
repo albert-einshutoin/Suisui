@@ -43,6 +43,9 @@ public final class ProjectBoardViewModel: ObservableObject {
     // raised by that same reload. Keep the result separate from `failure`,
     // which may intentionally represent an earlier recoverable operation.
     private var didLastLoadFail = false
+    /// The failure the last failed load recorded, so a successful retry clears
+    /// only that stale load error and never an unrelated operation failure.
+    private var lastLoadFailure: ProjectBoardFailure?
     @Published public private(set) var failure: ProjectBoardFailure?
     @Published public internal(set) var integrationStatusMessage: String?
     @Published public internal(set) var inboxClassificationFeedback: InboxClassificationFeedback?
@@ -498,7 +501,11 @@ public final class ProjectBoardViewModel: ObservableObject {
     @discardableResult
     public func reloadAfterChange(from sourceID: UUID?) -> Bool {
         guard sourceID != changeSourceID || didLastLoadFail else { return false }
+        let staleLoadFailure = didLastLoadFail ? lastLoadFailure : nil
         load(invalidationReason: didLastLoadFail ? .storeReload : nil)
+        if !didLastLoadFail, let staleLoadFailure, failure == staleLoadFailure {
+            clearFailure()
+        }
         return true
     }
 
@@ -552,6 +559,7 @@ public final class ProjectBoardViewModel: ObservableObject {
                 ?? triageCacheErrorMessage {
                 didLastLoadFail = true
                 recordFailure(.providerFailed(recoverableMessage), retryAction: .load)
+                lastLoadFailure = failure
             } else if failure == nil && failureAtLoadStart == nil {
                 clearFailure()
             }
@@ -563,6 +571,7 @@ public final class ProjectBoardViewModel: ObservableObject {
             } else {
                 recordFailure(.initialLoadFailed(message), retryAction: .load)
             }
+            lastLoadFailure = failure
         }
     }
 
