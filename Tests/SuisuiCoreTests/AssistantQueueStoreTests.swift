@@ -1831,7 +1831,53 @@ final class AssistantQueueStoreTests: XCTestCase {
     }
 
     @MainActor
-    private func makeOriginatingBoardQueueSubject(title: String) throws -> (
+    func testRunAssistantQueueItemKeepsSameMessageSaveErrorRecordedBeforeNotificationRetry() throws {
+        var beforeNotificationReload: ((ProjectBoardViewModel) -> Void)?
+        let subject = try makeOriginatingBoardQueueSubject(
+            title: "Queue task beside an unrelated save failure",
+            beforeNotificationReload: { beforeNotificationReload?($0) }
+        )
+        let approved = try AssistantQueueStateMachine.approve(
+            makeItem(id: "queue-originating-same-message", state: .waitingReview, summary: subject.title),
+            reviewerID: "local-user"
+        )
+        try subject.assistantQueueStore.save(approved)
+        subject.viewModel.load()
+        let loadsBeforeRun = subject.boardStore.loadSnapshotCallCount
+        let failingLoadCallNumber = loadsBeforeRun + 1
+        subject.boardStore.failingLoadCallNumbers = [failingLoadCallNumber]
+        // An unrelated manual save fails with the very same error before the
+        // notification retry, so its failure value equals the load failure.
+        var loadFailure: ProjectBoardFailure?
+        var unrelatedSaveFailure: ProjectBoardFailure?
+        beforeNotificationReload = { viewModel in
+            loadFailure = viewModel.failure
+            subject.boardStore.createTaskError = NSError(
+                domain: "CountingProjectBoardStore",
+                code: failingLoadCallNumber
+            )
+            XCTAssertNil(viewModel.createTask(title: "Unrelated manual task"))
+            unrelatedSaveFailure = viewModel.failure
+        }
+
+        XCTAssertTrue(subject.viewModel.runAssistantQueueItem(
+            id: approved.id,
+            expectedMutationRevision: try XCTUnwrap(approved.mutationRevision)
+        ))
+
+        XCTAssertEqual(subject.notificationReloads(), [true])
+        XCTAssertNotNil(loadFailure)
+        XCTAssertEqual(unrelatedSaveFailure, loadFailure)
+        XCTAssertTrue(subject.viewModel.inboxTasks.contains { $0.title == subject.title })
+        XCTAssertEqual(subject.viewModel.failure, unrelatedSaveFailure)
+        XCTAssertEqual(subject.viewModel.failureActionLabel, String(localized: "Retry"))
+    }
+
+    @MainActor
+    private func makeOriginatingBoardQueueSubject(
+        title: String,
+        beforeNotificationReload: @escaping (ProjectBoardViewModel) -> Void = { _ in }
+    ) throws -> (
         title: String,
         viewModel: ProjectBoardViewModel,
         boardStore: CountingProjectBoardStore,
@@ -1859,7 +1905,10 @@ final class AssistantQueueStoreTests: XCTestCase {
             assistantQueueExecutionCoordinator: coordinator,
             executionReceiptStore: receiptStore,
             changeSourceID: originID,
-            onChange: { reloads.append(viewModel.reloadAfterChange(from: originID)) }
+            onChange: {
+                beforeNotificationReload(viewModel)
+                reloads.append(viewModel.reloadAfterChange(from: originID))
+            }
         )
         return (title, viewModel, boardStore, taskStore, assistantQueueStore, { reloads })
     }

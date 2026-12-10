@@ -793,6 +793,7 @@ final class CountingProjectBoardStore: ProjectBoardStore, @unchecked Sendable {
 
     private(set) var loadSnapshotCallCount = 0
     var failingLoadCallNumbers: Set<Int> = []
+    var createTaskError: Error?
 
     init(snapshot: ProjectBoardSnapshot = ProjectBoardSnapshot(projects: [
         ProjectBoardProject(
@@ -860,7 +861,8 @@ final class CountingProjectBoardStore: ProjectBoardStore, @unchecked Sendable {
     }
 
     func createTask(_ draft: ProjectBoardTaskDraft) throws -> ProjectBoardTask {
-        try wrapped.createTask(draft)
+        if let createTaskError { throw createTaskError }
+        return try wrapped.createTask(draft)
     }
 
     func loadInboxTriageRecords(taskIDs: Set<Int64>) throws -> [Int64: InboxTriageRecord] {
