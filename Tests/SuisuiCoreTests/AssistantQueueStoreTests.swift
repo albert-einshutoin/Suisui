@@ -1738,6 +1738,51 @@ final class AssistantQueueStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testRunAssistantQueueItemShowsCreatedTaskOnOriginatingBoardWithoutManualReload() throws {
+        let connection = try SQLiteConnection(path: ":memory:")
+        try SQLiteMigrationRunner.migrate(connection: connection, migrations: CoreMigrations.current)
+        let taskStore = SQLiteTaskStore(connection: connection)
+        let assistantQueueStore = SQLiteAssistantQueueStore(connection: connection)
+        let receiptStore = VolatileExecutionReceiptStore()
+        let title = "Queue task visible on originating board"
+        let approved = try AssistantQueueStateMachine.approve(
+            makeItem(id: "queue-originating-board", state: .waitingReview, summary: title),
+            reviewerID: "local-user"
+        )
+        try assistantQueueStore.save(approved)
+        let coordinator = AssistantQueueExecutionCoordinator(
+            queueStore: assistantQueueStore,
+            executor: ActionExecutor(registry: try ToolRegistry(tools: [TaskTool(name: .taskCreate, store: taskStore)])),
+            executionReceiptStore: receiptStore
+        )
+        // The originating scene ignores its own change notification after a
+        // successful load, so the run itself must leave the board current.
+        let originID = UUID()
+        var viewModel: ProjectBoardViewModel!
+        var didReloadFromNotification: Bool?
+        viewModel = ProjectBoardViewModel(
+            store: SQLiteProjectBoardStore(connection: connection),
+            assistantQueueStore: assistantQueueStore,
+            assistantQueueExecutionCoordinator: coordinator,
+            executionReceiptStore: receiptStore,
+            changeSourceID: originID,
+            onChange: { didReloadFromNotification = viewModel.reloadAfterChange(from: originID) }
+        )
+        viewModel.load()
+
+        XCTAssertTrue(viewModel.runAssistantQueueItem(
+            id: approved.id,
+            expectedMutationRevision: try XCTUnwrap(approved.mutationRevision)
+        ))
+
+        XCTAssertTrue(try taskStore.listAll().contains { $0.title == title })
+        XCTAssertEqual(didReloadFromNotification, false)
+        XCTAssertTrue(viewModel.inboxTasks.contains { $0.title == title })
+        XCTAssertEqual(viewModel.integrationStatusMessage, "Executed Assistant Queue item.")
+        XCTAssertNil(viewModel.errorMessage)
+    }
+
+    @MainActor
     func testProjectBoardViewModelApproveAndRunUsesFreshApprovalRevision() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("alpha-execution-\(UUID().uuidString)/ledger.json")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }

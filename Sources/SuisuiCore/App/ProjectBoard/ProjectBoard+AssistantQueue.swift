@@ -470,10 +470,13 @@ extension ProjectBoardViewModel {
                 expectedMutationRevision: expectedMutationRevision
             )
             recordPublicAlphaExecution(result.receipt, isRecovery: false)
-            _ = refreshAssistantQueueSnapshot()
+            // The executed plan can write board data (for example a new task).
+            // This scene skips its own change notification after a successful
+            // load, so reload here like every other board write path.
+            load()
             refreshExecutionReceiptHistorySnapshot()
             if result.item.state == .done {
-                recordOperationFailure(nil)
+                clearErrorAfterSuccessfulLoad()
                 integrationStatusMessage = "Executed Assistant Queue item."
                 onChange()
                 return true
