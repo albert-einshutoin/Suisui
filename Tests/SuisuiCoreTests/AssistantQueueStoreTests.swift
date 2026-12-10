@@ -1738,6 +1738,182 @@ final class AssistantQueueStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testRunAssistantQueueItemShowsCreatedTaskOnOriginatingBoardWithoutManualReload() throws {
+        let connection = try SQLiteConnection(path: ":memory:")
+        try SQLiteMigrationRunner.migrate(connection: connection, migrations: CoreMigrations.current)
+        let taskStore = SQLiteTaskStore(connection: connection)
+        let assistantQueueStore = SQLiteAssistantQueueStore(connection: connection)
+        let receiptStore = VolatileExecutionReceiptStore()
+        let title = "Queue task visible on originating board"
+        let approved = try AssistantQueueStateMachine.approve(
+            makeItem(id: "queue-originating-board", state: .waitingReview, summary: title),
+            reviewerID: "local-user"
+        )
+        try assistantQueueStore.save(approved)
+        let coordinator = AssistantQueueExecutionCoordinator(
+            queueStore: assistantQueueStore,
+            executor: ActionExecutor(registry: try ToolRegistry(tools: [TaskTool(name: .taskCreate, store: taskStore)])),
+            executionReceiptStore: receiptStore
+        )
+        // The originating scene ignores its own change notification after a
+        // successful load, so the run itself must leave the board current.
+        let originID = UUID()
+        var viewModel: ProjectBoardViewModel!
+        var didReloadFromNotification: Bool?
+        let boardStore = CountingProjectBoardStore(wrapping: SQLiteProjectBoardStore(connection: connection))
+        viewModel = ProjectBoardViewModel(
+            store: boardStore,
+            assistantQueueStore: assistantQueueStore,
+            assistantQueueExecutionCoordinator: coordinator,
+            executionReceiptStore: receiptStore,
+            changeSourceID: originID,
+            onChange: { didReloadFromNotification = viewModel.reloadAfterChange(from: originID) }
+        )
+        viewModel.load()
+        let loadsBeforeRun = boardStore.loadSnapshotCallCount
+
+        XCTAssertTrue(viewModel.runAssistantQueueItem(
+            id: approved.id,
+            expectedMutationRevision: try XCTUnwrap(approved.mutationRevision)
+        ))
+
+        XCTAssertTrue(try taskStore.listAll().contains { $0.title == title })
+        XCTAssertEqual(didReloadFromNotification, false)
+        XCTAssertEqual(boardStore.loadSnapshotCallCount - loadsBeforeRun, 1)
+        XCTAssertTrue(viewModel.inboxTasks.contains { $0.title == title })
+        XCTAssertEqual(viewModel.integrationStatusMessage, "Executed Assistant Queue item.")
+        XCTAssertNil(viewModel.errorMessage)
+    }
+
+    @MainActor
+    func testApproveAndRunAssistantQueueItemShowsCreatedTaskOnOriginatingBoardWithOneLoad() throws {
+        let subject = try makeOriginatingBoardQueueSubject(title: "Approve and run task visible on originating board")
+        let waiting = makeItem(id: "queue-originating-approve-and-run", state: .waitingReview, summary: subject.title)
+        try subject.assistantQueueStore.save(waiting)
+        subject.viewModel.load()
+        let loadsBeforeRun = subject.boardStore.loadSnapshotCallCount
+
+        XCTAssertTrue(subject.viewModel.approveAndRunAssistantQueueItem(
+            id: waiting.id,
+            expectedMutationRevision: try XCTUnwrap(waiting.mutationRevision)
+        ))
+
+        XCTAssertTrue(try subject.taskStore.listAll().contains { $0.title == subject.title })
+        XCTAssertTrue(subject.viewModel.inboxTasks.contains { $0.title == subject.title })
+        XCTAssertEqual(subject.boardStore.loadSnapshotCallCount - loadsBeforeRun, 1)
+        XCTAssertNil(subject.viewModel.errorMessage)
+    }
+
+    @MainActor
+    func testRunAssistantQueueItemClearsLoadErrorWhenNotificationRetrySucceeds() throws {
+        let subject = try makeOriginatingBoardQueueSubject(title: "Queue task recovered by retry load")
+        let approved = try AssistantQueueStateMachine.approve(
+            makeItem(id: "queue-originating-retry", state: .waitingReview, summary: subject.title),
+            reviewerID: "local-user"
+        )
+        try subject.assistantQueueStore.save(approved)
+        subject.viewModel.load()
+        let loadsBeforeRun = subject.boardStore.loadSnapshotCallCount
+        // Only the post-run load fails; the board's own change notification
+        // retries it and that retry succeeds.
+        subject.boardStore.failingLoadCallNumbers = [loadsBeforeRun + 1]
+
+        XCTAssertTrue(subject.viewModel.runAssistantQueueItem(
+            id: approved.id,
+            expectedMutationRevision: try XCTUnwrap(approved.mutationRevision)
+        ))
+
+        XCTAssertEqual(subject.notificationReloads(), [true])
+        XCTAssertEqual(subject.boardStore.loadSnapshotCallCount - loadsBeforeRun, 2)
+        XCTAssertTrue(subject.viewModel.inboxTasks.contains { $0.title == subject.title })
+        XCTAssertNil(subject.viewModel.failure)
+        XCTAssertNil(subject.viewModel.errorMessage)
+    }
+
+    @MainActor
+    func testRunAssistantQueueItemKeepsSameMessageSaveErrorRecordedBeforeNotificationRetry() throws {
+        var beforeNotificationReload: ((ProjectBoardViewModel) -> Void)?
+        let subject = try makeOriginatingBoardQueueSubject(
+            title: "Queue task beside an unrelated save failure",
+            beforeNotificationReload: { beforeNotificationReload?($0) }
+        )
+        let approved = try AssistantQueueStateMachine.approve(
+            makeItem(id: "queue-originating-same-message", state: .waitingReview, summary: subject.title),
+            reviewerID: "local-user"
+        )
+        try subject.assistantQueueStore.save(approved)
+        subject.viewModel.load()
+        let loadsBeforeRun = subject.boardStore.loadSnapshotCallCount
+        let failingLoadCallNumber = loadsBeforeRun + 1
+        subject.boardStore.failingLoadCallNumbers = [failingLoadCallNumber]
+        // An unrelated manual save fails with the very same error before the
+        // notification retry, so its failure value equals the load failure.
+        var loadFailure: ProjectBoardFailure?
+        var unrelatedSaveFailure: ProjectBoardFailure?
+        beforeNotificationReload = { viewModel in
+            loadFailure = viewModel.failure
+            subject.boardStore.createTaskError = NSError(
+                domain: "CountingProjectBoardStore",
+                code: failingLoadCallNumber
+            )
+            XCTAssertNil(viewModel.createTask(title: "Unrelated manual task"))
+            unrelatedSaveFailure = viewModel.failure
+        }
+
+        XCTAssertTrue(subject.viewModel.runAssistantQueueItem(
+            id: approved.id,
+            expectedMutationRevision: try XCTUnwrap(approved.mutationRevision)
+        ))
+
+        XCTAssertEqual(subject.notificationReloads(), [true])
+        XCTAssertNotNil(loadFailure)
+        XCTAssertEqual(unrelatedSaveFailure, loadFailure)
+        XCTAssertTrue(subject.viewModel.inboxTasks.contains { $0.title == subject.title })
+        XCTAssertEqual(subject.viewModel.failure, unrelatedSaveFailure)
+        XCTAssertEqual(subject.viewModel.failureActionLabel, String(localized: "Retry"))
+    }
+
+    @MainActor
+    private func makeOriginatingBoardQueueSubject(
+        title: String,
+        beforeNotificationReload: @escaping (ProjectBoardViewModel) -> Void = { _ in }
+    ) throws -> (
+        title: String,
+        viewModel: ProjectBoardViewModel,
+        boardStore: CountingProjectBoardStore,
+        taskStore: SQLiteTaskStore,
+        assistantQueueStore: SQLiteAssistantQueueStore,
+        notificationReloads: () -> [Bool]
+    ) {
+        let connection = try SQLiteConnection(path: ":memory:")
+        try SQLiteMigrationRunner.migrate(connection: connection, migrations: CoreMigrations.current)
+        let taskStore = SQLiteTaskStore(connection: connection)
+        let assistantQueueStore = SQLiteAssistantQueueStore(connection: connection)
+        let receiptStore = VolatileExecutionReceiptStore()
+        let coordinator = AssistantQueueExecutionCoordinator(
+            queueStore: assistantQueueStore,
+            executor: ActionExecutor(registry: try ToolRegistry(tools: [TaskTool(name: .taskCreate, store: taskStore)])),
+            executionReceiptStore: receiptStore
+        )
+        let boardStore = CountingProjectBoardStore(wrapping: SQLiteProjectBoardStore(connection: connection))
+        let originID = UUID()
+        var viewModel: ProjectBoardViewModel!
+        var reloads: [Bool] = []
+        viewModel = ProjectBoardViewModel(
+            store: boardStore,
+            assistantQueueStore: assistantQueueStore,
+            assistantQueueExecutionCoordinator: coordinator,
+            executionReceiptStore: receiptStore,
+            changeSourceID: originID,
+            onChange: {
+                beforeNotificationReload(viewModel)
+                reloads.append(viewModel.reloadAfterChange(from: originID))
+            }
+        )
+        return (title, viewModel, boardStore, taskStore, assistantQueueStore, { reloads })
+    }
+
+    @MainActor
     func testProjectBoardViewModelApproveAndRunUsesFreshApprovalRevision() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("alpha-execution-\(UUID().uuidString)/ledger.json")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
