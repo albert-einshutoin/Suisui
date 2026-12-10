@@ -511,6 +511,18 @@ mcp_evidence_source_commit() {
   fi
 }
 
+mcp_evidence_source_content() {
+  local source_ref="${SUISUI_MCP_SOURCE_REF:-HEAD}"
+
+  # Isolated report fixtures copy only this script, so they cannot compute the
+  # content digest; production checkouts always have the shared helper.
+  if ! declare -F mcp_evidence_source_content_for_ref >/dev/null; then
+    printf "unknown"
+  elif ! mcp_evidence_source_content_for_ref "$ROOT_DIR" "$source_ref"; then
+    printf "unknown"
+  fi
+}
+
 manual_release_evidence_source_commit() {
   local commit
   # Manual evidence is committed after the review pass, so HEAD would make the
@@ -3888,6 +3900,12 @@ else
       blocker "MCP compliance verifier output source commit does not match current MCP source commit: expected $expected_mcp_source_commit"
       mcp_runtime_missing_marker_count=$((mcp_runtime_missing_marker_count + 1))
     fi
+    mcp_runtime_source_content="$(normalize_markdown_context_value "$(markdown_context_value "$mcp_runtime_evidence_file" "Source content")")"
+    expected_mcp_source_content="$(mcp_evidence_source_content)"
+    if [[ "$expected_mcp_source_content" != "unknown" && "$mcp_runtime_source_content" != "$expected_mcp_source_content" ]]; then
+      blocker "MCP compliance verifier output source content does not match current MCP source content: expected $expected_mcp_source_content"
+      mcp_runtime_missing_marker_count=$((mcp_runtime_missing_marker_count + 1))
+    fi
 
     if [[ "$mcp_runtime_missing_marker_count" -eq 0 ]]; then
       printf "OK: MCP compliance verifier passed\n"
@@ -3908,12 +3926,16 @@ else
     fi
   done
   mcp_evidence_source_commit_value="$(normalize_markdown_context_value "$(markdown_context_value "$mcp_evidence_file" "Source commit")")"
-  expected_mcp_source_commit="$(mcp_evidence_source_commit)"
+  mcp_evidence_source_content_value="$(normalize_markdown_context_value "$(markdown_context_value "$mcp_evidence_file" "Source content")")"
+  expected_mcp_source_content="$(mcp_evidence_source_content)"
+  # Tracked evidence is generated on a PR branch and then squash-merged, so its
+  # source commit can never name a commit on main. The commit stays as
+  # provenance; freshness is proven by the MCP source content digest instead.
   if [[ -z "$mcp_evidence_source_commit_value" ]]; then
     blocker "MCP Inspector evidence is missing source commit"
     mcp_missing_marker_count=$((mcp_missing_marker_count + 1))
-  elif [[ "$expected_mcp_source_commit" != "unknown" && "$mcp_evidence_source_commit_value" != "$expected_mcp_source_commit" ]]; then
-    blocker "MCP Inspector evidence source commit does not match current MCP source commit: expected $expected_mcp_source_commit"
+  elif [[ "$expected_mcp_source_content" != "unknown" && "$mcp_evidence_source_content_value" != "$expected_mcp_source_content" ]]; then
+    blocker "MCP Inspector evidence source content does not match current MCP source content: expected $expected_mcp_source_content"
     mcp_missing_marker_count=$((mcp_missing_marker_count + 1))
   fi
   if [[ "$mcp_missing_marker_count" -eq 0 ]]; then
