@@ -16567,6 +16567,53 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertFalse(result.output.contains("READY: runtime, task checklist, automated proof gates, and release environment gates passed."))
     }
 
+    func testReleaseReadinessReportLegacyMCPEvidenceFallbackBlocksUnresolvableSourceRef() throws {
+        // Codex repro on 5d37b26: without the shared helper, the legacy commit
+        // fallback ignored SUISUI_MCP_SOURCE_REF and compared against HEAD.
+        let currentShortCommit = try currentShortGitCommit()
+        let legacyEvidence = try legacyMCPInspectorEvidence(sourceCommit: currentShortCommit)
+
+        let invalidRef = try runLegacyMCPEvidenceFixture(
+            name: "invalid-ref",
+            trackedEvidence: legacyEvidence,
+            environment: ["SUISUI_MCP_SOURCE_REF": "definitely-invalid"]
+        )
+        XCTAssertNotEqual(invalidRef.exitCode, 0)
+        XCTAssertTrue(
+            invalidRef.output.contains("MCP Inspector evidence source commit could not be resolved for SUISUI_MCP_SOURCE_REF: definitely-invalid"),
+            invalidRef.output
+        )
+        XCTAssertFalse(invalidRef.output.contains("OK: MCP Inspector evidence covers"), invalidRef.output)
+
+        let resolvedRef = try runLegacyMCPEvidenceFixture(
+            name: "resolved-ref",
+            trackedEvidence: legacyEvidence,
+            environment: ["SUISUI_MCP_SOURCE_REF": currentShortCommit]
+        )
+        XCTAssertTrue(resolvedRef.output.contains("OK: MCP Inspector evidence covers"), resolvedRef.output)
+
+        let noRef = try runLegacyMCPEvidenceFixture(name: "no-ref", trackedEvidence: legacyEvidence)
+        XCTAssertTrue(noRef.output.contains("OK: MCP Inspector evidence covers"), noRef.output)
+    }
+
+    func testReleaseReadinessReportBlocksEmptyMCPInspectorEvidenceSourceContent() throws {
+        // Codex repro on 5d37b26: an empty digest line was treated like a missing
+        // line, so the legacy commit fallback accepted the evidence.
+        let currentShortCommit = try currentShortGitCommit()
+        for emptyLine in ["- Source content: ``", "- Source content:   "] {
+            let evidence = try legacyMCPInspectorEvidence(sourceCommit: currentShortCommit)
+                .replacingOccurrences(
+                    of: "- Source commit: `\(currentShortCommit)`",
+                    with: "- Source commit: `\(currentShortCommit)`\n\(emptyLine)"
+                )
+            let result = try runLegacyMCPEvidenceFixture(name: "empty-content", trackedEvidence: evidence)
+
+            XCTAssertNotEqual(result.exitCode, 0)
+            XCTAssertTrue(result.output.contains("MCP Inspector evidence source content is empty"), result.output)
+            XCTAssertFalse(result.output.contains("OK: MCP Inspector evidence covers"), result.output)
+        }
+    }
+
     func testReleaseReadinessReportFailsWhenMCPComplianceReviewIsIncomplete() throws {
         let fixtureRoot = packageRoot()
             .appendingPathComponent(".build/test-release-readiness-incomplete-mcp-compliance-review", isDirectory: true)
@@ -17310,6 +17357,77 @@ final class ReleasePipelineTests: XCTestCase {
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         XCTAssertEqual(process.terminationStatus, 0, output)
         return output
+    }
+
+    /// Tracked MCP evidence in the pre-digest format: every required marker,
+    /// a `Source commit`, and no `Source content` line.
+    private func legacyMCPInspectorEvidence(sourceCommit: String) throws -> String {
+        let tracked = try readPackageFile("docs/release/evidence/mcp-inspector.md")
+        let withoutContent = tracked.replacingOccurrences(
+            of: #"- Source content: `[0-9a-f]{40}`\n"#,
+            with: "",
+            options: .regularExpression
+        )
+        XCTAssertNotEqual(withoutContent, tracked)
+        return withoutContent.replacingOccurrences(
+            of: #"- Source commit: `[0-9a-f]+`"#,
+            with: "- Source commit: `\(sourceCommit)`",
+            options: .regularExpression
+        )
+    }
+
+    /// Runs the real release readiness report in a fixture that copies only the
+    /// report script (no shared MCP provenance helper), like the legacy fixtures.
+    private func runLegacyMCPEvidenceFixture(
+        name: String,
+        trackedEvidence: String,
+        environment: [String: String] = [:]
+    ) throws -> (exitCode: Int32, output: String) {
+        let fixtureRoot = packageRoot()
+            .appendingPathComponent(".build/test-release-readiness-legacy-mcp-\(name)", isDirectory: true)
+        let scriptDirectory = fixtureRoot.appendingPathComponent("script", isDirectory: true)
+        let tasksDirectory = fixtureRoot.appendingPathComponent("tasks", isDirectory: true)
+        let docsDirectory = fixtureRoot.appendingPathComponent("docs", isDirectory: true)
+        let evidenceDirectory = docsDirectory
+            .appendingPathComponent("release", isDirectory: true)
+            .appendingPathComponent("evidence", isDirectory: true)
+        let reportURL = scriptDirectory.appendingPathComponent("release_readiness_report.sh")
+        let preflightURL = scriptDirectory.appendingPathComponent("verify_release_environment.sh")
+        let mcpVerifierURL = scriptDirectory.appendingPathComponent("verify_mcp_compliance.sh")
+
+        try? FileManager.default.removeItem(at: fixtureRoot)
+        for directory in [scriptDirectory, tasksDirectory, evidenceDirectory] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        defer { try? FileManager.default.removeItem(at: fixtureRoot) }
+
+        try trackedEvidence.write(to: evidenceDirectory.appendingPathComponent("mcp-inspector.md"), atomically: true, encoding: .utf8)
+        try readPackageFile("docs/mcp-compliance.md")
+            .write(to: docsDirectory.appendingPathComponent("mcp-compliance.md"), atomically: true, encoding: .utf8)
+        try readPackageFile("script/release_readiness_report.sh")
+            .write(to: reportURL, atomically: true, encoding: .utf8)
+        try """
+        #!/usr/bin/env bash
+        set -euo pipefail
+        printf "preflight ok\\n"
+        """.write(to: preflightURL, atomically: true, encoding: .utf8)
+        try """
+        #!/usr/bin/env bash
+        set -euo pipefail
+        cat >"${SUISUI_MCP_EVIDENCE_FILE:?}" <<'EOF'
+        \(trackedEvidence)
+        EOF
+        printf "MCP compliance evidence written to %s\\n" "$SUISUI_MCP_EVIDENCE_FILE"
+        """.write(to: mcpVerifierURL, atomically: true, encoding: .utf8)
+        try "- [x] fixture phase is complete\n"
+            .write(to: tasksDirectory.appendingPathComponent("Phase0.md"), atomically: true, encoding: .utf8)
+        try "- [x] fixture readme has no template blockers\n"
+            .write(to: tasksDirectory.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+        for url in [reportURL, preflightURL, mcpVerifierURL] {
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+
+        return try runTool(["bash", reportURL.path], environment: environment)
     }
 
     private func currentShortGitCommit() throws -> String {
@@ -18549,7 +18667,11 @@ final class ReleasePipelineTests: XCTestCase {
         isolatedEnvironment.merge(environment) { _, new in new }
         // Release-machine config is intentionally gitignored. Keep script fixtures
         // deterministic when a contributor runs the suite on that configured machine.
-        process.environment = ProcessInfo.processInfo.environment.merging(isolatedEnvironment) { _, new in new }
+        var inheritedEnvironment = ProcessInfo.processInfo.environment
+        // CI exports SUISUI_MCP_SOURCE_REF (the PR head) for the real verifier.
+        // Report fixtures model "no ref requested" unless a test passes one.
+        inheritedEnvironment.removeValue(forKey: "SUISUI_MCP_SOURCE_REF")
+        process.environment = inheritedEnvironment.merging(isolatedEnvironment) { _, new in new }
 
         let output = Pipe()
         process.standardOutput = output

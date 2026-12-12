@@ -502,10 +502,15 @@ mcp_evidence_source_commit() {
 
   # Production checkouts share the verifier's fail-closed provenance resolver.
   # Isolated report fixtures intentionally copy only this script; their fallback
-  # preserves the fixture's historical HEAD behavior without weakening the real
-  # verifier, which requires the shared helper and blocks when it is unavailable.
+  # keeps the historical HEAD behavior when no ref is requested, but a requested
+  # ref must resolve and is compared as-is so an unknown ref can never pass.
   if ! declare -F mcp_evidence_source_commit_for_ref >/dev/null; then
-    source_commit
+    if [[ -z "${SUISUI_MCP_SOURCE_REF:-}" ]]; then
+      source_commit
+    else
+      release_git -C "$ROOT_DIR" rev-parse --quiet --verify --short \
+        --end-of-options "${SUISUI_MCP_SOURCE_REF}^{commit}" 2>/dev/null || printf "unknown"
+    fi
   elif ! mcp_evidence_source_commit_for_ref "$ROOT_DIR" "$source_ref"; then
     printf "unknown"
   fi
@@ -3943,6 +3948,12 @@ else
   if [[ -z "$mcp_evidence_source_commit_value" ]]; then
     blocker "MCP Inspector evidence is missing source commit"
     mcp_missing_marker_count=$((mcp_missing_marker_count + 1))
+  elif [[ -z "$mcp_evidence_source_content_value" ]] &&
+    grep -Eq '^(- )?Source content:' "$mcp_evidence_file"; then
+    # A present-but-empty digest line is malformed evidence, not legacy
+    # evidence, so it must not reach the commit fallback below.
+    blocker "MCP Inspector evidence source content is empty"
+    mcp_missing_marker_count=$((mcp_missing_marker_count + 1))
   elif [[ "$expected_mcp_source_content" == "unknown" ]]; then
     blocker "MCP Inspector evidence source content could not be computed for SUISUI_MCP_SOURCE_REF: ${SUISUI_MCP_SOURCE_REF:-HEAD}"
     mcp_missing_marker_count=$((mcp_missing_marker_count + 1))
@@ -3957,7 +3968,7 @@ else
   else
     expected_mcp_source_commit="$(mcp_evidence_source_commit)"
     if [[ "$expected_mcp_source_commit" == "unknown" ]]; then
-      blocker "MCP Inspector evidence source commit could not be resolved"
+      blocker "MCP Inspector evidence source commit could not be resolved for SUISUI_MCP_SOURCE_REF: ${SUISUI_MCP_SOURCE_REF:-HEAD}"
       mcp_missing_marker_count=$((mcp_missing_marker_count + 1))
     elif [[ "$mcp_evidence_source_commit_value" != "$expected_mcp_source_commit" ]]; then
       blocker "MCP Inspector evidence source commit does not match current MCP source commit: expected $expected_mcp_source_commit"
