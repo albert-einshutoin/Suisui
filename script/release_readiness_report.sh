@@ -515,9 +515,11 @@ mcp_evidence_source_content() {
   local source_ref="${SUISUI_MCP_SOURCE_REF:-HEAD}"
 
   # Isolated report fixtures copy only this script, so they cannot compute the
-  # content digest; production checkouts always have the shared helper.
+  # content digest ("unavailable"). Production checkouts always have the shared
+  # helper; there an unresolvable ref or unhashable source is "unknown", which
+  # callers must treat as a blocker rather than skip.
   if ! declare -F mcp_evidence_source_content_for_ref >/dev/null; then
-    printf "unknown"
+    printf "unavailable"
   elif ! mcp_evidence_source_content_for_ref "$ROOT_DIR" "$source_ref"; then
     printf "unknown"
   fi
@@ -3902,7 +3904,10 @@ else
     fi
     mcp_runtime_source_content="$(normalize_markdown_context_value "$(markdown_context_value "$mcp_runtime_evidence_file" "Source content")")"
     expected_mcp_source_content="$(mcp_evidence_source_content)"
-    if [[ "$expected_mcp_source_content" != "unknown" && "$mcp_runtime_source_content" != "$expected_mcp_source_content" ]]; then
+    if [[ "$expected_mcp_source_content" == "unknown" ]]; then
+      blocker "MCP compliance verifier output source content could not be checked for SUISUI_MCP_SOURCE_REF: ${SUISUI_MCP_SOURCE_REF:-HEAD}"
+      mcp_runtime_missing_marker_count=$((mcp_runtime_missing_marker_count + 1))
+    elif [[ "$expected_mcp_source_content" != "unavailable" && "$mcp_runtime_source_content" != "$expected_mcp_source_content" ]]; then
       blocker "MCP compliance verifier output source content does not match current MCP source content: expected $expected_mcp_source_content"
       mcp_runtime_missing_marker_count=$((mcp_runtime_missing_marker_count + 1))
     fi
@@ -3929,21 +3934,32 @@ else
   mcp_evidence_source_content_value="$(normalize_markdown_context_value "$(markdown_context_value "$mcp_evidence_file" "Source content")")"
   expected_mcp_source_content="$(mcp_evidence_source_content)"
   # Tracked evidence is generated on a PR branch and then squash-merged, so its
-  # source commit can never name a commit on main. When the shared helper can
-  # compute the MCP source content digest, freshness is proven by content and
-  # the commit stays as provenance. Without the digest (isolated fixtures or a
-  # helper failure), the previous commit comparison still fails closed.
+  # source commit can never name a commit on main: freshness is proven by the
+  # MCP source content digest and the commit stays as provenance. If the shared
+  # helper cannot compute the digest (for example an unresolvable
+  # SUISUI_MCP_SOURCE_REF), freshness is unproven and blocks. Only isolated
+  # fixtures without the helper fall back to the commit comparison, only for
+  # evidence that carries no digest, and an unresolved commit blocks there too.
   if [[ -z "$mcp_evidence_source_commit_value" ]]; then
     blocker "MCP Inspector evidence is missing source commit"
     mcp_missing_marker_count=$((mcp_missing_marker_count + 1))
-  elif [[ "$expected_mcp_source_content" != "unknown" ]]; then
+  elif [[ "$expected_mcp_source_content" == "unknown" ]]; then
+    blocker "MCP Inspector evidence source content could not be computed for SUISUI_MCP_SOURCE_REF: ${SUISUI_MCP_SOURCE_REF:-HEAD}"
+    mcp_missing_marker_count=$((mcp_missing_marker_count + 1))
+  elif [[ "$expected_mcp_source_content" != "unavailable" ]]; then
     if [[ "$mcp_evidence_source_content_value" != "$expected_mcp_source_content" ]]; then
       blocker "MCP Inspector evidence source content does not match current MCP source content: expected $expected_mcp_source_content"
       mcp_missing_marker_count=$((mcp_missing_marker_count + 1))
     fi
+  elif [[ -n "$mcp_evidence_source_content_value" ]]; then
+    blocker "MCP Inspector evidence source content cannot be verified without script/mcp_source_provenance.sh"
+    mcp_missing_marker_count=$((mcp_missing_marker_count + 1))
   else
     expected_mcp_source_commit="$(mcp_evidence_source_commit)"
-    if [[ "$expected_mcp_source_commit" != "unknown" && "$mcp_evidence_source_commit_value" != "$expected_mcp_source_commit" ]]; then
+    if [[ "$expected_mcp_source_commit" == "unknown" ]]; then
+      blocker "MCP Inspector evidence source commit could not be resolved"
+      mcp_missing_marker_count=$((mcp_missing_marker_count + 1))
+    elif [[ "$mcp_evidence_source_commit_value" != "$expected_mcp_source_commit" ]]; then
       blocker "MCP Inspector evidence source commit does not match current MCP source commit: expected $expected_mcp_source_commit"
       mcp_missing_marker_count=$((mcp_missing_marker_count + 1))
     fi

@@ -121,7 +121,7 @@ final class MCPInspectorEvidenceTests: XCTestCase {
 
         let script = """
         set -euo pipefail
-        g() { /usr/bin/git -c user.name=t -c user.email=t@example.invalid -c init.defaultBranch=main "$@"; }
+        g() { /usr/bin/git -c user.name=t -c user.email=nobody -c init.defaultBranch=main "$@"; }
         g init -q .
         printf 'base\\n' > \(composition)
         g add -A && g commit -qm base

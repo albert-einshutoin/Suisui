@@ -16483,6 +16483,90 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertFalse(result.output.contains("READY: runtime, task checklist, automated proof gates, and release environment gates passed."))
     }
 
+    func testReleaseReadinessReportBlocksStaleMCPInspectorEvidenceWhenSourceRefIsInvalid() throws {
+        // Codex repro on 2b07fc4: with the shared provenance helper present, an
+        // unresolvable SUISUI_MCP_SOURCE_REF made both the content digest and the
+        // source commit "unknown", and the tracked-evidence check returned OK.
+        let fixtureRoot = packageRoot()
+            .appendingPathComponent(".build/test-release-readiness-invalid-mcp-source-ref", isDirectory: true)
+        let scriptDirectory = fixtureRoot.appendingPathComponent("script", isDirectory: true)
+        let trustedBinDirectory = fixtureRoot.appendingPathComponent("ci/trusted-bin", isDirectory: true)
+        let tasksDirectory = fixtureRoot.appendingPathComponent("tasks", isDirectory: true)
+        let docsDirectory = fixtureRoot.appendingPathComponent("docs", isDirectory: true)
+        let evidenceDirectory = docsDirectory
+            .appendingPathComponent("release", isDirectory: true)
+            .appendingPathComponent("evidence", isDirectory: true)
+        let reportURL = scriptDirectory.appendingPathComponent("release_readiness_report.sh")
+        let provenanceURL = scriptDirectory.appendingPathComponent("mcp_source_provenance.sh")
+        let trustedGitURL = trustedBinDirectory.appendingPathComponent("git")
+        let preflightURL = scriptDirectory.appendingPathComponent("verify_release_environment.sh")
+        let mcpVerifierURL = scriptDirectory.appendingPathComponent("verify_mcp_compliance.sh")
+
+        try? FileManager.default.removeItem(at: fixtureRoot)
+        for directory in [scriptDirectory, trustedBinDirectory, tasksDirectory, evidenceDirectory] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        defer { try? FileManager.default.removeItem(at: fixtureRoot) }
+
+        let trackedEvidence = try readPackageFile("docs/release/evidence/mcp-inspector.md")
+        let contentLinePattern = #"- Source content: `[0-9a-f]{40}`"#
+        XCTAssertNotNil(trackedEvidence.range(of: contentLinePattern, options: .regularExpression))
+        let staleTrackedEvidence = trackedEvidence.replacingOccurrences(
+            of: contentLinePattern,
+            with: "- Source content: `\(String(repeating: "0", count: 40))`",
+            options: .regularExpression
+        )
+
+        try staleTrackedEvidence.write(to: evidenceDirectory.appendingPathComponent("mcp-inspector.md"), atomically: true, encoding: .utf8)
+        try readPackageFile("docs/mcp-compliance.md")
+            .write(to: docsDirectory.appendingPathComponent("mcp-compliance.md"), atomically: true, encoding: .utf8)
+        try readPackageFile("script/release_readiness_report.sh")
+            .write(to: reportURL, atomically: true, encoding: .utf8)
+        try readPackageFile("script/mcp_source_provenance.sh")
+            .write(to: provenanceURL, atomically: true, encoding: .utf8)
+        try readPackageFile("ci/trusted-bin/git")
+            .write(to: trustedGitURL, atomically: true, encoding: .utf8)
+        try """
+        #!/usr/bin/env bash
+        set -euo pipefail
+        printf "preflight ok\\n"
+        """.write(to: preflightURL, atomically: true, encoding: .utf8)
+        try """
+        #!/usr/bin/env bash
+        set -euo pipefail
+        cat >"${SUISUI_MCP_EVIDENCE_FILE:?}" <<'EOF'
+        \(staleTrackedEvidence)
+        EOF
+        printf "MCP compliance evidence written to %s\\n" "$SUISUI_MCP_EVIDENCE_FILE"
+        """.write(to: mcpVerifierURL, atomically: true, encoding: .utf8)
+        try "- [x] fixture phase is complete\n"
+            .write(to: tasksDirectory.appendingPathComponent("Phase0.md"), atomically: true, encoding: .utf8)
+        try "- [x] fixture readme has no template blockers\n"
+            .write(to: tasksDirectory.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+        for url in [reportURL, provenanceURL, trustedGitURL, preflightURL, mcpVerifierURL] {
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+
+        let git = ["git", "-C", fixtureRoot.path, "-c", "user.name=fixture", "-c", "user.email=nobody"]
+        XCTAssertEqual(try runTool(git + ["init", "-q"]).exitCode, 0)
+        XCTAssertEqual(try runTool(git + ["add", "."]).exitCode, 0)
+        XCTAssertEqual(try runTool(git + ["commit", "-qm", "fixture"]).exitCode, 0)
+
+        let result = try runTool(
+            ["bash", reportURL.path],
+            environment: ["SUISUI_MCP_SOURCE_REF": "definitely-invalid"]
+        )
+
+        XCTAssertNotEqual(result.exitCode, 0)
+        XCTAssertTrue(result.output.contains("== MCP Inspector evidence =="), result.output)
+        XCTAssertTrue(
+            result.output.contains("MCP Inspector evidence source content could not be computed for SUISUI_MCP_SOURCE_REF: definitely-invalid"),
+            result.output
+        )
+        XCTAssertFalse(result.output.contains("OK: MCP Inspector evidence covers"), result.output)
+        XCTAssertFalse(result.output.contains("READY: runtime, task checklist, automated proof gates, and release environment gates passed."))
+    }
+
     func testReleaseReadinessReportFailsWhenMCPComplianceReviewIsIncomplete() throws {
         let fixtureRoot = packageRoot()
             .appendingPathComponent(".build/test-release-readiness-incomplete-mcp-compliance-review", isDirectory: true)
