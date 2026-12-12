@@ -6415,12 +6415,84 @@ final class ProjectBoardStoreTests: XCTestCase {
             .needsAttention(reason: "Execution outcome is unknown.")
         )
 
+        XCTAssertTrue(viewModel.scheduleCalendarApplyMayHaveEarlierWrites)
+
         try assistantQueueStore.save(try AssistantQueueStateMachine.rejectForReview(blocked))
         viewModel.load()
-        XCTAssertEqual(
-            viewModel.scheduleCalendarApplyStatus,
-            .rejectedAfterUncertainRun(reason: "Execution outcome is unknown.")
+        XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, .rejected)
+        XCTAssertTrue(
+            viewModel.scheduleCalendarApplyMayHaveEarlierWrites,
+            "Rejecting a blocked run must keep the warning that Calendar may already have blocks."
         )
+    }
+
+    @MainActor
+    func testRetriedCalendarApplyKeepsEarlierRunWarningThroughDeferAndReject() throws {
+        var calendar = utcCalendar()
+        calendar.firstWeekday = 2
+        let referenceDate = try isoDate("2026-06-30T09:10:00Z")
+        let bundle = try makeStoreBundle()
+        let assistantQueueStore = SQLiteAssistantQueueStore(connection: bundle.connection)
+        let receiptStore = VolatileExecutionReceiptStore()
+        let viewModel = ProjectBoardViewModel(
+            store: bundle.board,
+            assistantQueueStore: assistantQueueStore,
+            executionReceiptStore: receiptStore,
+            scheduleCalendarClient: InMemoryCalendarClient()
+        )
+        viewModel.load()
+        let project = try XCTUnwrap(viewModel.createProject(title: "Schedule Status"))
+        _ = try XCTUnwrap(viewModel.createTask(
+            title: "Place review block",
+            projectID: project.id,
+            status: .planned,
+            priority: .high,
+            dueAt: "2026-06-30"
+        ))
+        _ = viewModel.prepareScheduleDraft(on: referenceDate, calendar: calendar)
+        XCTAssertTrue(viewModel.enqueueScheduleDraftCalendarApply(on: referenceDate, calendar: calendar))
+        XCTAssertFalse(viewModel.scheduleCalendarApplyMayHaveEarlierWrites)
+        let itemID = try XCTUnwrap(viewModel.assistantQueueSnapshot.rows.first?.id)
+
+        // A run that wrote some blocks and then failed leaves a receipt.
+        // Retry clears blockingReason, so the receipt is the remaining evidence.
+        let approved = try AssistantQueueStateMachine.approve(
+            try assistantQueueStore.get(id: itemID),
+            reviewerID: "local-user"
+        )
+        let failed = try AssistantQueueStateMachine.markFailed(
+            try AssistantQueueStateMachine.startRunning(approved),
+            reason: "Calendar access was denied."
+        )
+        try assistantQueueStore.save(failed)
+        try receiptStore.save(ExecutionReceipt(
+            id: "receipt-partial",
+            runID: "run-partial",
+            assistantQueueItemID: itemID,
+            status: .failed,
+            inputPreview: "Schedule draft Calendar apply",
+            outputSummary: "1 of 2 Calendar blocks created.",
+            references: [ExecutionReceiptReference(kind: .assistantQueue, id: itemID, label: "Calendar apply")],
+            visibleSurfaces: [.assistantQueue]
+        ))
+
+        let reopened = try AssistantQueueStateMachine.reopenFailedForReview(failed)
+        XCTAssertNil(reopened.blockingReason)
+        try assistantQueueStore.save(reopened)
+        viewModel.load()
+        XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, .waitingReview)
+        XCTAssertTrue(viewModel.scheduleCalendarApplyMayHaveEarlierWrites)
+
+        let deferred = try AssistantQueueStateMachine.deferForReview(reopened)
+        try assistantQueueStore.save(deferred)
+        viewModel.load()
+        XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, .deferred)
+        XCTAssertTrue(viewModel.scheduleCalendarApplyMayHaveEarlierWrites)
+
+        try assistantQueueStore.save(try AssistantQueueStateMachine.rejectForReview(deferred))
+        viewModel.load()
+        XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, .rejected)
+        XCTAssertTrue(viewModel.scheduleCalendarApplyMayHaveEarlierWrites)
     }
 
     @MainActor
@@ -6453,6 +6525,7 @@ final class ProjectBoardStoreTests: XCTestCase {
         )
         viewModel.load()
         XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, .rejected)
+        XCTAssertFalse(viewModel.scheduleCalendarApplyMayHaveEarlierWrites)
     }
 
     @MainActor

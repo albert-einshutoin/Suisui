@@ -16,8 +16,6 @@ public enum ScheduleCalendarApplyStatus: Equatable, Sendable {
     case running
     case applied
     case rejected
-    /// Rejected after a run whose outcome was unknown; blocks may already exist.
-    case rejectedAfterUncertainRun(reason: String)
     case deferred
     case failed(reason: String)
     case needsAttention(reason: String)
