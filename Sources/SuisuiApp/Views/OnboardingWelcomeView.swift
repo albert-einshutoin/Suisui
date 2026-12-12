@@ -74,7 +74,16 @@ struct OnboardingWelcomeView: View {
     private var stepContent: some View {
         switch flow.step {
         case .welcome:
-            welcomeStep
+            // With the first-capture card and the Today form, this step is taller
+            // than the space above the footer at the 520×460 pt minimum window.
+            // Only this step scrolls, so the footer stays put. The minimum height
+            // keeps the centred layout when the window is tall enough.
+            GeometryReader { proxy in
+                ScrollView(.vertical) {
+                    welcomeStep
+                        .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                }
+            }
         case .aiProvider:
             aiProviderStep
         case .finish:
