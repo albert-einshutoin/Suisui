@@ -6435,6 +6435,50 @@ final class ProjectBoardStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testScheduleCalendarApplyQueueFailureAfterEarlierSuccessIsNotOverwrittenByRefresh() throws {
+        var calendar = utcCalendar()
+        calendar.firstWeekday = 2
+        let referenceDate = try isoDate("2026-06-30T09:10:00Z")
+        let bundle = try makeStoreBundle()
+        let assistantQueueStore = SQLiteAssistantQueueStore(connection: bundle.connection)
+        let calendarClient = InMemoryCalendarClient()
+        let viewModel = ProjectBoardViewModel(
+            store: bundle.board,
+            assistantQueueStore: assistantQueueStore,
+            scheduleCalendarClient: calendarClient
+        )
+        viewModel.load()
+        let project = try XCTUnwrap(viewModel.createProject(title: "Schedule Status"))
+        _ = try XCTUnwrap(viewModel.createTask(
+            title: "Place review block",
+            projectID: project.id,
+            status: .planned,
+            priority: .high,
+            dueAt: "2026-06-30"
+        ))
+        _ = viewModel.prepareScheduleDraft(on: referenceDate, calendar: calendar)
+
+        // First request succeeds and is tracked (item A).
+        XCTAssertTrue(viewModel.enqueueScheduleDraftCalendarApply(on: referenceDate, calendar: calendar))
+        XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, .waitingReview)
+
+        // Second request fails; the card must report that failure, not item A.
+        viewModel.scheduleDraft = nil
+        XCTAssertFalse(viewModel.enqueueScheduleDraftCalendarApply(on: referenceDate, calendar: calendar))
+        let failure = ScheduleCalendarApplyStatus.queueFailed(
+            reason: "Create a schedule draft before queuing Calendar apply."
+        )
+        XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, failure)
+
+        // A later queue refresh must not revert the card to item A's state.
+        _ = viewModel.refreshAssistantQueueSnapshot()
+        XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, failure)
+        viewModel.load()
+        XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, failure)
+        XCTAssertTrue(try calendarClient.listEvents().isEmpty)
+    }
+
+    @MainActor
     func testScheduleDraftCalendarQueueRequiresAssistantQueueStore() throws {
         let viewModel = ProjectBoardViewModel(store: InMemoryProjectBoardStore())
         viewModel.load()

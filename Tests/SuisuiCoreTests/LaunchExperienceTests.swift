@@ -600,7 +600,7 @@ final class LaunchExperienceTests: XCTestCase {
         XCTAssertTrue(recoverySource.contains("isShowingEmbeddedSettings.toggle()"))
         XCTAssertTrue(recoverySource.contains("SuisuiSettingsWorkspace("))
         XCTAssertTrue(recoverySource.contains("isShowingEmbeddedVoice.toggle()"))
-        XCTAssertTrue(recoverySource.contains("VoiceCaptureWorkspaceHost()"))
+        XCTAssertTrue(recoverySource.contains("VoiceCaptureWorkspaceHost(firstCapture: .constant(nil))"))
     }
 
     func testWorkflowRootAccessibilityKeepsNestedLaunchRecoveryIdentifiers() throws {

@@ -123,7 +123,7 @@ struct OnboardingWelcomeView: View {
 
     private var firstCaptureSection: some View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
-            Text("Start with one capture")
+            Text("Start with one request")
                 .font(.headline)
             Text("Tell Secretary one thing to handle. You review before anything changes.")
                 .font(.subheadline)
@@ -131,11 +131,11 @@ struct OnboardingWelcomeView: View {
             TextField("What should Suisui remember?", text: $firstCaptureTitle)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("onboarding-first-capture-input")
-            Button("Send to Secretary", action: sendFirstCaptureToSecretary)
+            Button("Open as Draft in Secretary", action: sendFirstCaptureToSecretary)
                 .buttonStyle(.borderedProminent)
                 .disabled(firstCaptureTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("onboarding-first-capture-send")
-                .accessibilityHint("Opens Secretary with this text ready to send for review.")
+                .accessibilityHint("Opens Secretary with this text as a draft. Nothing is sent until you choose Send for review.")
             if let firstCaptureErrorMessage {
                 Text(verbatim: firstCaptureErrorMessage)
                     .font(.caption)
@@ -609,7 +609,7 @@ struct OnboardingWelcomeView: View {
         }
         saveTodayPreferencesThen {
             guard onCaptureToSecretary(title) else {
-                firstCaptureErrorMessage = localizedDisplay("Could not hand this capture to Secretary.")
+                firstCaptureErrorMessage = localizedDisplay("Couldn't open this in Secretary. Try again.")
                 return
             }
             firstCaptureErrorMessage = nil
