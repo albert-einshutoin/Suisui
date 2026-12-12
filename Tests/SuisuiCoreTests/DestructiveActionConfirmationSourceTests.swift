@@ -95,53 +95,61 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
         """))
     }
 
-    func testRejectSelectedConfirmsWithSelectedCount() throws {
+    func testRejectSelectedConfirmsExactlyTheRowsShownWhenItOpened() throws {
         let source = try readPackageFile(queuePath)
         let toolbar = try slice(source, from: "private struct AssistantQueueBatchToolbar", to: "private struct AssistantQueueCountStrip")
 
-        XCTAssertEqual(occurrences(of: "viewModel.rejectSelectedAssistantQueueItems()", in: toolbar), 1)
-        XCTAssertTrue(toolbar.contains("""
-                            confirmAction: {
-                                isConfirmingReject = false
-                                _ = viewModel.rejectSelectedAssistantQueueItems()
-                            },
-                            cancelAction: { isConfirmingReject = false }
-        """))
+        XCTAssertFalse(toolbar.contains("viewModel.rejectSelectedAssistantQueueItems()"), "confirm must not reread the live selection")
+        XCTAssertEqual(occurrences(of: "viewModel.rejectAssistantQueueItems(", in: toolbar), 1)
         XCTAssertTrue(toolbar.contains("""
                     Button {
-                        isConfirmingReject = true
+                        pinnedReject = viewModel.pinnedSelectedAssistantQueueItems
                     } label: {
                         Label("Reject selected", systemImage: "xmark.circle")
                     }
+        """), "the button pins the rows and revisions shown")
+        XCTAssertTrue(toolbar.contains("""
+                    if let pinned = pinnedReject, !pinned.isEmpty {
+                        InlineActionConfirmation(
+                            title: localizedCount(
+                                pinned.count,
+        """), "the count comes from the pinned set")
+        XCTAssertTrue(toolbar.contains("""
+                            confirmAction: {
+                                pinnedReject = nil
+                                _ = viewModel.rejectAssistantQueueItems(pinned: pinned)
+                            },
+                            cancelAction: { pinnedReject = nil }
         """))
         XCTAssertTrue(toolbar.contains("one: \"Reject %d selected action?\""))
         XCTAssertTrue(toolbar.contains("other: \"Reject %d selected actions?\""))
         XCTAssertTrue(toolbar.contains("accessibilityIdentifier: \"assistant-queue-batch-reject-confirmation\""))
     }
 
-    func testApproveAllReschedulesPreviewsTheSuggestionsBeforeApproving() throws {
+    func testApproveAllReschedulesConfirmsExactlyTheSuggestionsShown() throws {
         let source = try readPackageFile(queuePath)
         let workflow = try slice(source, from: "struct AssistantQueueWorkflowView", to: "private func focusTriageControls()")
 
-        XCTAssertEqual(occurrences(of: "viewModel.approveAllRescheduleSuggestions()", in: workflow), 1)
+        XCTAssertFalse(workflow.contains("viewModel.approveAllRescheduleSuggestions()"), "confirm must not reread the live suggestions")
+        XCTAssertEqual(occurrences(of: "viewModel.approveRescheduleSuggestions(", in: workflow), 1)
         XCTAssertTrue(workflow.contains("""
-                            Button {
-                                isConfirmingApproveAllReschedules = true
-                            } label: {
-                                Label("Approve all reschedules", systemImage: "checkmark.seal.fill")
-                            }
+                        Button {
+                            pinnedReschedules = viewModel.pinnedOpenRescheduleSuggestions
+                        } label: {
+                            Label("Approve all reschedules", systemImage: "checkmark.seal.fill")
+                        }
         """))
         XCTAssertTrue(workflow.contains("""
-                    openSuggestionIDs: viewModel.openRescheduleSuggestionIDs,
+                    openSuggestionIDs: pinned.ids,
                     rows: snapshot.rows
-        """), "the preview must come from the same IDs the bulk approval walks")
+        """), "the preview lists exactly the pinned suggestions")
         XCTAssertTrue(workflow.contains("details: preview.details"))
         XCTAssertTrue(workflow.contains("""
                     confirmAction: {
-                        isConfirmingApproveAllReschedules = false
-                        _ = viewModel.approveAllRescheduleSuggestions()
+                        pinnedReschedules = nil
+                        _ = viewModel.approveRescheduleSuggestions(pinned: pinned)
                     },
-                    cancelAction: { isConfirmingApproveAllReschedules = false }
+                    cancelAction: { pinnedReschedules = nil }
         """))
     }
 
@@ -154,6 +162,112 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
         XCTAssertTrue(source.contains(".focused($keyboardFocus, equals: .cancel)"))
         XCTAssertTrue(source.contains(".accessibilityFocused($accessibilityFocus, equals: .cancel)"))
         XCTAssertFalse(source.contains(".confirmationDialog("), "keep the inline pattern used by inspector deletes")
+        // A "%@" format around the action title reads ungrammatically in
+        // Japanese (「下書きを破棄を確定」), so Confirm keeps its visible title
+        // and Cancel gets a per-dialog hint instead.
+        XCTAssertFalse(source.contains("localizedDisplay(\"Confirm %@\""))
+        XCTAssertFalse(source.contains("localizedDisplay(\"Cancel %@\""))
+        XCTAssertFalse(source.contains(".accessibilityLabel("))
+        XCTAssertTrue(source.contains(".accessibilityHint(cancelHint)"))
+    }
+
+    func testEveryInlineConfirmationExplainsWhatCancelKeeps() throws {
+        let hints = [
+            (secretaryPath, "Closes this confirmation without archiving the session."),
+            (secretaryPath, "Closes this confirmation and keeps the draft."),
+            (queuePath, "Closes this confirmation without rejecting the action."),
+            (queuePath, "Closes this confirmation without rejecting the selected actions."),
+            (queuePath, "Closes this confirmation without approving any reschedules."),
+        ]
+        for (path, hint) in hints {
+            let source = try readPackageFile(path)
+            XCTAssertEqual(occurrences(of: "cancelHint: localizedDisplay(\"\(hint)\")", in: source), 1, hint)
+        }
+    }
+
+    func testStoredSecretDeleteButtonsOnlyOpenTheConfirmation() throws {
+        let ai = try readPackageFile("Sources/SuisuiApp/Views/SettingsAIFeatureView.swift")
+        let mcp = try readPackageFile("Sources/SuisuiApp/Views/SettingsMCPFeatureView.swift")
+        let dialog = try readPackageFile("Sources/SuisuiApp/Views/StoredSecretDeletion.swift")
+        let deletes = [
+            ("deleteOpenAIAPIKey", "openAIAPIKey"),
+            ("deleteAnthropicAPIKey", "anthropicAPIKey"),
+            ("deleteGeminiAPIKey", "geminiAPIKey"),
+            ("deleteGroqAPIKey", "groqAPIKey"),
+            ("deleteOpenRouterAPIKey", "openRouterAPIKey"),
+        ]
+
+        let aiConfirmed = try slice(ai, from: "private func deleteStoredSecret(", to: "private var aiSettingsForm")
+        for (deleteCall, secret) in deletes {
+            XCTAssertEqual(occurrences(of: "settingsViewModel.\(deleteCall)()", in: ai), 1, deleteCall)
+            XCTAssertTrue(aiConfirmed.contains("case .\(secret): settingsViewModel.\(deleteCall)()"), deleteCall)
+            XCTAssertTrue(ai.contains("""
+                        Button(role: .destructive) {
+                            pendingSecretDeletion = .\(secret)
+                        } label: {
+            """), secret)
+        }
+        XCTAssertTrue(ai.contains(".storedSecretDeletionConfirmation($pendingSecretDeletion, perform: deleteStoredSecret)"))
+
+        XCTAssertEqual(occurrences(of: "settingsViewModel.deleteKeychainSecret()", in: mcp), 1)
+        XCTAssertTrue(mcp.contains("pendingSecretDeletion = .mcpKeychainSecret"))
+        let mcpConfirmed = try slice(mcp, from: ".storedSecretDeletionConfirmation($pendingSecretDeletion)", to: "@MainActor")
+        XCTAssertTrue(mcpConfirmed.contains("settingsViewModel.deleteKeychainSecret()"))
+
+        XCTAssertTrue(dialog.contains("titleVisibility: .visible"))
+        XCTAssertTrue(dialog.contains("Button(localizedDisplay(\"Cancel\"), role: .cancel)"))
+        XCTAssertTrue(dialog.contains("Text(verbatim: localizedDisplay(StoredSecretDeletion.messageKey))"))
+        XCTAssertTrue(dialog.contains("\"Suisui can't recover this value after it is deleted. To use it again, enter it again.\""))
+    }
+
+    func testCustomSmartListDeleteAsksFirstFromEveryTrigger() throws {
+        let board = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardView.swift")
+        let work = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift")
+        let projects = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardProjectsHubView.swift")
+
+        // Both hubs route every Delete Smart List item through onDeleteSmartList.
+        XCTAssertEqual(occurrences(of: "onDeleteSmartList(", in: work), 2)
+        XCTAssertEqual(occurrences(of: "onDeleteSmartList(", in: projects), 2)
+        XCTAssertEqual(occurrences(of: "onDeleteSmartList: requestSmartListDeletion", in: board), 2)
+        XCTAssertFalse(board.contains("onDeleteSmartList: deleteSmartList"))
+        let request = try slice(board, from: "private func requestSmartListDeletion(", to: "private func deleteSmartList(")
+        XCTAssertTrue(request.contains("pendingSmartListDeletion = smartList"))
+        XCTAssertFalse(request.contains("smartListStore"), "requesting must not delete")
+
+        XCTAssertEqual(occurrences(of: "deleteSmartList(smartList)", in: board), 1)
+        let dialog = try slice(board, from: "localizedDisplay(\"Delete this smart list?\")", to: ".sheet(")
+        XCTAssertTrue(dialog.contains("""
+                        Button(localizedDisplay("Delete Smart List"), role: .destructive) {
+                            pendingSmartListDeletion = nil
+                            deleteSmartList(smartList)
+                        }
+        """))
+        XCTAssertTrue(dialog.contains("""
+                        Button(localizedDisplay("Cancel"), role: .cancel) {
+                            pendingSmartListDeletion = nil
+                        }
+        """))
+    }
+
+    func testVoiceQuickCapturePanelsAreOnlyReachableFromVisualEvidence() throws {
+        // AssistantQueuePanel.onReject / ClarificationPanel.onCancel act
+        // immediately, so they must stay off the product route. Only the
+        // visual-evidence environment selects the Quick Capture workspace.
+        let source = try readPackageFile("Sources/SuisuiApp/Views/VoiceCaptureView.swift")
+        let resolver = try slice(source, from: "static func resolved(", to: "private struct VoiceUnderstoodActionCard")
+        XCTAssertTrue(resolver.contains("""
+                guard environment["SUISUI_VISUAL_EVIDENCE_REFERENCE_INSTANT"] != nil else {
+                    return .idle
+                }
+        """))
+        XCTAssertTrue(source.contains("""
+                    if surface == .listening || surface == .quickCapture {
+        """))
+        XCTAssertEqual(occurrences(of: "quickCommandWorkspace\n", in: source), 1)
+        XCTAssertEqual(occurrences(of: "AssistantQueuePanel(", in: source), 1)
+        XCTAssertEqual(occurrences(of: "ClarificationPanel(", in: source), 1)
+        XCTAssertTrue(source.contains("private struct AssistantQueuePanel"))
+        XCTAssertTrue(source.contains("private struct ClarificationPanel"))
     }
 
     func testInboxLinkToNewProjectKeepsItsEstablishedUndo() throws {
@@ -170,7 +284,6 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
         let english = try readPackageFile("Sources/SuisuiApp/Resources/en.lproj/Localizable.strings")
         let japanese = try readPackageFile("Sources/SuisuiApp/Resources/ja.lproj/Localizable.strings")
         let keys = [
-            "Cancel %@", "Cancels %@ without changing anything.", "Confirm %@", "Confirms %@.",
             "and %d more", "Archive this session?",
             "Archived sessions can't be resumed from the Secretary. Tasks, Projects, and pending actions it already created are kept.",
             "Asks for confirmation before archiving this session.", "Discard this draft?",
@@ -180,7 +293,21 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
             "Reject %d selected action?", "Reject %d selected actions?",
             "Rejected actions are marked rejected and will not run. Items that can no longer be rejected are left unchanged.",
             "Reject this action?", "It is marked rejected and will not run.",
+            "Closes this confirmation without archiving the session.",
+            "Closes this confirmation and keeps the draft.",
+            "Closes this confirmation without rejecting the action.",
+            "Closes this confirmation without rejecting the selected actions.",
+            "Closes this confirmation without approving any reschedules.",
+            "Delete the saved OpenAI API key?", "Delete the saved Claude API key?",
+            "Delete the saved Gemini API key?", "Delete the saved Groq API key?",
+            "Delete the saved OpenRouter API key?", "Delete this MCP Keychain secret?",
+            "Suisui can't recover this value after it is deleted. To use it again, enter it again.",
+            "Delete this smart list?", "This removes the smart list “%@”. Tasks are not changed.",
         ]
+        for removed in ["Cancel %@", "Cancels %@ without changing anything.", "Confirm %@", "Confirms %@."] {
+            XCTAssertFalse(english.contains("\"\(removed)\" = "), "English: \(removed)")
+            XCTAssertFalse(japanese.contains("\"\(removed)\" = "), "Japanese: \(removed)")
+        }
 
         for key in keys {
             XCTAssertEqual(occurrences(of: "\"\(key)\" = \"\(key)\";", in: english), 1, "English: \(key)")

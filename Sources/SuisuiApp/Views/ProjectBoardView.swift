@@ -120,6 +120,9 @@ struct ProjectBoardView: View {
     @State private var isExportingTaskInterop = false
     @State private var isImportingTaskInterop = false
     @State private var isGoogleCalendarSyncApprovalPresented = false
+    /// Custom smart list awaiting delete confirmation. Smart list deletes have
+    /// no Undo path, and every trigger is a menu item that closes on click.
+    @State private var pendingSmartListDeletion: SmartList?
     @State private var developmentAutomationReviewSheet: DevelopmentAutomationReviewSheet?
     @State private var taskInteropExportDocument = TaskInteropFileDocument(data: Data())
     @State private var isCommandPaletteVisible = false
@@ -348,6 +351,32 @@ struct ProjectBoardView: View {
                 .accessibilityIdentifier("project-board-google-calendar-sync-approval-cancel")
             } message: {
                 Text("Suisui will create Google Calendar events for due, unfinished tasks. Existing linked tasks are skipped.")
+            }
+            .confirmationDialog(
+                localizedDisplay("Delete this smart list?"),
+                isPresented: Binding(
+                    get: { pendingSmartListDeletion != nil },
+                    set: { isPresented in
+                        if !isPresented { pendingSmartListDeletion = nil }
+                    }
+                ),
+                titleVisibility: .visible,
+                presenting: pendingSmartListDeletion
+            ) { smartList in
+                Button(localizedDisplay("Delete Smart List"), role: .destructive) {
+                    pendingSmartListDeletion = nil
+                    deleteSmartList(smartList)
+                }
+                .accessibilityIdentifier("project-board-smart-list-delete-confirm")
+                Button(localizedDisplay("Cancel"), role: .cancel) {
+                    pendingSmartListDeletion = nil
+                }
+                .accessibilityIdentifier("project-board-smart-list-delete-cancel")
+            } message: { smartList in
+                Text(verbatim: localizedDisplay(
+                    "This removes the smart list “%@”. Tasks are not changed.",
+                    smartList.name
+                ))
             }
             .sheet(item: $knowledgePreview) { preview in
                 KnowledgeFramePreviewView(preview: preview)
@@ -649,7 +678,7 @@ struct ProjectBoardView: View {
                 smartLists: allSmartLists,
                 assistantQueueCount: viewModel.assistantQueueSnapshot.needsAttentionCount,
                 onCreateSmartList: { isPresentingSmartListEditor = true },
-                onDeleteSmartList: deleteSmartList
+                onDeleteSmartList: requestSmartListDeletion
             ) {
                 workHubContent(todaySettings: todaySettings)
             }
@@ -704,7 +733,7 @@ struct ProjectBoardView: View {
                 showsArchivedProjects: viewModel.showsArchivedProjects,
                 onCreateProject: createAndOpenProject,
                 onCreateSmartList: { isPresentingSmartListEditor = true },
-                onDeleteSmartList: deleteSmartList,
+                onDeleteSmartList: requestSmartListDeletion,
                 onToggleArchivedProjects: {
                     viewModel.setShowsArchivedProjects(!viewModel.showsArchivedProjects)
                 },
@@ -905,6 +934,13 @@ struct ProjectBoardView: View {
         if savedSmartLists.contains(where: { $0.id == smartList.id }) || SmartList.presets.contains(where: { $0.id == smartList.id }) {
             selectSmartList(smartList)
         }
+    }
+
+    private func requestSmartListDeletion(_ smartList: SmartList) {
+        guard !smartList.isPreset else {
+            return
+        }
+        pendingSmartListDeletion = smartList
     }
 
     private func deleteSmartList(_ smartList: SmartList) {

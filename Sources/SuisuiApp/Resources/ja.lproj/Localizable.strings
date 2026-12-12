@@ -2406,10 +2406,6 @@
 "Today reminder draft status is unavailable. Reload to try again." = "今日のリマインダー下書きの状態を確認できません。再読み込みしてお試しください。";
 
 /* Destructive action confirmations (Secretary, Pending Actions). */
-"Cancel %@" = "%@をキャンセル";
-"Cancels %@ without changing anything." = "何も変更せずに%@をキャンセルします。";
-"Confirm %@" = "%@を確定";
-"Confirms %@." = "%@を確定します。";
 "and %d more" = "ほか%d件";
 "Archive this session?" = "このセッションをアーカイブしますか?";
 "Archived sessions can't be resumed from the Secretary. Tasks, Projects, and pending actions it already created are kept." = "アーカイブしたセッションは秘書から再開できません。このセッションで作成済みのタスク、プロジェクト、保留中のアクションは残ります。";
@@ -2424,3 +2420,18 @@
 "Rejected actions are marked rejected and will not run. Items that can no longer be rejected are left unchanged." = "却下したアクションは却下済みになり、実行されません。却下できなくなった項目は変更されません。";
 "Reject this action?" = "このアクションを却下しますか?";
 "It is marked rejected and will not run." = "却下済みになり、実行されません。";
+/* Confirmation cancel hints, stored secret and smart list deletes. */
+"Closes this confirmation without archiving the session." = "セッションをアーカイブせずに確認を閉じます。";
+"Closes this confirmation and keeps the draft." = "下書きを残したまま確認を閉じます。";
+"Closes this confirmation without rejecting the action." = "アクションを却下せずに確認を閉じます。";
+"Closes this confirmation without rejecting the selected actions." = "選択したアクションを却下せずに確認を閉じます。";
+"Closes this confirmation without approving any reschedules." = "再スケジュールを承認せずに確認を閉じます。";
+"Delete the saved OpenAI API key?" = "保存済みのOpenAI APIキーを削除しますか?";
+"Delete the saved Claude API key?" = "保存済みのClaude APIキーを削除しますか?";
+"Delete the saved Gemini API key?" = "保存済みのGemini APIキーを削除しますか?";
+"Delete the saved Groq API key?" = "保存済みのGroq APIキーを削除しますか?";
+"Delete the saved OpenRouter API key?" = "保存済みのOpenRouter APIキーを削除しますか?";
+"Delete this MCP Keychain secret?" = "このMCP Keychainシークレットを削除しますか?";
+"Suisui can't recover this value after it is deleted. To use it again, enter it again." = "削除した値はSuisuiから復元できません。再び使うには、もう一度入力してください。";
+"Delete this smart list?" = "このスマートリストを削除しますか?";
+"This removes the smart list “%@”. Tasks are not changed." = "スマートリスト「%@」を削除します。タスクは変更されません。";

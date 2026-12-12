@@ -211,6 +211,7 @@ private struct VoiceTaskConversationWorkspaceHeader: View {
                     ),
                     confirmTitle: localizedDisplay("Archive session"),
                     confirmSystemImage: "archivebox",
+                    cancelHint: localizedDisplay("Closes this confirmation without archiving the session."),
                     accessibilityIdentifier: "voice-conversation-archive-confirmation",
                     confirmAction: {
                         isConfirmingArchive = false
@@ -500,6 +501,7 @@ private struct VoiceTaskConversationComposer: View {
                     ),
                     confirmTitle: localizedDisplay("Discard Draft"),
                     confirmSystemImage: "trash",
+                    cancelHint: localizedDisplay("Closes this confirmation and keeps the draft."),
                     accessibilityIdentifier: "voice-conversation-discard-confirmation",
                     confirmAction: {
                         isConfirmingDiscard = false

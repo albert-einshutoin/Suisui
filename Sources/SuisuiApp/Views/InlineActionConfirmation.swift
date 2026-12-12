@@ -16,6 +16,9 @@ struct InlineActionConfirmation: View {
     let details: [String]
     let confirmTitle: String
     let confirmSystemImage: String
+    /// Localized hint for Cancel. Each dialog states what is kept, because a
+    /// generic "Cancel <action>" format does not read naturally in Japanese.
+    let cancelHint: String
     let isDestructive: Bool
     let accessibilityIdentifier: String
     let confirmAction: () -> Void
@@ -32,6 +35,7 @@ struct InlineActionConfirmation: View {
         details: [String] = [],
         confirmTitle: String,
         confirmSystemImage: String,
+        cancelHint: String,
         isDestructive: Bool = true,
         accessibilityIdentifier: String,
         confirmAction: @escaping () -> Void,
@@ -42,6 +46,7 @@ struct InlineActionConfirmation: View {
         self.details = details
         self.confirmTitle = confirmTitle
         self.confirmSystemImage = confirmSystemImage
+        self.cancelHint = cancelHint
         self.isDestructive = isDestructive
         self.accessibilityIdentifier = accessibilityIdentifier
         self.confirmAction = confirmAction
@@ -81,14 +86,13 @@ struct InlineActionConfirmation: View {
                 .focused($keyboardFocus, equals: .cancel)
                 .accessibilityFocused($accessibilityFocus, equals: .cancel)
                 .accessibilityIdentifier("\(accessibilityIdentifier)-cancel")
-                .accessibilityLabel(localizedDisplay("Cancel %@", confirmTitle))
-                .accessibilityHint(localizedDisplay("Cancels %@ without changing anything.", confirmTitle))
+                .accessibilityHint(cancelHint)
                 Button(role: isDestructive ? .destructive : nil, action: confirmAction) {
                     Label(confirmTitle, systemImage: confirmSystemImage)
                 }
+                // VoiceOver reads the visible title ("Discard Draft" etc.);
+                // the dialog title above supplies the context.
                 .accessibilityIdentifier("\(accessibilityIdentifier)-confirm")
-                .accessibilityLabel(localizedDisplay("Confirm %@", confirmTitle))
-                .accessibilityHint(localizedDisplay("Confirms %@.", confirmTitle))
             }
         }
         .padding(.vertical, 4)

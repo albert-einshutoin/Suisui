@@ -395,6 +395,36 @@ final class MissedTaskRescheduleSuggestionTests: XCTestCase {
     }
 
     @MainActor
+    func testPinnedApproveSkipsSuggestionsThatArrivedAfterTheConfirmationOpened() throws {
+        let fixture = try makeApproveAllFixture(suggestionTaskIDs: [1, 2])
+        let pinned = fixture.viewModel.pinnedOpenRescheduleSuggestions
+        XCTAssertEqual(pinned.ids, fixture.viewModel.openRescheduleSuggestionIDs)
+        XCTAssertEqual(pinned.count, 2)
+
+        // A third suggestion is enqueued while the confirmation is open.
+        let late = try XCTUnwrap(fixture.store.save(
+            MissedTaskRescheduleSuggestionPlanner.makeSuggestionItem(
+                taskID: 3,
+                taskTitle: "Task 3",
+                reasons: [.overdue],
+                day: "2026-07-07",
+                rescheduledDueAt: "2026-07-08T18:00:00Z"
+            )
+        ))
+        fixture.viewModel.load()
+        XCTAssertEqual(fixture.viewModel.openRescheduleSuggestionIDs.count, 3)
+
+        let approvedCount = fixture.viewModel.approveRescheduleSuggestions(pinned: pinned)
+
+        XCTAssertEqual(approvedCount, 2)
+        for suggestionID in pinned.ids {
+            XCTAssertEqual(try fixture.store.get(id: suggestionID).state, .approved)
+        }
+        XCTAssertEqual(try fixture.store.get(id: late.id).state, .waitingReview)
+        XCTAssertEqual(fixture.viewModel.openRescheduleSuggestionIDs, [late.id])
+    }
+
+    @MainActor
     func testOpenRescheduleSuggestionIDsIgnoreNonRescheduleAndNonWaitingItems() throws {
         let fixture = try makeApproveAllFixture(suggestionTaskIDs: [1, 2])
         var resolved = MissedTaskRescheduleSuggestionPlanner.makeSuggestionItem(

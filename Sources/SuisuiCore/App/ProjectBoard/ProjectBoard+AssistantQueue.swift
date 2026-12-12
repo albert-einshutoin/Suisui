@@ -169,9 +169,30 @@ extension ProjectBoardViewModel {
         }
     }
 
+    /// Selected rows that a batch action would act on, pinned with the
+    /// revisions currently shown. Confirmation surfaces capture this when they
+    /// open, so rows selected or changed afterwards are not swept into the
+    /// confirmed action.
+    public var pinnedSelectedAssistantQueueItems: AssistantQueuePinnedItems {
+        AssistantQueuePinnedItems(
+            rows: assistantQueueSnapshot.rows.filter {
+                assistantQueueSelectedItemIDs.contains($0.id)
+            }
+        )
+    }
+
     @discardableResult
     public func rejectSelectedAssistantQueueItems() -> Bool {
+        rejectAssistantQueueItems(pinned: nil)
+    }
+
+    /// Rejects exactly the pinned rows. A row whose revision changed since it
+    /// was pinned fails the whole batch closed (stale review), and rows
+    /// selected after pinning are left selected and unchanged.
+    @discardableResult
+    public func rejectAssistantQueueItems(pinned: AssistantQueuePinnedItems?) -> Bool {
         transitionSelectedAssistantQueueItems(
+            pinned: pinned,
             eligible: \.canReject,
             emptyMessage: String(localized: "No selected Assistant Queue items can be rejected."),
             invalidSelectionMessage: String(localized: "Every selected Assistant Queue item must support Reject."),
@@ -290,7 +311,26 @@ extension ProjectBoardViewModel {
     /// the per-item error surface keeps the failure message.
     @discardableResult
     public func approveAllRescheduleSuggestions() -> Int {
-        let suggestionIDs = openRescheduleSuggestionIDs
+        approveRescheduleSuggestions(pinned: pinnedOpenRescheduleSuggestions)
+    }
+
+    /// Open reschedule suggestions pinned with their shown revisions, in
+    /// display order, for the "Approve all reschedules" confirmation.
+    public var pinnedOpenRescheduleSuggestions: AssistantQueuePinnedItems {
+        let openIDs = Set(openRescheduleSuggestionIDs)
+        return AssistantQueuePinnedItems(
+            rows: assistantQueueSnapshot.rows.filter { openIDs.contains($0.id) }
+        )
+    }
+
+    /// Approves exactly the pinned suggestions with their pinned revisions.
+    /// Suggestions that appeared after pinning are not approved; pinned ones
+    /// that are no longer open are skipped, and a changed revision stops the
+    /// run as a stale review like any other per-item failure.
+    @discardableResult
+    public func approveRescheduleSuggestions(pinned: AssistantQueuePinnedItems) -> Int {
+        let openIDs = Set(openRescheduleSuggestionIDs)
+        let suggestionIDs = pinned.ids.filter { openIDs.contains($0) }
         guard !suggestionIDs.isEmpty, !isApprovingAllRescheduleSuggestions else {
             return 0
         }
@@ -300,9 +340,7 @@ extension ProjectBoardViewModel {
 
         var approvedCount = 0
         for suggestionID in suggestionIDs {
-            guard let expectedRevision = assistantQueueSnapshot.rows
-                .first(where: { $0.id == suggestionID })?
-                .mutationRevision,
+            guard let expectedRevision = pinned.expectedRevisions[suggestionID],
                 approveAssistantQueueItem(
                     id: suggestionID,
                     expectedMutationRevision: expectedRevision
@@ -600,6 +638,7 @@ extension ProjectBoardViewModel {
     }
 
     private func transitionSelectedAssistantQueueItems(
+        pinned: AssistantQueuePinnedItems? = nil,
         eligible: KeyPath<AssistantQueueReadModelRow, Bool>,
         emptyMessage: String,
         invalidSelectionMessage: String,
@@ -613,15 +652,17 @@ extension ProjectBoardViewModel {
             return false
         }
 
+        // Without a pin, act on the live selection (legacy one-step callers).
+        let targetIDs = pinned.map { Set($0.ids) } ?? assistantQueueSelectedItemIDs
         let selectedRows = assistantQueueSnapshot.rows.filter {
-            assistantQueueSelectedItemIDs.contains($0.id)
+            targetIDs.contains($0.id)
         }
         guard !selectedRows.isEmpty else {
             recordOperationFailure(emptyMessage)
             integrationStatusMessage = nil
             return false
         }
-        guard selectedRows.count == assistantQueueSelectedItemIDs.count,
+        guard selectedRows.count == targetIDs.count,
               selectedRows.allSatisfy({ $0[keyPath: eligible] }),
               selectedRows.allSatisfy({ $0.mutationRevision != nil }) else {
             recordOperationFailure(invalidSelectionMessage)
@@ -629,7 +670,9 @@ extension ProjectBoardViewModel {
             return false
         }
         let eligibleIDs = selectedRows.map(\.id)
-        let expectedRevisions = Dictionary(
+        // Pinned revisions win over the live ones so a row edited after the
+        // confirmation opened fails closed in the atomic store.
+        let expectedRevisions = pinned?.expectedRevisions ?? Dictionary(
             uniqueKeysWithValues: selectedRows.compactMap { row in
                 row.mutationRevision.map { (row.id, $0) }
             }
@@ -648,7 +691,7 @@ extension ProjectBoardViewModel {
                 expectedRevisions: expectedRevisions,
                 transform
             )
-            assistantQueueSelectedItemIDs = []
+            assistantQueueSelectedItemIDs = assistantQueueSelectedItemIDs.subtracting(targetIDs)
             _ = refreshAssistantQueueSnapshot()
             recordOperationFailure(nil)
             integrationStatusMessage = successMessage(eligibleIDs.count)
@@ -742,4 +785,23 @@ extension ProjectBoardViewModel {
             return "Assistant Queue execution could not be completed."
         }
     }
+}
+
+/// Assistant Queue rows captured when a batch confirmation opens: the ordered
+/// IDs the user saw and the mutation revision each one had. Rows without a
+/// revision cannot be mutated safely and are left out.
+public struct AssistantQueuePinnedItems: Equatable, Sendable {
+    public let ids: [String]
+    public let expectedRevisions: [String: String]
+
+    public init(rows: [AssistantQueueReadModelRow]) {
+        let pinnedRows = rows.compactMap { row in
+            row.mutationRevision.map { (row.id, $0) }
+        }
+        ids = pinnedRows.map(\.0)
+        expectedRevisions = Dictionary(pinnedRows, uniquingKeysWith: { first, _ in first })
+    }
+
+    public var count: Int { ids.count }
+    public var isEmpty: Bool { ids.isEmpty }
 }

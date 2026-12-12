@@ -1258,7 +1258,8 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(workflowSource.contains("viewModel.setAssistantQueueSort"))
         XCTAssertTrue(workflowSource.contains("viewModel.setAssistantQueueSelection(id: row.id, selected: selected)"))
         XCTAssertTrue(workflowSource.contains("viewModel.deferSelectedAssistantQueueItems()"))
-        XCTAssertTrue(workflowSource.contains("viewModel.rejectSelectedAssistantQueueItems()"))
+        // Reject selected confirms first and rejects exactly the pinned rows.
+        XCTAssertTrue(workflowSource.contains("viewModel.rejectAssistantQueueItems(pinned: pinned)"))
         XCTAssertTrue(workflowSource.contains(".disabled(!isBatchSelectable)"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"assistant-queue-filter\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"assistant-queue-sort\")"))
