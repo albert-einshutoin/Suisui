@@ -325,10 +325,10 @@ extension ProjectBoardViewModel {
 
     /// Approves exactly the pinned suggestions with their pinned revisions.
     /// Suggestions that appeared after pinning are not approved. Every pinned
-    /// row is checked against the store first, including rows the current view
-    /// no longer shows. If any one is gone, no longer waiting for review, or
-    /// changed, nothing is approved and the stale message is shown: the
-    /// reviewer confirmed that exact set.
+    /// row is checked first: it must still be shown by the current view and
+    /// still match the store. If any one is hidden (a filter change), gone, no
+    /// longer waiting for review, or changed, nothing is approved and the stale
+    /// message is shown: the reviewer confirmed that exact, visible set.
     @discardableResult
     public func approveRescheduleSuggestions(pinned: AssistantQueuePinnedItems) -> Int {
         guard !isApprovingAllRescheduleSuggestions else { return 0 }
@@ -363,15 +363,21 @@ extension ProjectBoardViewModel {
         return approvedCount
     }
 
-    /// True when every pinned suggestion still exists in the store, is still
-    /// waiting for review, and still has its pinned revision. An empty pin is
-    /// treated as stale so the caller never reports a silent zero.
+    /// True when every pinned suggestion is still shown by the current view,
+    /// still exists in the store, is still waiting for review, and still has
+    /// its pinned revision. Visibility is required because approving a row the
+    /// reviewer cannot see is not what they confirmed; failing the whole batch
+    /// (rather than approving the visible subset) keeps the confirmed count
+    /// honest. An empty pin is treated as stale so the caller never reports a
+    /// silent zero.
     private func pinnedRescheduleSuggestionsAreUnchanged(
         _ pinned: AssistantQueuePinnedItems
     ) -> Bool {
         guard let assistantQueueStore, !pinned.isEmpty else { return false }
+        let visibleIDs = Set(assistantQueueSnapshot.rows.map(\.id))
         return pinned.ids.allSatisfy { id in
-            guard let expected = pinned.expectedRevisions[id],
+            guard visibleIDs.contains(id),
+                  let expected = pinned.expectedRevisions[id],
                   let current = try? assistantQueueStore.get(id: id) else {
                 return false
             }

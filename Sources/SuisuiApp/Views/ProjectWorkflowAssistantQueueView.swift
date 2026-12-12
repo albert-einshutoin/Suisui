@@ -116,6 +116,11 @@ struct AssistantQueueWorkflowView: View {
         .accessibilityLabel("Pending Actions")
         .accessibilityValue(subtitle)
         .accessibilityHint("Reviews proposed changes before execution.")
+        // A filter change can hide pinned rows; core would then refuse the
+        // approval, so close the confirmation instead of offering a dead end.
+        .onChange(of: viewModel.assistantQueueViewFilter) { _, _ in
+            pinnedReschedules = nil
+        }
     }
 
     /// Lists exactly the suggestions the bulk approval walks, so the user sees

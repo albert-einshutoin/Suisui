@@ -151,6 +151,11 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
                     },
                     cancelAction: { pinnedReschedules = nil }
         """))
+        XCTAssertTrue(workflow.contains("""
+                .onChange(of: viewModel.assistantQueueViewFilter) { _, _ in
+                    pinnedReschedules = nil
+                }
+        """), "a filter change hides pinned rows, so it closes the confirmation")
     }
 
     func testConfirmationControlsAreKeyboardAndVoiceOverReachable() throws {
