@@ -6,7 +6,7 @@ final class QualitySourceContractTests: XCTestCase {
         let docs = try readPackageFile("docs/quality/accessibility-focus-paths.md")
         let script = try readPackageFile("script/check_pseudo_voiceover_paths.sh")
         let preflight = try readPackageFile("script/check_accessibility_preflight.sh")
-        let projectBoard = try readPackageFile("Sources/SuisuiCore/App/ProjectBoard.swift")
+        let projectBoard = try readProjectBoardImplementation()
         // Accessibility receipts are rendered by the composed board surface;
         // leaf extraction must not make this quality contract file-location
         // dependent.
@@ -64,11 +64,14 @@ final class QualitySourceContractTests: XCTestCase {
         XCTAssertTrue(script.contains("SIDEBAR_DESTINATION_SOURCE"))
         XCTAssertTrue(script.contains(".accessibilityIdentifier(\\\"$identifier\\\")"))
         for identifier in [
-            "sidebar-destination-inbox",
-            "sidebar-destination-today",
-            "sidebar-destination-projects",
+            "sidebar-destination-secretary",
             "sidebar-destination-schedule",
-            "sidebar-destination-completed"
+            "sidebar-destination-work",
+            "work-destination-today",
+            "work-destination-inbox",
+            "work-destination-projects",
+            "work-destination-completed",
+            "work-destination-pending-actions"
         ] {
             XCTAssertTrue(script.contains(identifier), "script must check live sidebar marker \(identifier)")
         }
@@ -88,7 +91,7 @@ final class QualitySourceContractTests: XCTestCase {
         XCTAssertTrue(script.contains("--swift-test"))
         XCTAssertTrue(script.contains("swift test --filter AccessibilityFocusPathAuditTests"))
         XCTAssertTrue(script.contains("swift test --filter SuisuiHarnessTests"))
-        XCTAssertTrue(projectBoard.contains("@Published public private(set) var approvedAutomationExecutionReceipts"))
+        XCTAssertTrue(projectBoard.contains("@Published public internal(set) var approvedAutomationExecutionReceipts"))
         XCTAssertTrue(projectBoard.contains("retainUnexecutedReviewedTasks"))
         XCTAssertTrue(projectBoardView.contains("approved-execution-receipt"))
         XCTAssertTrue(projectBoardView.contains("latestApprovedExecutionReceipt"))
@@ -99,11 +102,9 @@ final class QualitySourceContractTests: XCTestCase {
 
         for marker in [
             ".accessibilityIdentifier(accessibilityIdentifier(for: item.id))",
-            #"case .inbox: "sidebar-destination-inbox""#,
-            #"case .today: "sidebar-destination-today""#,
-            #"case .projects: "sidebar-destination-projects""#,
+            #"case .secretary: "sidebar-destination-secretary""#,
             #"case .schedule: "sidebar-destination-schedule""#,
-            #"case .completed: "sidebar-destination-completed""#
+            #"case .work: "sidebar-destination-work""#
         ] {
             XCTAssertTrue(script.contains(marker), "sidebar gate must inspect \(marker)")
         }

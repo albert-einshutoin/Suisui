@@ -307,9 +307,13 @@
 "Inbox captures stay local. Plans wait in Review › Assistant Queue before execution." = "Inboxキャプチャはローカルに保存されます。プランは実行前に「レビュー › アシスタントキュー」で待機します。";
 "Inbox captures stay local. Plans wait in Review › Pending Actions before execution." = "Inboxキャプチャはローカルに保存されます。プランは実行前に「レビュー › 保留中のアクション」で待機します。";
 "Stop recording to transcribe before Inbox capture or planning." = "Inboxキャプチャまたは計画の前に、録音を停止して文字起こししてください。";
+"Stop speaking" = "発話を停止";
+"Stops the short voice response without changing the reviewed proposal." = "レビュー済みの提案を変更せず、短い音声応答を停止します。";
 "Transcription is running; Save to Inbox unlocks after the recording is transcribed." = "文字起こし中です。録音の文字起こし後にInbox保存が有効になります。";
 "Plan generation is running; review appears below before execution." = "プラン生成中です。実行前のレビューが下に表示されます。";
 "Answer the clarification question before saving or generating a plan." = "保存またはプラン生成の前に、確認質問へ回答してください。";
+"Audio unavailable: %@" = "音声を利用できません: %@";
+"Voice response audio is unavailable." = "音声応答を利用できません。";
 "One clarification is allowed. Edit the capture or save it to Inbox." = "確認は1回までです。キャプチャを編集するか、Inboxへ保存してください。";
 "Resolve the current voice warning before saving or generating a plan." = "保存またはプラン生成の前に、現在の音声警告を解消してください。";
 "Type a command or task…" = "コマンドまたはタスクを入力…";
@@ -855,7 +859,6 @@
 "%@ is overdue." = "%@ は期限超過です。";
 "%@ is high priority." = "%@ は高優先度です。";
 "Focused on \"%@\"." = "\"%@\" に集中します。";
-"No focus task is available." = "集中対象のタスクがありません。";
 "Prepared %d time blocks for schedule review." = "確認用に %d 件の時間ブロックを準備しました。";
 "%d projects compared" = "プロジェクト %d 件を比較";
 "%d project compared" = "プロジェクト %d 件を比較";
@@ -1680,6 +1683,7 @@
 "Open Voice Command" = "音声コマンドを開く";
 "Opens Settings." = "設定を開きます。";
 "Opens Voice Command." = "音声コマンドを開きます。";
+"Opens Secretary." = "Secretaryを開きます。";
 "Opens the Inbox workflow entry for accessibility verification" = "アクセシビリティ検証用にInboxワークフロー入口を開きます";
 "Opens the Inbox workflow entry for accessibility verification." = "アクセシビリティ検証用にInboxワークフロー入口を開きます。";
 "Opens the Today workflow entry for accessibility verification" = "アクセシビリティ検証用にTodayワークフロー入口を開きます";
@@ -1728,7 +1732,7 @@
 "Review navigation" = "確認ナビゲーション";
 "Review receipt-derived AI usage and redacted execution history. This audit activity does not change completed task or project state." = "レシートに基づくAI使用量と編集済みの実行履歴を確認します。この監査アクティビティは、タスクやプロジェクトの完了状態を変更しません。";
 "Select Today, Inbox, Projects, or Review." = "今日、インボックス、プロジェクト、または確認を選択します。";
-"Work" = "作業";
+"Work" = "仕事";
 "Reviews workload and approval-ready schedule drafts from Review." = "確認から作業量と承認準備ができた予定ドラフトを確認します。";
 "Reviews completed tasks, completed projects, and local recap." = "完了したタスク、完了したプロジェクト、ローカルの振り返りを確認します。";
 "Catch Up (%d)" = "キャッチアップ（%d）";
@@ -2362,3 +2366,44 @@
 "Preparation task due date" = "準備タスクの期限";
 "Review in project" = "プロジェクトで確認";
 "Suisui suggestion" = "Suisui の提案";
+"Secretary" = "秘書";
+"Open Work" = "仕事を開く";
+"Primary navigation" = "メインナビゲーション";
+"Navigate secretary, schedule, or work." = "秘書・予定・仕事へ移動します。";
+"Choose Work destination." = "仕事の行き先を選択します。";
+"Work navigation" = "仕事のナビゲーション";
+"Open Secretary" = "秘書を開く";
+"Finishes setup and opens Secretary." = "セットアップを完了して秘書を開きます。";
+"Opens Work from this menu." = "このメニューから仕事を開きます。";
+"Opens Work with Today selected." = "今日を選択した状態で仕事を開きます。";
+/* Public alpha local measurement */
+"Local measurement" = "ローカル計測";
+"Record local measurement" = "ローカル計測を記録";
+"Records opaque work references and event counts on this Mac. No transcript or task content is included. Missing measurements remain unknown." = "このMacに仕事の不透明な参照とイベント件数を記録します。発話やタスクの本文は含みません。未計測の値は不明として扱います。";
+"Measurement week" = "計測の週";
+"Export selected week’s measurement…" = "選択した週の計測をエクスポート…";
+"Import user-confirmed weekly record…" = "利用者確認済みの週次記録をインポート…";
+"Delete local measurement…" = "ローカル計測を削除…";
+"Delete local measurement?" = "ローカル計測を削除しますか？";
+"Delete local measurement" = "ローカル計測を削除";
+"Removes this participant’s events and weekly records and stops measurement. Tasks and receipts are kept." = "この参加者のイベントと週次記録を削除して計測を停止します。タスクと実行記録は保持します。";
+"Local measurement could not be exported." = "ローカル計測をエクスポートできませんでした。";
+"Local measurement could not be deleted." = "ローカル計測を削除できませんでした。";
+"Import user-confirmed weekly record?" = "利用者確認済みの週次記録をインポートしますか？";
+"Confirm that commitment, outcome and feedback counts were verified with the participant. Task completion alone is not an achieved outcome." = "約束・成果・フィードバックの件数を参加者と確認したことを確認してください。タスクの完了だけでは成果達成とみなしません。";
+"The weekly record could not be imported. Check its participant, week, build and counts." = "週次記録をインポートできませんでした。参加者・週・ビルド・件数を確認してください。";
+
+"Remove due date" = "期限の解釈を解除";
+
+"Local knowledge preview" = "ローカルの関連情報";
+
+"Searching local content…" = "ローカルの内容を検索中…";
+
+"No matching local content." = "一致するローカルの内容はありません。";
+
+"Retry search" = "検索を再試行";
+
+"Opens a read-only preview of this local knowledge." = "このローカル情報の閲覧用プレビューを開きます。";
+
+"Close" = "閉じる";
+"Today reminder draft status is unavailable. Reload to try again." = "今日のリマインダー下書きの状態を確認できません。再読み込みしてお試しください。";

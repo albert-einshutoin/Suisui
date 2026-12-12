@@ -28,6 +28,12 @@ These invariants are release gates for removing, merging, or simplifying screens
 
 The product direction describes both the Public Alpha and later secretary capabilities. Only the MVP 0 rows below block Public Alpha validation. Post-MVP work starts only after the design-partner gate records `Go`.
 
+For MVP 0, the main navigation is **Secretary → Schedule → Work**. Secretary
+owns the existing conversation capture and review handoff; Schedule owns
+reviewable time placement; Work groups Today, Inbox, Projects, Smart Lists,
+Completed, and Pending Actions. Settings remains a utility, while Menu Bar and
+Onboarding are entry points into these same three surfaces.
+
 | Capability | Delivery phase | Tracking issues |
 | --- | --- | --- |
 | Screen and feature inventory for the 17 product groups | MVP 0 | #611, #612 |
@@ -58,6 +64,11 @@ Each implementation issue is delivered by one focused PR. #611 is a tracker and 
 7. **PR 7 — #617:** add only the missing end-to-end checks and current-source runtime evidence for the complete product loop.
 8. **PR 8A — #244 / PR 8B — #246:** update manual VoiceOver evidence and signed/notarized release evidence for the same release candidate. These may proceed in parallel after PR 7.
 9. **Validation — #407:** run the four-week design-partner program. Product changes found during validation return to MVP 0 as separate issues; the final result is recorded in one evidence/ADR PR.
+
+The local closed-schema contract and operator runbook for Validation are kept
+in [`public-alpha-validation.md`](public-alpha-validation.md). Preparing that
+contract is not the same as completing the external four-week program; #407
+stays open until its participant and evidence gates are met.
 
 A PR does not absorb adjacent later work. If a newly discovered gap directly blocks the current issue's acceptance criteria, create one linked blocker and insert it immediately before the dependent PR. Otherwise keep it in Post-MVP.
 

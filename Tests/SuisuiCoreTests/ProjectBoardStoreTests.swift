@@ -2957,6 +2957,50 @@ final class ProjectBoardStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testApprovedAutomationReloadsOriginatingBoardOnce() throws {
+        let stores = try makeStoreBundle()
+        let boardStore = CountingProjectBoardStore(wrapping: stores.board)
+        let assistantQueueStore = SQLiteAssistantQueueStore(connection: stores.connection)
+        let executionReceiptStore = VolatileExecutionReceiptStore()
+        let coordinator = AssistantQueueExecutionCoordinator(
+            queueStore: assistantQueueStore,
+            executor: ActionExecutor(registry: try ToolRegistry(tools: [
+                TaskTool(name: .taskUpdate, store: stores.tasks, projectStore: stores.projects)
+            ])),
+            executionReceiptStore: executionReceiptStore
+        )
+        let originID = UUID()
+        var viewModel: ProjectBoardViewModel!
+        var notificationReloads: [Bool] = []
+        viewModel = ProjectBoardViewModel(
+            store: boardStore,
+            assistantQueueStore: assistantQueueStore,
+            assistantQueueExecutionCoordinator: coordinator,
+            executionReceiptStore: executionReceiptStore,
+            changeSourceID: originID,
+            onChange: { notificationReloads.append(viewModel.reloadAfterChange(from: originID)) }
+        )
+        viewModel.load()
+        let task = try XCTUnwrap(viewModel.createTask(
+            title: "Run single reload task",
+            detail: "Reload the board once after approved automation.",
+            status: .planned,
+            priority: .high
+        ))
+        viewModel.prepareAutomationReviewForSelectedTask()
+        notificationReloads.removeAll()
+        let loadsBeforeRun = boardStore.loadSnapshotCallCount
+
+        viewModel.runApprovedAutomationForSelectedTask()
+
+        let executedTask = try XCTUnwrap(viewModel.snapshot.projects.flatMap(\.tasks).first { $0.id == task.id })
+        XCTAssertEqual(executedTask.status, .inProgress)
+        XCTAssertEqual(boardStore.loadSnapshotCallCount - loadsBeforeRun, 1)
+        XCTAssertFalse(notificationReloads.contains(true))
+        XCTAssertNil(viewModel.errorMessage)
+    }
+
+    @MainActor
     func testApprovedAutomationResolvesDeferredCoordinatorFactoryBeforeAvailabilityGate() throws {
         let stores = try makeStoreBundle()
         let assistantQueueStore = SQLiteAssistantQueueStore(connection: stores.connection)
@@ -6274,6 +6318,125 @@ final class ProjectBoardStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testEditingScheduleDraftInvalidatesApprovedCalendarProposal() throws {
+        var calendar = utcCalendar()
+        calendar.firstWeekday = 2
+        let referenceDate = try isoDate("2026-06-30T09:10:00Z")
+        let bundle = try makeStoreBundle()
+        let assistantQueueStore = SQLiteAssistantQueueStore(connection: bundle.connection)
+        let viewModel = ProjectBoardViewModel(
+            store: bundle.board,
+            assistantQueueStore: assistantQueueStore
+        )
+        viewModel.load()
+        let project = try XCTUnwrap(viewModel.createProject(title: "Schedule Queue"))
+        let task = try XCTUnwrap(viewModel.createTask(
+            title: "Review calendar plan",
+            projectID: project.id,
+            status: .planned,
+            priority: .high,
+            dueAt: "2026-06-30"
+        ))
+
+        _ = viewModel.prepareScheduleDraft(on: referenceDate, calendar: calendar)
+        XCTAssertTrue(viewModel.enqueueScheduleDraftCalendarApply(on: referenceDate, calendar: calendar))
+        let firstItemID = try XCTUnwrap(viewModel.assistantQueueSnapshot.rows.first?.id)
+        let firstItem = try assistantQueueStore.get(id: firstItemID)
+        guard case .actionPlan(let firstPlan) = firstItem.payload else {
+            return XCTFail("Expected first schedule action plan")
+        }
+        let firstProposalID = try XCTUnwrap(firstPlan.actions.first?.arguments["proposalID"]?.stringValue)
+        XCTAssertEqual(firstProposalID, CalendarProposalIdentity.make(taskID: task.id))
+
+        let approved = try AssistantQueueStateMachine.approve(firstItem, reviewerID: "tester")
+        try assistantQueueStore.save(approved)
+        let unrelatedCalendarPlan = ActionPlan(
+            id: "ordinary-calendar-action",
+            userInput: "Create a separate Calendar event",
+            summary: "Create a separate Calendar event",
+            actions: [
+                PlanAction(
+                    id: "ordinary-calendar-action-item",
+                    tool: .calendarCreateEvent,
+                    arguments: [
+                        "title": .string("Separate event"),
+                        "startAt": .string("2026-06-30T13:00:00Z"),
+                        "endAt": .string("2026-06-30T14:00:00Z"),
+                        "taskId": .number(Double(task.id))
+                    ],
+                    riskLevel: .write,
+                    requiresUserConfirmation: true
+                )
+            ],
+            riskLevel: .write,
+            requiresApproval: true
+        )
+        let unrelatedCalendarItem = AssistantQueueAdapter.makeItem(
+            actionPlan: unrelatedCalendarPlan,
+            sourceTranscript: unrelatedCalendarPlan.userInput,
+            interpretationSummary: unrelatedCalendarPlan.summary,
+            reason: "Separate Calendar event"
+        )
+        let unrelatedCalendarItemID = unrelatedCalendarItem.id
+        try assistantQueueStore.save(
+            try AssistantQueueStateMachine.approve(unrelatedCalendarItem, reviewerID: "tester")
+        )
+        for index in 0..<500 {
+            let fillerPlan = ActionPlan(
+                id: "schedule-invalidation-filler-\(index)",
+                userInput: "Queue filler",
+                summary: "Queue filler",
+                actions: [
+                    PlanAction(
+                        id: "schedule-invalidation-filler-action-\(index)",
+                        tool: .taskCreate,
+                        riskLevel: .write,
+                        requiresUserConfirmation: true
+                    )
+                ],
+                riskLevel: .write,
+                requiresApproval: true
+            )
+            let filler = AssistantQueueAdapter.makeItem(
+                actionPlan: fillerPlan,
+                sourceTranscript: fillerPlan.userInput,
+                interpretationSummary: fillerPlan.summary,
+                reason: "Queue filler"
+            )
+            try assistantQueueStore.save(
+                try AssistantQueueStateMachine.approve(filler, reviewerID: "filler")
+            )
+        }
+
+        let movedStart = try isoDate("2026-06-30T11:00:00Z")
+        let movedEnd = try isoDate("2026-06-30T11:30:00Z")
+        XCTAssertTrue(viewModel.placeTaskInScheduleDraft(
+            taskID: task.id,
+            startAt: movedStart,
+            endAt: movedEnd,
+            calendar: calendar
+        ))
+
+        let invalidated = try assistantQueueStore.get(id: firstItemID)
+        XCTAssertEqual(invalidated.state, .waitingReview)
+        XCTAssertNil(invalidated.approval)
+        XCTAssertEqual(
+            invalidated.reviewReason,
+            "Schedule proposal changed. Review the latest Calendar time before approval."
+        )
+        let unrelatedCalendarAfterEdit = try assistantQueueStore.get(id: unrelatedCalendarItemID)
+        XCTAssertEqual(unrelatedCalendarAfterEdit.state, .approved)
+        XCTAssertNotNil(unrelatedCalendarAfterEdit.approval)
+
+        XCTAssertTrue(viewModel.enqueueScheduleDraftCalendarApply(on: movedStart, calendar: calendar))
+        let proposals = try assistantQueueStore.list(filter: .all(limit: Int.max)).compactMap { item -> String? in
+            guard case .actionPlan(let plan) = item.payload else { return nil }
+            return plan.actions.first?.arguments["proposalID"]?.stringValue
+        }
+        XCTAssertEqual(proposals.filter { $0 == firstProposalID }.count, 2)
+    }
+
+    @MainActor
     func testScheduleDraftCalendarQueueUsesContentDigestSoUpdatedDraftDoesNotReuseStalePayload() throws {
         var calendar = utcCalendar()
         calendar.firstWeekday = 2
@@ -7097,7 +7260,7 @@ final class ProjectBoardStoreTests: XCTestCase {
         XCTAssertEqual(viewModel.inboxTriageCount(for: .voice), 2)
         XCTAssertEqual(viewModel.inboxTriageCount(for: .aiSuggested), 1)
         XCTAssertEqual(viewModel.inboxTriageCount(for: .manual), 2)
-        XCTAssertEqual(viewModel.inboxTriageCount(for: .unprocessed), 3)
+        XCTAssertEqual(viewModel.inboxTriageCount(for: .unprocessed), 4)
 
         viewModel.setInboxTriageFilter(.voice)
         XCTAssertEqual(viewModel.filteredInboxTasks.map(\.id), [suggested.id, voice.id])
@@ -7905,103 +8068,6 @@ final class ProjectBoardStoreTests: XCTestCase {
 
         XCTAssertEqual(context.source, .recommended)
         XCTAssertEqual(context.task?.title, "Recommended today item")
-    }
-
-    @MainActor
-    func testTodayDueDisplayLabelFormatsOverdueTodayAndDateOnlyValues() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        let referenceDate = try isoDate("2026-06-19T08:37:00Z")
-        let overdue = ProjectBoardTask(
-            id: 1,
-            projectID: 1,
-            title: "Overdue",
-            detail: "",
-            status: .planned,
-            priority: .high,
-            dueAt: "2026-06-18T09:00:00Z"
-        )
-        let today = ProjectBoardTask(
-            id: 2,
-            projectID: 1,
-            title: "Today",
-            detail: "",
-            status: .planned,
-            priority: .medium,
-            dueAt: "2026-06-19T12:00:00Z"
-        )
-        let dateOnlyToday = ProjectBoardTask(
-            id: 3,
-            projectID: 1,
-            title: "Date only today",
-            detail: "",
-            status: .planned,
-            priority: .medium,
-            dueAt: "2026-06-19"
-        )
-        let dateOnly = ProjectBoardTask(
-            id: 4,
-            projectID: 1,
-            title: "Date only",
-            detail: "",
-            status: .planned,
-            priority: .medium,
-            dueAt: "2026-06-20"
-        )
-        var pacificCalendar = Calendar(identifier: .gregorian)
-        pacificCalendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
-        var buddhistPacificCalendar = Calendar(identifier: .buddhist)
-        buddhistPacificCalendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
-        let pacificDateOnlyToday = ProjectBoardTask(
-            id: 5,
-            projectID: 1,
-            title: "Pacific date only",
-            detail: "",
-            status: .planned,
-            priority: .medium,
-            dueAt: "2026-06-30"
-        )
-
-        XCTAssertEqual(
-            overdue.todayDueDisplayLabel(on: referenceDate, calendar: calendar, locale: Locale(identifier: "en_US_POSIX")),
-            "Overdue Jun 18 at 09:00"
-        )
-        XCTAssertTrue(overdue.isOverdueForToday(on: referenceDate, calendar: calendar))
-        XCTAssertEqual(
-            today.todayDueDisplayLabel(on: referenceDate, calendar: calendar, locale: Locale(identifier: "en_US_POSIX")),
-            "Today 12:00"
-        )
-        XCTAssertFalse(today.isOverdueForToday(on: referenceDate, calendar: calendar))
-        XCTAssertEqual(
-            dateOnlyToday.todayDueDisplayLabel(on: referenceDate, calendar: calendar, locale: Locale(identifier: "en_US_POSIX")),
-            "Today"
-        )
-        XCTAssertEqual(
-            dateOnly.todayDueDisplayLabel(on: referenceDate, calendar: calendar, locale: Locale(identifier: "en_US_POSIX")),
-            "Due Jun 20"
-        )
-        XCTAssertEqual(
-            pacificDateOnlyToday.todayDueDisplayLabel(
-                on: try isoDate("2026-07-01T06:30:00Z"),
-                calendar: pacificCalendar,
-                locale: Locale(identifier: "en_US_POSIX")
-            ),
-            "Today"
-        )
-        XCTAssertEqual(
-            pacificDateOnlyToday.todayDueDisplayLabel(
-                on: try isoDate("2026-07-01T06:30:00Z"),
-                calendar: buddhistPacificCalendar,
-                locale: Locale(identifier: "en_US_POSIX")
-            ),
-            "Today"
-        )
-        XCTAssertFalse(
-            pacificDateOnlyToday.isOverdueForToday(
-                on: try isoDate("2026-07-01T06:30:00Z"),
-                calendar: pacificCalendar
-            )
-        )
     }
 
     @MainActor
@@ -9383,7 +9449,7 @@ final class ProjectBoardStoreTests: XCTestCase {
 
     @MainActor
     func testProjectBoardViewModelDoesNotShowEmptyProjectStateWhenLoadFails() {
-        let viewModel = ProjectBoardViewModel(store: AlwaysFailingProjectBoardStore())
+        let viewModel = ProjectBoardViewModel(store: UnavailableProjectBoardStore(error: ProjectBoardStoreTestError.unavailable))
 
         viewModel.load()
 
@@ -9763,7 +9829,7 @@ final class ProjectBoardStoreTests: XCTestCase {
     func testProjectBoardViewModelRedactsUnexpectedLoadErrorMessages() {
         let secret = "sk-" + "projectBoardSecret123"
         let viewModel = ProjectBoardViewModel(
-            store: AlwaysFailingProjectBoardStore(
+            store: UnavailableProjectBoardStore(
                 error: ProjectBoardSecretError(message: "board load failed token=\(secret)&request_id=project-board-1")
             )
         )
@@ -9780,7 +9846,7 @@ final class ProjectBoardStoreTests: XCTestCase {
     @MainActor
     func testProjectBoardViewModelShowsRepairGuidanceForCorruptedLocalJSON() {
         let viewModel = ProjectBoardViewModel(
-            store: AlwaysFailingProjectBoardStore(error: LocalStoreDecodingError.invalidStringArray(column: "projects.tags_json"))
+            store: UnavailableProjectBoardStore(error: LocalStoreDecodingError.invalidStringArray(column: "projects.tags_json"))
         )
 
         viewModel.load()
@@ -9795,7 +9861,7 @@ final class ProjectBoardStoreTests: XCTestCase {
     @MainActor
     func testProjectBoardViewModelShowsRepairGuidanceForUnsupportedStoredEnum() {
         let viewModel = ProjectBoardViewModel(
-            store: AlwaysFailingProjectBoardStore(error: LocalStoreDecodingError.invalidEnum(column: "projects.status", value: "parked"))
+            store: UnavailableProjectBoardStore(error: LocalStoreDecodingError.invalidEnum(column: "projects.status", value: "parked"))
         )
 
         viewModel.load()
@@ -9811,7 +9877,7 @@ final class ProjectBoardStoreTests: XCTestCase {
     func testProjectBoardViewModelTruncatesLongCorruptedValuesInRepairGuidance() {
         let oversizedValue = "\(String(repeating: "x", count: 90))\nnext line"
         let viewModel = ProjectBoardViewModel(
-            store: AlwaysFailingProjectBoardStore(error: LocalStoreDecodingError.invalidDate(column: "tasks.due_at", value: oversizedValue))
+            store: UnavailableProjectBoardStore(error: LocalStoreDecodingError.invalidDate(column: "tasks.due_at", value: oversizedValue))
         )
 
         viewModel.load()
@@ -10207,111 +10273,6 @@ private final class RecordingDailyPlanningTTSPreviewer: TextToSpeechPreviewing, 
     }
 }
 
-private struct AlwaysFailingProjectBoardStore: ProjectBoardStore {
-    private let error: Error
-
-    init(error: Error = ProjectBoardStoreTestError.unavailable) {
-        self.error = error
-    }
-
-    func loadSnapshot() throws -> ProjectBoardSnapshot {
-        throw error
-    }
-
-    func loadSnapshot(includeArchived: Bool) throws -> ProjectBoardSnapshot {
-        throw error
-    }
-
-    func createProject(title: String) throws -> ProjectBoardProject {
-        throw error
-    }
-
-    func updateProject(id: Int64, title: String) throws -> ProjectBoardProject {
-        throw error
-    }
-
-    func completeProject(id: Int64) throws -> ProjectBoardProject {
-        throw error
-    }
-
-    func archiveProject(id: Int64) throws -> ProjectBoardProject {
-        throw error
-    }
-
-    func restoreProject(id: Int64) throws -> ProjectBoardProject {
-        throw error
-    }
-
-    func deleteProject(id: Int64) throws {
-        throw error
-    }
-
-    func createTask(_ draft: ProjectBoardTaskDraft) throws -> ProjectBoardTask {
-        throw error
-    }
-
-    func loadInboxTriageRecords(taskIDs: Set<Int64>) throws -> [Int64: InboxTriageRecord] {
-        throw error
-    }
-
-    func createInboxTask(title: String) throws -> ProjectBoardTask {
-        throw error
-    }
-
-    func performInboxTriage(
-        taskID: Int64,
-        action: InboxTriageAction,
-        referenceDate: Date,
-        calendar: Calendar
-    ) throws -> InboxTriageMutation {
-        throw error
-    }
-
-    func undoInboxTriage(_ mutation: InboxTriageMutation) throws -> ProjectBoardTask {
-        throw error
-    }
-
-    func updateTask(id: Int64, _ draft: ProjectBoardTaskDraft) throws -> ProjectBoardTask {
-        throw error
-    }
-
-    func moveTask(id: Int64, to status: ProjectTaskStatus) throws -> ProjectBoardTask {
-        throw error
-    }
-
-    func moveTasks(ids: [Int64], to status: ProjectTaskStatus) throws -> [ProjectBoardTask] {
-        throw error
-    }
-
-    func moveTasks(ids: [Int64], toProjectID projectID: Int64) throws -> [ProjectBoardTask] {
-        throw error
-    }
-
-    func deleteTask(id: Int64) throws {
-        throw error
-    }
-
-    func createProjectArtifact(projectID: Int64, expectedPath: String) throws -> ProjectBoardArtifact {
-        throw error
-    }
-
-    func deleteProjectArtifact(id: Int64) throws {
-        throw error
-    }
-
-    func createProjectMilestone(projectID: Int64, title: String, dueAt: String?) throws -> ProjectBoardMilestone {
-        throw error
-    }
-
-    func updateProjectMilestone(id: Int64, title: String, dueAt: String?, isCompleted: Bool) throws -> ProjectBoardMilestone {
-        throw error
-    }
-
-    func deleteProjectMilestone(id: Int64) throws {
-        throw error
-    }
-}
-
 private struct ProjectBoardSecretError: Error, CustomStringConvertible {
     var message: String
 
@@ -10439,7 +10400,7 @@ private final class PartiallyFailingBulkMoveProjectBoardStore: ProjectBoardStore
         return [:]
     }
 
-    func createInboxTask(title: String) throws -> ProjectBoardTask {
+    func createInboxTask(_ draft: InboxTaskDraft) throws -> ProjectBoardTask {
         throw ProjectBoardStoreTestError.unavailable
     }
 

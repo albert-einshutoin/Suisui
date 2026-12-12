@@ -1171,6 +1171,15 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(runbook.contains("https://github.com/albert-einshutoin/suisui/issues/244"))
         XCTAssertTrue(runbook.contains("https://github.com/albert-einshutoin/suisui/issues/245"))
         XCTAssertTrue(runbook.contains("https://github.com/albert-einshutoin/suisui/issues/246"))
+        XCTAssertTrue(runbook.contains("./script/check_runtime_core_value_loop_smoke.sh"))
+        XCTAssertTrue(runbook.contains(".tmp/suisui-core-value-loop/manifest.json"))
+        XCTAssertTrue(runbook.contains("voice-command-capture-zone"))
+        XCTAssertTrue(runbook.contains("voice-agent-panel"))
+        XCTAssertTrue(runbook.contains("assistant-queue-workflow"))
+        XCTAssertTrue(runbook.contains("recovery-only Conversation"))
+        XCTAssertTrue(runbook.contains("#244 の同一candidate向けVoiceOver"))
+        XCTAssertTrue(runbook.contains("status: \"passed\""))
+        XCTAssertTrue(runbook.contains("candidateの取り違えを"))
 
         for lane in ["VoiceOver", "Competitor hands-on", "Release machine"] {
             XCTAssertTrue(runbook.contains("## \(lane)"), "Missing lane: \(lane)")
@@ -5323,7 +5332,7 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(script.contains(#"Sources/SuisuiApp/SuisuiApp.swift::.keyboardShortcut(\"1\", modifiers: [.command])"#))
         XCTAssertTrue(script.contains(#"Sources/SuisuiApp/SuisuiApp.swift::.keyboardShortcut(\"2\", modifiers: [.command])"#))
         XCTAssertTrue(script.contains(#"Sources/SuisuiApp/SuisuiApp.swift::.keyboardShortcut(\"3\", modifiers: [.command])"#))
-        XCTAssertTrue(script.contains(#"Sources/SuisuiApp/SuisuiApp.swift::.keyboardShortcut(\"4\", modifiers: [.command])"#))
+        XCTAssertFalse(script.contains(#"Sources/SuisuiApp/SuisuiApp.swift::.keyboardShortcut(\"4\", modifiers: [.command])"#))
         XCTAssertTrue(script.contains("Sources/SuisuiApp/Views/MenuBarPanel.swift::.keyboardShortcut(.return, modifiers: [.command])"))
         XCTAssertTrue(script.contains("--runtime"))
         XCTAssertTrue(script.contains("--skip-source-anchors"))
@@ -5365,11 +5374,11 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(script.contains("Delete task cancel=>task-inspector-delete-confirmation-cancel"))
         XCTAssertFalse(script.contains("project-inspector-save=>Saves edits"))
         XCTAssertFalse(script.contains("project-inspector-delete=>Deletes the selected project"))
-        XCTAssertTrue(script.contains("Inbox sidebar=>sidebar-destination-inbox"))
-        XCTAssertTrue(script.contains("Today sidebar=>sidebar-destination-today"))
+        XCTAssertTrue(script.contains("Secretary sidebar=>sidebar-destination-secretary"))
+        XCTAssertTrue(script.contains("Schedule sidebar=>sidebar-destination-schedule"))
+        XCTAssertTrue(script.contains("Work sidebar=>sidebar-destination-work"))
         XCTAssertTrue(script.contains("Settings sidebar=>sidebar-action-settings"))
-        XCTAssertTrue(script.contains("Voice Command sidebar=>sidebar-action-voice-command"))
-        XCTAssertTrue(script.contains("Project navigation"))
+        XCTAssertTrue(script.contains("Primary navigation"))
         XCTAssertTrue(script.contains("Project board detail"))
         XCTAssertTrue(script.contains("Open task"))
         XCTAssertTrue(script.contains("Inline Task Composer"))
@@ -5418,7 +5427,7 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(checklist.contains("VoiceOver focus path AX identifier/help signals as `focusPathSignals=6/6`"))
         XCTAssertTrue(checklist.contains("destructive delete cancellation signals as `destructiveCancelSignals=1/1`"))
         XCTAssertTrue(checklist.contains("primary task button label/help signals as `buttonA11ySignals=8/8`"))
-        XCTAssertTrue(checklist.contains("Inbox, Today, Settings, and Voice Command entry signals as `screenSignals=4/4`"))
+        XCTAssertTrue(checklist.contains("Secretary, Schedule, Work, and Settings entry signals as `screenSignals=4/4`"))
         XCTAssertTrue(checklist.contains("scans visible windows by AX role"))
         XCTAssertTrue(phase14.contains("- [x] 主要buttonがAX labelまたはhelpを失ったら失敗するruntime smokeを追加する。"))
         XCTAssertTrue(phase14.contains("- [x] `check_accessibility_preflight.sh --runtime` の対象画面をInbox/Today/Settingsへ広げる。"))
@@ -7290,7 +7299,7 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(script.contains("pressButtonContaining \"workflow-task-row-$task_id\""))
         XCTAssertTrue(
             script.contains(
-                "pressButtonContaining \"inbox-quick-add-button\" >&2\n  waitForTextFieldContaining \"inbox-quick-add-title\""
+                "pressButtonContaining \"inbox-quick-add-button\" >&2 || return 1\n  waitForTextFieldContaining \"inbox-quick-add-title\""
             )
         )
         XCTAssertTrue(script.contains("pressButtonContaining \"inbox-action-make-task\""))
@@ -7306,7 +7315,7 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(script.contains("t.status='planned' AND t.due_at IS NOT NULL"))
         XCTAssertTrue(script.contains("t.status='backlog' AND t.due_at IS NULL"))
         XCTAssertTrue(script.contains("SELECT count(*) FROM projects WHERE title='AX Runtime Inbox Project Conversion';"))
-        XCTAssertTrue(script.contains("OK: runtime inbox triage smoke covered quick add, make-task, schedule, review-later, project conversion, and undo through the visible app"))
+        XCTAssertTrue(script.contains("OK: runtime inbox triage smoke covered capture preview/removal, triage/undo, knowledge preview, and search failure/retry through the visible app"))
         XCTAssertFalse(script.contains(":memory:"))
         XCTAssertFalse(script.contains("not implemented yet"))
     }
@@ -7454,7 +7463,7 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(script.contains("SUISUI_DISABLE_KEYCHAIN_SECRET_STORE=1"))
         XCTAssertTrue(script.contains("/usr/bin/env -i"))
         XCTAssertFalse(script.contains("SUISUI_LAUNCH_RECOVERY_MODE="))
-        XCTAssertTrue(script.contains("SUISUI_PROJECT_BOARD_SELECTED_DESTINATION=\"today\""))
+        XCTAssertTrue(script.contains("\"today|today|work-hub-compact-navigation|today-workflow\""))
         XCTAssertTrue(script.contains("project-board-sidebar-toggle"))
         XCTAssertTrue(script.contains("today-workflow"))
         XCTAssertTrue(script.contains("ui_evidence_ax_identifier_count.swift"))
@@ -7561,7 +7570,7 @@ final class ReleasePipelineTests: XCTestCase {
         let script = try readPackageFile("script/check_runtime_today_production_route_smoke.sh")
 
         XCTAssertTrue(boardSource.contains("selectedDestination == .inbox ? .hidden : .automatic"))
-        XCTAssertTrue(script.contains("if [[ \"$route_id\" != \"inbox\" ]]; then"))
+        XCTAssertTrue(script.contains("if [[ \"$route_id\" != \"inbox\" && \"$route_id\" != \"work-inbox\" ]]; then"))
         XCTAssertTrue(script.contains("wait_for_marker_until \"project-board-sidebar-toggle\" \"\" \"$case_deadline\""))
         XCTAssertTrue(script.contains("wait_for_marker_until \"$route_sidebar_marker\" \"\" \"$case_deadline\""))
         XCTAssertTrue(script.contains("wait_for_marker_until \"$route_content_marker\" \"$route_text\" \"$case_deadline\""))
@@ -7808,7 +7817,7 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(setTextFieldSource.contains("kill \"$osascript_pid\""))
     }
 
-    func testRuntimeVoiceReviewSmokeScriptFailsClosedWithoutAPIKeyAndPersistsPlanningAudit() throws {
+    func testRuntimeVoiceReviewSmokeScriptConnectsLocalTriageWithoutProviderOrUnapprovedWrites() throws {
         let script = try readPackageFile("script/check_runtime_voice_review_smoke.sh")
 
         XCTAssertTrue(script.contains("AX_HELPERS=\"${AX_HELPERS:-$ROOT_DIR/script/ui_accessibility_smoke_helpers.sh}\""))
@@ -7835,13 +7844,12 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(script.contains("/usr/bin/defaults delete \"$suite\""))
         XCTAssertTrue(script.contains("setTextAreaContaining \"voice-command-input\""))
         XCTAssertTrue(script.contains("pressControlContaining \"voice-command-generate-plan\""))
-        XCTAssertTrue(script.contains("The AI provider rejected the configured API key."))
-        XCTAssertTrue(script.contains("category='planning' AND action='generate_plan' AND status='started'"))
-        XCTAssertTrue(script.contains("category='planning' AND action='generate_plan' AND status='failed'"))
-        XCTAssertTrue(script.contains("category='planning' AND action='generate_plan' AND status='succeeded'"))
+        XCTAssertTrue(script.contains("local triage proposal awaiting Review"))
+        XCTAssertTrue(script.contains("frontier calls for deterministic input"))
+        XCTAssertTrue(script.contains("task writes after Reject"))
         XCTAssertTrue(script.contains("SELECT count(*) FROM tasks;"))
         XCTAssertTrue(script.contains("planning_initial_project_count=\"$(sqlite_scalar \"SELECT count(*) FROM projects;\")\""))
-        XCTAssertTrue(script.contains("project count unchanged after rejected planning"))
+        XCTAssertTrue(script.contains("project count unchanged before approval"))
         XCTAssertTrue(script.contains("seed_daily_planning_task"))
         XCTAssertTrue(script.contains("daily_planning_seed_task_id"))
         XCTAssertTrue(script.contains("Open Today Review and start the recommended task"))
@@ -7885,17 +7893,92 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(script.contains("planning audit did not start again for move-to-today local Daily Planning handoff"))
         XCTAssertTrue(script.contains("planning audit did not start again for defer local Daily Planning handoff"))
         XCTAssertTrue(script.contains("planning audit did not start again for split local Daily Planning handoff"))
-        XCTAssertTrue(script.contains("OK: runtime voice review smoke verified fail-closed planning audit and no pre-approval writes"))
+        XCTAssertTrue(script.contains("OK: runtime voice review smoke verified Local Triage to Review and no pre-approval writes"))
         XCTAssertTrue(script.contains("OK: runtime voice review smoke verified local Daily Planning queue handoffs"))
         XCTAssertFalse(script.contains(":memory:"))
         XCTAssertFalse(script.contains("not implemented yet"))
         XCTAssertFalse(script.contains("fake success"))
     }
 
+    func testHeaderResizeRequiresRealTransitionAndFreshContent() throws {
+        let source = try readPackageFile("script/check_project_board_header_layout_smoke.sh")
+        let start = try XCTUnwrap(source.range(of: "resize_window_below_minimum() {"))
+        let end = try XCTUnwrap(source.range(of: "\n\nassert_utility_menu_items_reachable() {", range: start.upperBound..<source.endIndex))
+        let function = String(source[start.lowerBound..<end.lowerBound])
+        let directory = packageRoot().appendingPathComponent(".build/test-header-resize-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let content = directory.appendingPathComponent("content.txt")
+        let harness = directory.appendingPathComponent("harness.sh")
+        let contentReader = directory.appendingPathComponent("window_content_size")
+        try "#!/bin/bash\ncat \"$1\"\n".write(to: contentReader, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: contentReader.path)
+        try """
+        set -euo pipefail
+        TIMEOUT_SECONDS=1
+        CONTENT_SIZE_FILE="$1"
+        OUTPUT_DIR="$2"
+        mode="$3"
+        app_pid=42
+        window_id=42; window_x=120; window_y=160; window_width=960; window_height=760
+        phase=0
+        read_window_metadata() {
+          if [[ "$mode" == replacement || "$mode" == drift ]]; then
+            if [[ "$phase" -eq 1 ]]; then
+              phase=2
+            elif [[ "$phase" -eq 2 ]]; then
+              [[ "$mode" != replacement ]] || window_id=$((window_id + 1))
+              window_width=960
+              phase=3
+            fi
+          elif [[ "$mode" == final-replacement ]]; then
+            if [[ "$phase" -eq 4 ]]; then
+              phase=5
+            elif [[ "$phase" -eq 5 ]]; then
+              window_id=$((window_id + 1))
+              phase=6
+            fi
+          fi
+        }
+        wait_for_window_metadata() { read_window_metadata; }
+        run_bounded_ax_tool() {
+          if [[ "$mode" != no-op && "$7" -ge 960 ]]; then
+            window_width="$7"; window_height="$8"
+            [[ "$7" -ne 1024 ]] || phase=1
+            if [[ "$mode" == final-replacement && "$7" -eq 960 ]]; then phase=4; fi
+            if [[ "$mode" == fresh || "$mode" == replacement || "$mode" == drift || "$mode" == final-replacement ]]; then
+              printf '%s 708\\n' "$window_width" > "$CONTENT_SIZE_FILE.next"
+              mv "$CONTENT_SIZE_FILE.next" "$CONTENT_SIZE_FILE"
+            fi
+          fi
+          return 3
+        }
+        \(function)
+        resize_window_below_minimum
+        """.write(to: harness, atomically: true, encoding: .utf8)
+        for mode in ["no-op", "stale", "replacement", "drift", "final-replacement", "fresh"] {
+            try "960 708\n".write(to: content, atomically: true, encoding: .utf8)
+            let result = try runTool(["bash", harness.path, content.path, directory.path, mode])
+            if mode == "fresh" {
+                XCTAssertEqual(result.exitCode, 0, result.output)
+            } else {
+                XCTAssertNotEqual(result.exitCode, 0, "\(mode) must not prove that resizing works: \(result.output)")
+            }
+        }
+    }
+
     func testLayoutStabilitySmokeScriptSamplesImmediateFramesAndWritesArtifacts() throws {
         let script = try readPackageFile("script/check_layout_stability_smoke.sh")
+        XCTAssertTrue(script.contains("click_sidebar_toggle() {\n  click_ax_identifier \"project-board-sidebar-toggle\" --exact\n}"))
+        XCTAssertTrue(script.contains("click_sidebar_toggle\nwait_for_ax_identifier_absent \"project-board-sidebar\"\nassert_layout_stable \"sidebar-hidden\""))
+        XCTAssertFalse(script.contains("tell toolbar 1 of window 1"))
         let frameHelper = try readPackageFile("script/ui_evidence_ax_frame_dump.swift")
+        XCTAssertTrue(frameHelper.contains("kAXSheetRole as String"))
+        XCTAssertTrue(frameHelper.contains("entry.isInSheet ||"))
+        XCTAssertTrue(frameHelper.contains("isInSheet || !isContainedInExpectedWindow"))
         let pressElementHelper = try readPackageFile("script/ui_evidence_ax_press_element.swift")
+        XCTAssertTrue(pressElementHelper.contains("[\"--exact\", \"--center\"].contains(CommandLine.arguments[3])"))
+        XCTAssertTrue(pressElementHelper.contains("exactMatch ? identifier == marker : identifier.contains(marker)"))
         let resizeWindowHelper = try readPackageFile("script/ui_evidence_ax_resize_window.swift")
         let windowMetadataHelper = try readPackageFile("script/ui_evidence_window_metadata.swift")
         let phase = try readPackageFile("tasks/Phase14-QualityRegressionHardening.md")
@@ -8030,14 +8113,12 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(contentSizeHelper.contains("Int(components[1]) != nil"))
         XCTAssertTrue(script.contains("inspector-wide-open"))
         XCTAssertTrue(script.contains("window-wide"))
-        XCTAssertTrue(script.contains("destination-inbox"))
+        XCTAssertTrue(script.contains("destination-secretary"))
         XCTAssertTrue(script.contains("destination-schedule"))
-        XCTAssertTrue(script.contains("destination-completed"))
-        XCTAssertTrue(script.contains("destination-review-assistant-queue"))
-        XCTAssertTrue(script.contains("destination-today"))
-        XCTAssertTrue(script.contains("sidebar-destination-inbox"))
+        XCTAssertTrue(script.contains("destination-work"))
+        XCTAssertTrue(script.contains("sidebar-destination-secretary"))
         XCTAssertTrue(script.contains("sidebar-destination-schedule"))
-        XCTAssertTrue(script.contains("sidebar-destination-completed"))
+        XCTAssertTrue(script.contains("sidebar-destination-work"))
         XCTAssertFalse(script.contains("sidebar-destination-review"))
         XCTAssertTrue(script.contains("readonly SIDEBAR_DESTINATION_FIRST_ROW_CENTER_Y_OFFSET_PX=142"))
         XCTAssertTrue(script.contains("readonly SIDEBAR_DESTINATION_ROW_STRIDE_PX=34"))
@@ -8047,19 +8128,18 @@ final class ReleasePipelineTests: XCTestCase {
             mappingLines,
             [
                 "case \"$destination_identifier\" in",
-                "sidebar-destination-inbox)", "destination_index=0", ";;",
-                "sidebar-destination-today)", "destination_index=1", ";;",
-                "sidebar-destination-projects)", "destination_index=2", ";;",
-                "sidebar-destination-schedule)", "destination_index=3", ";;",
-                "sidebar-destination-completed)", "destination_index=4", ";;",
+                "sidebar-destination-secretary)", "destination_index=0", ";;",
+                "sidebar-destination-schedule)", "destination_index=1", ";;",
+                "sidebar-destination-work)", "destination_index=2", ";;",
             ]
         )
         XCTAssertTrue(coordinateFallbackSource.contains("target_x=$((window_x + SIDEBAR_DESTINATION_ROW_CENTER_X_OFFSET_PX))"))
         XCTAssertTrue(coordinateFallbackSource.contains("target_y=$((window_y + SIDEBAR_DESTINATION_FIRST_ROW_CENTER_Y_OFFSET_PX + destination_index * SIDEBAR_DESTINATION_ROW_STRIDE_PX))"))
+        XCTAssertTrue(script.contains("assert_sidebar_destination_window_size_stable \"destination-secretary\" \"sidebar-destination-secretary\" \"Secretary\" \"voice-conversation-workspace\""))
         XCTAssertTrue(script.contains("assert_sidebar_destination_window_size_stable \"destination-schedule\" \"sidebar-destination-schedule\" \"Schedule\" \"schedule-workflow\""))
-        XCTAssertTrue(script.contains("assert_sidebar_destination_window_size_stable \"destination-completed\" \"sidebar-destination-completed\" \"Completed\" \"done-workflow\""))
-        XCTAssertTrue(script.contains("review-destination-assistant-queue"))
-        XCTAssertTrue(script.contains("sidebar-destination-today"))
+        XCTAssertTrue(script.contains("assert_sidebar_destination_window_size_stable \"destination-work\" \"sidebar-destination-work\" \"Work\" \"work-hub\""))
+        XCTAssertFalse(script.contains("review-destination-assistant-queue"))
+        XCTAssertFalse(script.contains("sidebar-destination-today"))
         XCTAssertTrue(script.contains("BLOCKER: Project Board window size changed after selecting"))
         XCTAssertTrue(script.contains("BLOCKER: layout frame overlaps after"))
         XCTAssertTrue(script.contains("BLOCKER: layout frame is clipped outside window after"))
@@ -8116,11 +8196,11 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertFalse(script.contains("SUISUI_FORCE_PROJECT_BOARD_FALLBACK"))
         XCTAssertTrue(script.contains("HOME=\"$PERFORMANCE_HOME\""))
         XCTAssertTrue(script.contains("CFFIXED_USER_HOME=\"$PERFORMANCE_HOME\""))
-        XCTAssertTrue(script.contains("SUISUI_PROJECT_BOARD_SELECTED_DESTINATION=\"today\""))
+        XCTAssertTrue(script.contains("SUISUI_PROJECT_BOARD_SELECTED_DESTINATION=\"secretary\""))
         XCTAssertTrue(script.contains("prepare_production_fixture"))
         XCTAssertTrue(script.contains("wait_for_database_schema"))
         XCTAssertTrue(script.contains("source_command = 'ui-performance'"))
-        XCTAssertTrue(script.contains("wait_for_marker \"today-workflow\""))
+        XCTAssertTrue(script.contains("wait_for_marker \"voice-conversation-workspace\""))
         XCTAssertTrue(script.contains("ax_wait_for_owned_app_pid"))
         XCTAssertTrue(script.contains("application processes whose unix id is appPID"))
         XCTAssertTrue(script.contains("set targetProcess to item 1 of matchingProcesses"))
@@ -8181,7 +8261,7 @@ final class ReleasePipelineTests: XCTestCase {
         )
         let destinationAggregationStart = try XCTUnwrap(
             script.range(
-                of: "median_destination_inbox_ms=",
+                of: "median_destination_secretary_ms=",
                 range: destinationLoopEnd.upperBound..<script.endIndex
             )
         ).lowerBound
@@ -8223,15 +8303,15 @@ final class ReleasePipelineTests: XCTestCase {
         for pair in zip(phaseOrder, phaseOrder.dropFirst()) {
             XCTAssertLessThan(pair.0, pair.1)
         }
-        let inboxValueMutation = destinationSampleLoop.replacingOccurrences(
+        let scheduleValueMutation = destinationSampleLoop.replacingOccurrences(
             of: "  \(scheduleMeasure)\n  \(scheduleAppend)",
             with: "  \(scheduleAppend)\n  \(scheduleMeasure)"
         )
-        XCTAssertNotEqual(inboxValueMutation, destinationSampleLoop)
+        XCTAssertNotEqual(scheduleValueMutation, destinationSampleLoop)
         XCTAssertThrowsError(
             try orderedShellStatementIndices(
                 [scheduleMeasure, scheduleAppend],
-                in: inboxValueMutation
+                in: scheduleValueMutation
             )
         )
         XCTAssertFalse(script.contains("sidebar-destination-review"))
@@ -8268,16 +8348,17 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertLessThan(retriedPress.lowerBound, markerWait.lowerBound)
         XCTAssertLessThan(markerWait.lowerBound, measurementEnd.lowerBound)
         XCTAssertTrue(script.contains("measure_review_assistant_queue"))
-        XCTAssertTrue(script.contains("try_click_destination \"review-destination-assistant-queue\""))
-        XCTAssertTrue(script.contains("click_sidebar_destination \"review-hub-compact-navigation\" \"Review view chooser\""))
-        XCTAssertTrue(script.contains("click_destination_until_available \"review-hub-compact-destination-assistant-queue\" \"Pending Actions\""))
+        XCTAssertTrue(script.contains("try_click_destination \"work-destination-pending-actions\""))
+        XCTAssertTrue(script.contains("click_sidebar_destination \"work-hub-compact-navigation\" \"Work view chooser\""))
+        XCTAssertTrue(script.contains("click_destination_until_available \"work-destination-pending-actions\" \"Pending Actions\""))
         XCTAssertTrue(script.contains("wait_for_marker \"assistant-queue-workflow\""))
         XCTAssertFalse(script.contains("sidebar-destination-assistant-queue"))
-        XCTAssertTrue(script.contains("measure_destination \"destination-today\" \"$sample_index\" \"sidebar-destination-today\" \"Today\" \"today-workflow\""))
+        XCTAssertTrue(script.contains("measure_destination \"destination-secretary\" \"$sample_index\" \"sidebar-destination-secretary\" \"Secretary\" \"voice-conversation-workspace\""))
+        XCTAssertTrue(script.contains("measure_destination \"destination-work\" \"$sample_index\" \"sidebar-destination-work\" \"Work\" \"work-hub\""))
         XCTAssertTrue(script.contains("record_elapsed_sample \"$label-sample-$sample_index\""))
         XCTAssertTrue(script.contains("record_elapsed_sample \"destination-assistant-queue-sample-$sample_index\""))
-        XCTAssertTrue(script.contains("median_destination_today_ms"))
-        XCTAssertTrue(script.contains("record_elapsed_sample \"destination-today\" \"$median_destination_today_ms\" \"$MAX_DESTINATION_SWITCH_MS\""))
+        XCTAssertTrue(script.contains("median_destination_secretary_ms"))
+        XCTAssertTrue(script.contains("record_elapsed_sample \"destination-secretary\" \"$median_destination_secretary_ms\" \"$MAX_DESTINATION_SWITCH_MS\""))
         XCTAssertFalse(script.contains("ax_wait_for_visible_window"))
         XCTAssertTrue(script.contains("/usr/bin/swiftc \"$AX_PRESS_ELEMENT_HELPER\" -o \"$AX_PRESS_ELEMENT_HELPER_EXECUTABLE\""))
         XCTAssertTrue(script.contains("/usr/bin/swiftc \"$AX_MARKER_HELPER\" -o \"$AX_MARKER_HELPER_EXECUTABLE\""))
@@ -10454,25 +10535,18 @@ final class ReleasePipelineTests: XCTestCase {
             "Sources", "Package.swift", "script/capture_ui_evidence.sh"
         ])
         XCTAssertEqual(evidenceSourceCommit.exitCode, 0, evidenceSourceCommit.output)
-        let baselineSourceCommit = baselineContext["sourceCommit"] as? String
+        let baselineSourceCommit = try XCTUnwrap(baselineContext["sourceCommit"] as? String)
         let currentEvidenceSourceCommit = evidenceSourceCommit.output
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let todayReceiptData = try Data(
-            contentsOf: packageRoot().appendingPathComponent(
-                "docs/release/evidence/today-sidebar-runtime-ax-receipt.json"
-            )
-        )
-        let todayReceipt = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: todayReceiptData) as? [String: Any]
-        )
-        if todayReceipt["status"] as? String == "blocked" {
-            // The today-sidebar wide-viewport receipt remains a separate unsupported
-            // proof (1448×1086). The 1024 visual baseline set is the live contract and
-            // must stay aligned with the current evidence-source commit.
-            XCTAssertEqual(baselineSourceCommit, currentEvidenceSourceCommit)
-        } else {
-            XCTAssertEqual(baselineSourceCommit, currentEvidenceSourceCommit)
-        }
+        XCTAssertNotNil(baselineSourceCommit.range(of: "^[0-9a-f]{40}$", options: .regularExpression))
+        // Baselines authenticate the approved reference, while the live AX receipt
+        // authenticates current captures. Requiring equality here would force a
+        // baseline replacement for every source change before comparing its pixels.
+        let baselineAncestry = try runTool([
+            "git", "-C", packageRoot().path, "merge-base", "--is-ancestor",
+            baselineSourceCommit, currentEvidenceSourceCommit
+        ])
+        XCTAssertEqual(baselineAncestry.exitCode, 0, baselineAncestry.output)
         XCTAssertEqual(baselineContext["locale"] as? String, "en-US")
         XCTAssertEqual(baselineContext["timeZoneIdentifier"] as? String, "UTC")
         XCTAssertEqual(baselineContext["referenceInstant"] as? String, "2026-07-10T12:00:00Z")

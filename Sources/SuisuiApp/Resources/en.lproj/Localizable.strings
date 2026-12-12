@@ -308,9 +308,13 @@
 "Inbox captures stay local. Plans wait in Review › Assistant Queue before execution." = "Inbox captures stay local. Plans wait in Review › Assistant Queue before execution.";
 "Inbox captures stay local. Plans wait in Review › Pending Actions before execution." = "Inbox captures stay local. Plans wait in Review › Pending Actions before execution.";
 "Stop recording to transcribe before Inbox capture or planning." = "Stop recording to transcribe before Inbox capture or planning.";
+"Stop speaking" = "Stop speaking";
+"Stops the short voice response without changing the reviewed proposal." = "Stops the short voice response without changing the reviewed proposal.";
 "Transcription is running; Save to Inbox unlocks after the recording is transcribed." = "Transcription is running; Save to Inbox unlocks after the recording is transcribed.";
 "Plan generation is running; review appears below before execution." = "Plan generation is running; review appears below before execution.";
 "Answer the clarification question before saving or generating a plan." = "Answer the clarification question before saving or generating a plan.";
+"Audio unavailable: %@" = "Audio unavailable: %@";
+"Voice response audio is unavailable." = "Voice response audio is unavailable.";
 "One clarification is allowed. Edit the capture or save it to Inbox." = "One clarification is allowed. Edit the capture or save it to Inbox.";
 "Resolve the current voice warning before saving or generating a plan." = "Resolve the current voice warning before saving or generating a plan.";
 "Type a command or task…" = "Type a command or task…";
@@ -859,7 +863,6 @@
 "%@ is overdue." = "%@ is overdue.";
 "%@ is high priority." = "%@ is high priority.";
 "Focused on \"%@\"." = "Focused on \"%@\".";
-"No focus task is available." = "No focus task is available.";
 "Prepared %d time blocks for schedule review." = "Prepared %d time blocks for schedule review.";
 "%d projects compared" = "%d projects compared";
 "%d project compared" = "%d project compared";
@@ -1691,6 +1694,7 @@
 "Open Voice Command" = "Open Voice Command";
 "Opens Settings." = "Opens Settings.";
 "Opens Voice Command." = "Opens Voice Command.";
+"Opens Secretary." = "Opens Secretary.";
 "Opens the Inbox workflow entry for accessibility verification" = "Opens the Inbox workflow entry for accessibility verification";
 "Opens the Inbox workflow entry for accessibility verification." = "Opens the Inbox workflow entry for accessibility verification.";
 "Opens the Today workflow entry for accessibility verification" = "Opens the Today workflow entry for accessibility verification";
@@ -2362,3 +2366,44 @@
 "Preparation task due date" = "Preparation task due date";
 "Review in project" = "Review in project";
 "Suisui suggestion" = "Suisui suggestion";
+"Secretary" = "Secretary";
+"Open Work" = "Open Work";
+"Primary navigation" = "Primary navigation";
+"Navigate secretary, schedule, or work." = "Navigate secretary, schedule, or work.";
+"Choose Work destination." = "Choose Work destination.";
+"Work navigation" = "Work navigation";
+"Open Secretary" = "Open Secretary";
+"Finishes setup and opens Secretary." = "Finishes setup and opens Secretary.";
+"Opens Work from this menu." = "Opens Work from this menu.";
+"Opens Work with Today selected." = "Opens Work with Today selected.";
+/* Public alpha local measurement */
+"Local measurement" = "Local measurement";
+"Record local measurement" = "Record local measurement";
+"Records opaque work references and event counts on this Mac. No transcript or task content is included. Missing measurements remain unknown." = "Records opaque work references and event counts on this Mac. No transcript or task content is included. Missing measurements remain unknown.";
+"Measurement week" = "Measurement week";
+"Export selected week’s measurement…" = "Export selected week’s measurement…";
+"Import user-confirmed weekly record…" = "Import user-confirmed weekly record…";
+"Delete local measurement…" = "Delete local measurement…";
+"Delete local measurement?" = "Delete local measurement?";
+"Delete local measurement" = "Delete local measurement";
+"Removes this participant’s events and weekly records and stops measurement. Tasks and receipts are kept." = "Removes this participant’s events and weekly records and stops measurement. Tasks and receipts are kept.";
+"Local measurement could not be exported." = "Local measurement could not be exported.";
+"Local measurement could not be deleted." = "Local measurement could not be deleted.";
+"Import user-confirmed weekly record?" = "Import user-confirmed weekly record?";
+"Confirm that commitment, outcome and feedback counts were verified with the participant. Task completion alone is not an achieved outcome." = "Confirm that commitment, outcome and feedback counts were verified with the participant. Task completion alone is not an achieved outcome.";
+"The weekly record could not be imported. Check its participant, week, build and counts." = "The weekly record could not be imported. Check its participant, week, build and counts.";
+
+"Remove due date" = "Remove due date";
+
+"Local knowledge preview" = "Local knowledge preview";
+
+"Searching local content…" = "Searching local content…";
+
+"No matching local content." = "No matching local content.";
+
+"Retry search" = "Retry search";
+
+"Opens a read-only preview of this local knowledge." = "Opens a read-only preview of this local knowledge.";
+
+"Close" = "Close";
+"Today reminder draft status is unavailable. Reload to try again." = "Today reminder draft status is unavailable. Reload to try again.";

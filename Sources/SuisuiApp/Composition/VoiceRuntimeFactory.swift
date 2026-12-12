@@ -23,6 +23,7 @@ extension AppRuntimeFactory {
         var workspaceContextRetriever: (@Sendable (String) throws -> [WorkspaceContextSnippet])?
         var runtimeValidationMessage: String?
         var initialFailureMessage: String?
+        let publicAlphaMeasurement = try? makePublicAlphaMeasurement()
         do {
             auditLogger = try makeAuditLogger()
             let connection = try migratedConnection()
@@ -54,8 +55,9 @@ extension AppRuntimeFactory {
                         try taskStore.get(id: taskID)
                     )
                 },
-                provider: llmProvider,
-                maximumClarificationTurns: 1
+                // Keep multi-slot conversations resumable while retaining a
+                // finite upper bound for malformed or repeated questions.
+                maximumClarificationTurns: 4
             )
             let projectBoardStore = SQLiteProjectBoardStore(connection: connection)
             let inboxCaptureStore = SQLiteInboxCaptureStore(connection: connection)
@@ -95,6 +97,28 @@ extension AppRuntimeFactory {
             audioRecorder: audioRecorder,
             sttProvider: sttProvider,
             llmProvider: llmProvider,
+            planningReadinessProvider: {
+                let latest = loadRuntimeSettings()
+                let selected = settingsResult.settings.normalizedForRuntime.aiProvider
+                guard latest.errorMessage == nil,
+                      latest.settings.normalizedForRuntime.aiProvider == selected,
+                      !(llmProvider is UnavailableLLMProvider),
+                      LLMProviderCatalog.entry(forRuntimeProviderID: llmProvider.providerID)?.id == selected else { return nil }
+                let readiness = makeAppSettingsViewModel(refreshProviderSecretStatusesOnInit: false)
+                await readiness.refreshProviderReadiness()
+                let refreshed = loadRuntimeSettings()
+                guard refreshed.errorMessage == nil,
+                      refreshed.settings.normalizedForRuntime.aiProvider == selected,
+                      readiness.settings.aiProvider == selected,
+                      readiness.providerReadinessRow(for: selected).readiness.isReady else { return nil }
+                let isLocal = selected == .ollamaCompatible
+                return ProviderReadinessReference(
+                    providerID: ProviderID(llmProvider.providerID),
+                    isReady: true,
+                    isLocal: isLocal, allowsLocalData: isLocal, requiresNetwork: !isLocal,
+                    capabilities: [.documentDraft, .documentResearch]
+                )
+            },
             auditRecorder: auditLogger.map { PlanningAuditRecorder(logger: $0) },
             runtimeValidationMessage: runtimeValidationMessage,
             assistantQueueStore: assistantQueueStore,
@@ -102,6 +126,7 @@ extension AppRuntimeFactory {
             conversationCommandPreparer: conversationCommandPreparer,
             conversationSessionID: conversationSessionID,
             inboxCaptureSaver: inboxCaptureService,
+            publicAlphaMeasurement: publicAlphaMeasurement,
             developmentProjectProvider: developmentProjectProvider,
             appSettingsProvider: { loadRuntimeSettings().settings },
             managedCostRateCardProvider: { managedCostRateCardResolver.rateCard(for: $0) },
@@ -109,7 +134,10 @@ extension AppRuntimeFactory {
             workspaceAnswerReadout: { answer in
                 speakWorkspaceAnswer(answer)
             },
-            maximumQuickCaptureClarificationTurns: 1
+            conversationReadout: { text in
+                makeConversationReadoutTask(text)
+            },
+            maximumClarificationTurns: 4
         )
         if let conversationStore {
             viewModel.configureConversationWorkspace(
@@ -154,10 +182,14 @@ extension AppRuntimeFactory {
     /// misconfigured Kokoro runtime must never turn a successful written
     /// answer into an error.
     private static func speakWorkspaceAnswer(_ answer: String) {
+        _ = makeConversationReadoutTask(answer)
+    }
+
+    private static func makeConversationReadoutTask(_ text: String) -> Task<String?, Never> {
         let settings = loadRuntimeSettings().settings
         let languageCode = AppSettings.normalizedTTSLanguageCode(settings.ttsLanguageCode)
         let request = TextToSpeechRequest(
-            text: limitedWorkspaceAnswerReadoutText(answer),
+            text: limitedWorkspaceAnswerReadoutText(text),
             languageCode: languageCode,
             voiceID: AppSettings.normalizedTTSVoiceID(
                 settings.selectedTTSVoiceID,
@@ -166,8 +198,18 @@ extension AppRuntimeFactory {
             )
         )
         let previewer = makeTextToSpeechPreviewer(settings: settings)
-        Task {
-            try? await previewer.playPreview(request)
+        return Task {
+            do {
+                try await previewer.playPreview(request)
+                return nil
+            } catch is CancellationError {
+                return nil
+            } catch {
+                return UserFacingErrorMessageSanitizer.message(
+                    from: error,
+                    fallback: "Voice response audio is unavailable."
+                )
+            }
         }
     }
 
