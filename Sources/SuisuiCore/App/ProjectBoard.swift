@@ -71,6 +71,11 @@ public final class ProjectBoardViewModel: ObservableObject {
     @Published public internal(set) var dailyPlanningReview: DailyPlanningReview?
     @Published public internal(set) var scheduleDraft: ScheduleDraft?
     @Published public internal(set) var scheduleApplyResult: ScheduleApplyResult?
+    @Published public internal(set) var scheduleCalendarApplyStatus: ScheduleCalendarApplyStatus?
+    /// True when the tracked item already ran once (failed, blocked or retried),
+    /// so Schedule must not promise that Calendar is unchanged.
+    @Published public internal(set) var scheduleCalendarApplyMayHaveEarlierWrites = false
+    var scheduleCalendarApplyQueueItemID: String?
     @Published public internal(set) var googleCalendarSyncStatus: GoogleCalendarRuntimeSyncStatus
     @Published public internal(set) var externalScheduleEvents: [ExternalScheduleEvent]
     @Published public internal(set) var externalScheduleEventLoadState: ExternalScheduleEventLoadState
@@ -215,6 +220,9 @@ public final class ProjectBoardViewModel: ObservableObject {
         self.dailyPlanningReview = nil
         self.scheduleDraft = nil
         self.scheduleApplyResult = nil
+        self.scheduleCalendarApplyStatus = nil
+        self.scheduleCalendarApplyMayHaveEarlierWrites = false
+        self.scheduleCalendarApplyQueueItemID = nil
         self.googleCalendarSyncStatus = initialGoogleCalendarSyncStatus ?? .runtimeNotConfigured
         self.externalScheduleEvents = []
         self.externalScheduleEventLoadState = externalScheduleEventSource == nil ? .unavailable : .loading

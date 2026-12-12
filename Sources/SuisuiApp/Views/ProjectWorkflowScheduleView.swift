@@ -358,6 +358,21 @@ struct ScheduleWorkflowView: View {
     }
 
     private var scheduleWorkflowArea: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            scheduleWorkflowControls
+            // Shown in every mode so the queued proposal outcome stays on Schedule.
+            if let status = viewModel.scheduleCalendarApplyStatus {
+                ScheduleCalendarApplyStatusCard(
+                    status: status,
+                    mayHaveEarlierWrites: viewModel.scheduleCalendarApplyMayHaveEarlierWrites
+                )
+            }
+        }
+        .padding(10)
+        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
+    }
+
+    private var scheduleWorkflowControls: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 quickCreateButton
@@ -376,8 +391,6 @@ struct ScheduleWorkflowView: View {
                 )
             }
         }
-        .padding(10)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
     }
 
     private var quickCreateButton: some View {
@@ -403,6 +416,8 @@ struct ScheduleWorkflowView: View {
     }
 
     private func queueCalendarApply() {
+        // Queueing never writes Calendar and never leaves Schedule; the outcome
+        // is shown by ScheduleCalendarApplyStatusCard in every mode.
         _ = viewModel.enqueueScheduleDraftCalendarApply(on: workloadReferenceDate)
     }
 
@@ -2742,7 +2757,7 @@ private struct ScheduleQuickDraftComposer: View {
                 .accessibilityIdentifier("schedule-quick-draft-save")
             }
 
-            Label("Calendar is updated only after review in Assistant Queue.", systemImage: "lock.shield")
+            Label("Calendar is updated only after review in Pending Actions.", systemImage: "lock.shield")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -2768,11 +2783,11 @@ private struct ScheduleDraftApprovalControls: View {
             .accessibilityIdentifier("schedule-apply-calendar")
             .accessibilityHint(
                 hasDraft
-                    ? "Adds reviewed schedule blocks to Assistant Queue before any external Calendar write."
+                    ? "Adds reviewed schedule blocks to Pending Actions before any external Calendar write."
                     : "Create a schedule draft first."
             )
 
-            Text(hasDraft ? "External Calendar writes run from Assistant Queue after approval." : "Create a schedule draft first.")
+            Text(hasDraft ? "External Calendar writes run from Pending Actions after approval." : "Create a schedule draft first.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2780,6 +2795,123 @@ private struct ScheduleDraftApprovalControls: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("schedule-draft-approval-controls")
+    }
+}
+
+private struct ScheduleCalendarApplyStatusCard: View {
+    let status: ScheduleCalendarApplyStatus
+    let mayHaveEarlierWrites: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: systemImage)
+                .foregroundStyle(isProblem ? SuisuiTone.danger.color : SuisuiBrand.soloBlue)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                if let reason, !reason.isEmpty {
+                    Text(reason)
+                        .font(.caption)
+                        .accessibilityIdentifier("schedule-calendar-apply-status-reason")
+                }
+                Text(nextStep)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("schedule-calendar-apply-status-next-step")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("schedule-calendar-apply-status")
+    }
+
+    private var isProblem: Bool {
+        switch status {
+        case .failed, .needsAttention, .queueFailed:
+            true
+        case .waitingReview, .rejected, .deferred:
+            mayHaveEarlierWrites
+        case .approved, .running, .applied:
+            false
+        }
+    }
+
+    private var systemImage: String {
+        switch status {
+        case .applied: "checkmark.circle"
+        case .failed, .needsAttention, .queueFailed: "exclamationmark.triangle"
+        case .waitingReview, .rejected, .deferred: isProblem ? "exclamationmark.triangle" : "lock.shield"
+        case .approved, .running: "lock.shield"
+        }
+    }
+
+    private var title: String {
+        switch status {
+        case .waitingReview: String(localized: "Calendar changes are waiting for your approval.")
+        case .approved: String(localized: "Calendar changes are approved.")
+        case .running: String(localized: "Adding the changes to Calendar.")
+        case .applied: String(localized: "Schedule draft was added to Calendar.")
+        case .rejected: String(localized: "Calendar changes were rejected.")
+        case .deferred: String(localized: "Calendar changes are on hold.")
+        case .failed: String(localized: "Calendar apply failed.")
+        case .needsAttention: String(localized: "Calendar changes need your attention.")
+        case .queueFailed: String(localized: "Couldn't send the Calendar changes for approval.")
+        }
+    }
+
+    private var reason: String? {
+        switch status {
+        case .failed(let reason), .needsAttention(let reason), .queueFailed(let reason):
+            reason
+        case .waitingReview, .approved, .running, .applied, .rejected, .deferred:
+            nil
+        }
+    }
+
+    private var nextStep: String {
+        if mayHaveEarlierWrites, let earlierRunNextStep {
+            return earlierRunNextStep
+        }
+        return switch status {
+        case .waitingReview:
+            String(localized: "Calendar is unchanged until you approve it in Work > Pending Actions.")
+        case .approved:
+            // Already approved: point to the run, never ask for approval again.
+            String(localized: "No further approval is needed. The changes are added to Calendar when this item runs.")
+        case .running:
+            String(localized: "Calendar is being updated with the approved changes.")
+        case .applied:
+            String(localized: "Review the new blocks in your Calendar.")
+        case .rejected:
+            // The queue ID comes from the draft contents, so resending the
+            // same draft returns the rejected item; only an edited draft queues anew.
+            String(localized: "Calendar was not changed. To try again, edit the draft and send it for approval.")
+        case .deferred:
+            String(localized: "Calendar was not changed. You can still approve it later in Work > Pending Actions.")
+        case .failed, .needsAttention:
+            // Actions run in order without rollback, so a failed or blocked run
+            // may already have written some blocks; never claim it did not.
+            String(localized: "Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry.")
+        case .queueFailed:
+            String(localized: "Calendar was not changed. Fix the issue above, then try again.")
+        }
+    }
+
+    /// An earlier run (failed, blocked, or retried) may already have written
+    /// blocks, and neither Retry nor Reject undoes them. These states must not
+    /// say Calendar is unchanged, or resending could create duplicates.
+    private var earlierRunNextStep: String? {
+        switch status {
+        case .waitingReview, .deferred:
+            String(localized: "Calendar may already have some of these blocks. Check Calendar before you approve it in Work > Pending Actions.")
+        case .rejected:
+            String(localized: "Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again.")
+        case .approved, .running, .applied, .failed, .needsAttention, .queueFailed:
+            nil
+        }
     }
 }
 

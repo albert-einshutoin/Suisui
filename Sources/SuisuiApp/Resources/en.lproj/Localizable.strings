@@ -925,7 +925,9 @@
 "Apply to Calendar" = "Apply to Calendar";
 "Queue Calendar Apply" = "Queue Calendar Apply";
 "External Calendar writes run from Assistant Queue after approval." = "External Calendar writes run from Assistant Queue after approval.";
+"External Calendar writes run from Pending Actions after approval." = "External Calendar writes run from Pending Actions after approval.";
 "Adds reviewed schedule blocks to Assistant Queue before any external Calendar write." = "Adds reviewed schedule blocks to Assistant Queue before any external Calendar write.";
+"Adds reviewed schedule blocks to Pending Actions before any external Calendar write." = "Adds reviewed schedule blocks to Pending Actions before any external Calendar write.";
 "Approve Google Calendar Sync" = "Approve Google Calendar Sync";
 "Schedule block %@" = "Schedule block %@";
 "Generate a draft from Today time blocks." = "Generate a draft from Today time blocks.";
@@ -2301,6 +2303,7 @@
 "Create an active task before placing work on the calendar." = "Create an active task before placing work on the calendar.";
 "Remove" = "Remove";
 "Calendar is updated only after review in Assistant Queue." = "Calendar is updated only after review in Assistant Queue.";
+"Calendar is updated only after review in Pending Actions." = "Calendar is updated only after review in Pending Actions.";
 "End time must be later than start time." = "End time must be later than start time.";
 "Select an active task before placing it on the schedule." = "Select an active task before placing it on the schedule.";
 "Placed \"%@\" in the local schedule draft." = "Placed \"%@\" in the local schedule draft.";
@@ -2404,3 +2407,23 @@
 
 "Close" = "Close";
 "Today reminder draft status is unavailable. Reload to try again." = "Today reminder draft status is unavailable. Reload to try again.";
+
+/* Schedule Calendar apply status (stays on Schedule after queueing) */
+"Couldn't send the Calendar changes for approval." = "Couldn't send the Calendar changes for approval.";
+"Calendar changes are waiting for your approval." = "Calendar changes are waiting for your approval.";
+"Calendar changes are approved." = "Calendar changes are approved.";
+"Adding the changes to Calendar." = "Adding the changes to Calendar.";
+"Schedule draft was added to Calendar." = "Schedule draft was added to Calendar.";
+"Calendar changes were rejected." = "Calendar changes were rejected.";
+"Calendar changes are on hold." = "Calendar changes are on hold.";
+"Calendar changes need your attention." = "Calendar changes need your attention.";
+"Calendar is unchanged until you approve it in Work > Pending Actions." = "Calendar is unchanged until you approve it in Work > Pending Actions.";
+"No further approval is needed. The changes are added to Calendar when this item runs." = "No further approval is needed. The changes are added to Calendar when this item runs.";
+"Calendar is being updated with the approved changes." = "Calendar is being updated with the approved changes.";
+"Review the new blocks in your Calendar." = "Review the new blocks in your Calendar.";
+"Calendar was not changed. To try again, edit the draft and send it for approval." = "Calendar was not changed. To try again, edit the draft and send it for approval.";
+"Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again." = "Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again.";
+"Calendar may already have some of these blocks. Check Calendar before you approve it in Work > Pending Actions." = "Calendar may already have some of these blocks. Check Calendar before you approve it in Work > Pending Actions.";
+"Calendar was not changed. You can still approve it later in Work > Pending Actions." = "Calendar was not changed. You can still approve it later in Work > Pending Actions.";
+"Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry." = "Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry.";
+"Calendar was not changed. Fix the issue above, then try again." = "Calendar was not changed. Fix the issue above, then try again.";
