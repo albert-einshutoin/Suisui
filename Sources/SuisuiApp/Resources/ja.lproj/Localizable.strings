@@ -2417,17 +2417,18 @@
 "Today reminder draft status is unavailable. Reload to try again." = "今日のリマインダー下書きの状態を確認できません。再読み込みしてお試しください。";
 
 /* Schedule Calendar apply status (stays on Schedule after queueing) */
-"Calendar apply could not be queued." = "カレンダー適用をキューに追加できませんでした。";
-"Calendar apply is waiting for your approval." = "カレンダー適用はあなたの承認待ちです。";
-"Calendar apply is approved and ready to run." = "カレンダー適用は承認済みで、実行できます。";
-"Calendar apply is running." = "カレンダー適用を実行中です。";
-"Schedule draft was added to Calendar." = "予定ドラフトをカレンダーに追加しました。";
-"Calendar apply was rejected." = "カレンダー適用は却下されました。";
-"Calendar apply was deferred." = "カレンダー適用は保留されました。";
-"Calendar apply needs attention." = "カレンダー適用に確認が必要です。";
+"Couldn't send the Calendar changes for approval." = "カレンダーへの追加を承認待ちにできませんでした。";
+"Calendar changes are waiting for your approval." = "カレンダーへの追加は承認待ちです。";
+"Calendar changes are approved." = "カレンダーへの追加は承認済みです。";
+"Adding the changes to Calendar." = "カレンダーに追加しています。";
+"Schedule draft was added to Calendar." = "予定の下書きをカレンダーに追加しました。";
+"Calendar changes were rejected." = "カレンダーへの追加は却下されました。";
+"Calendar changes are on hold." = "カレンダーへの追加は保留中です。";
+"Calendar changes need your attention." = "カレンダーへの追加に確認が必要です。";
 "Calendar is unchanged until you approve it in Work > Pending Actions." = "仕事 > 保留中のアクションで承認するまで、カレンダーは変更されません。";
-"Calendar is updated by the approved Pending Actions run." = "承認済みの保留中のアクションの実行でカレンダーが更新されます。";
+"No further approval is needed. The changes are added to Calendar when this item runs." = "もう一度承認する必要はありません。この項目が実行されるとカレンダーに追加されます。";
+"Calendar is being updated with the approved changes." = "承認された内容でカレンダーを更新しています。";
 "Review the new blocks in your Calendar." = "カレンダーで追加された予定を確認してください。";
-"Calendar was not changed. Queue Calendar Apply again when ready." = "カレンダーは変更されていません。準備ができたら、もう一度カレンダー適用をキューに追加してください。";
+"Calendar was not changed. Send the draft for approval again when you're ready." = "カレンダーは変更されていません。準備ができたら、もう一度下書きを承認に回してください。";
 "Calendar was not changed. Check Calendar access, then retry from Work > Pending Actions." = "カレンダーは変更されていません。カレンダーへのアクセスを確認してから、仕事 > 保留中のアクションで再試行してください。";
-"Calendar was not changed. Fix the issue above, then queue again." = "カレンダーは変更されていません。上の問題を解決してから、もう一度キューに追加してください。";
+"Calendar was not changed. Fix the issue above, then try again." = "カレンダーは変更されていません。上の問題を解決してから、もう一度お試しください。";

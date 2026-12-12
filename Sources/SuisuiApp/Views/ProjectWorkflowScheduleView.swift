@@ -2843,15 +2843,15 @@ private struct ScheduleCalendarApplyStatusCard: View {
 
     private var title: String {
         switch status {
-        case .waitingReview: String(localized: "Calendar apply is waiting for your approval.")
-        case .approved: String(localized: "Calendar apply is approved and ready to run.")
-        case .running: String(localized: "Calendar apply is running.")
+        case .waitingReview: String(localized: "Calendar changes are waiting for your approval.")
+        case .approved: String(localized: "Calendar changes are approved.")
+        case .running: String(localized: "Adding the changes to Calendar.")
         case .applied: String(localized: "Schedule draft was added to Calendar.")
-        case .rejected: String(localized: "Calendar apply was rejected.")
-        case .deferred: String(localized: "Calendar apply was deferred.")
+        case .rejected: String(localized: "Calendar changes were rejected.")
+        case .deferred: String(localized: "Calendar changes are on hold.")
         case .failed: String(localized: "Calendar apply failed.")
-        case .needsAttention: String(localized: "Calendar apply needs attention.")
-        case .queueFailed: String(localized: "Calendar apply could not be queued.")
+        case .needsAttention: String(localized: "Calendar changes need your attention.")
+        case .queueFailed: String(localized: "Couldn't send the Calendar changes for approval.")
         }
     }
 
@@ -2866,18 +2866,21 @@ private struct ScheduleCalendarApplyStatusCard: View {
 
     private var nextStep: String {
         switch status {
-        case .waitingReview, .approved:
+        case .waitingReview:
             String(localized: "Calendar is unchanged until you approve it in Work > Pending Actions.")
+        case .approved:
+            // Already approved: point to the run, never ask for approval again.
+            String(localized: "No further approval is needed. The changes are added to Calendar when this item runs.")
         case .running:
-            String(localized: "Calendar is updated by the approved Pending Actions run.")
+            String(localized: "Calendar is being updated with the approved changes.")
         case .applied:
             String(localized: "Review the new blocks in your Calendar.")
         case .rejected, .deferred:
-            String(localized: "Calendar was not changed. Queue Calendar Apply again when ready.")
+            String(localized: "Calendar was not changed. Send the draft for approval again when you're ready.")
         case .failed, .needsAttention:
             String(localized: "Calendar was not changed. Check Calendar access, then retry from Work > Pending Actions.")
         case .queueFailed:
-            String(localized: "Calendar was not changed. Fix the issue above, then queue again.")
+            String(localized: "Calendar was not changed. Fix the issue above, then try again.")
         }
     }
 }

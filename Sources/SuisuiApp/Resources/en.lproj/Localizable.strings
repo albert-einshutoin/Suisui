@@ -2417,17 +2417,18 @@
 "Today reminder draft status is unavailable. Reload to try again." = "Today reminder draft status is unavailable. Reload to try again.";
 
 /* Schedule Calendar apply status (stays on Schedule after queueing) */
-"Calendar apply could not be queued." = "Calendar apply could not be queued.";
-"Calendar apply is waiting for your approval." = "Calendar apply is waiting for your approval.";
-"Calendar apply is approved and ready to run." = "Calendar apply is approved and ready to run.";
-"Calendar apply is running." = "Calendar apply is running.";
+"Couldn't send the Calendar changes for approval." = "Couldn't send the Calendar changes for approval.";
+"Calendar changes are waiting for your approval." = "Calendar changes are waiting for your approval.";
+"Calendar changes are approved." = "Calendar changes are approved.";
+"Adding the changes to Calendar." = "Adding the changes to Calendar.";
 "Schedule draft was added to Calendar." = "Schedule draft was added to Calendar.";
-"Calendar apply was rejected." = "Calendar apply was rejected.";
-"Calendar apply was deferred." = "Calendar apply was deferred.";
-"Calendar apply needs attention." = "Calendar apply needs attention.";
+"Calendar changes were rejected." = "Calendar changes were rejected.";
+"Calendar changes are on hold." = "Calendar changes are on hold.";
+"Calendar changes need your attention." = "Calendar changes need your attention.";
 "Calendar is unchanged until you approve it in Work > Pending Actions." = "Calendar is unchanged until you approve it in Work > Pending Actions.";
-"Calendar is updated by the approved Pending Actions run." = "Calendar is updated by the approved Pending Actions run.";
+"No further approval is needed. The changes are added to Calendar when this item runs." = "No further approval is needed. The changes are added to Calendar when this item runs.";
+"Calendar is being updated with the approved changes." = "Calendar is being updated with the approved changes.";
 "Review the new blocks in your Calendar." = "Review the new blocks in your Calendar.";
-"Calendar was not changed. Queue Calendar Apply again when ready." = "Calendar was not changed. Queue Calendar Apply again when ready.";
+"Calendar was not changed. Send the draft for approval again when you're ready." = "Calendar was not changed. Send the draft for approval again when you're ready.";
 "Calendar was not changed. Check Calendar access, then retry from Work > Pending Actions." = "Calendar was not changed. Check Calendar access, then retry from Work > Pending Actions.";
-"Calendar was not changed. Fix the issue above, then queue again." = "Calendar was not changed. Fix the issue above, then queue again.";
+"Calendar was not changed. Fix the issue above, then try again." = "Calendar was not changed. Fix the issue above, then try again.";
