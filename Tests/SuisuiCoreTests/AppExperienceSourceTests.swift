@@ -8945,6 +8945,34 @@ final class AppExperienceSourceTests: XCTestCase {
     }
 
     /// Returns the text between `start` and the first `end` after it.
+    /// The welcome step stacks the first-capture card and the Today form; at the
+    /// 520×460 pt minimum window it is taller than the space above the footer, so
+    /// only that step scrolls while the footer stays pinned below it.
+    func testOnboardingWelcomeStepScrollsAtTheMinimumWindowWithThePinnedFooter() throws {
+        let source = try readPackageFile("Sources/SuisuiApp/Views/OnboardingWelcomeView.swift")
+        XCTAssertTrue(source.contains(".frame(minWidth: 520, idealWidth: 560, minHeight: 460, idealHeight: 500)"))
+
+        let body = try sourceSection(source, from: "var body: some View {", to: "private var stepContent")
+        XCTAssertFalse(body.contains("ScrollView"), "the footer must stay outside the scroll area")
+        let dividerRange = try XCTUnwrap(body.range(of: "Divider()"))
+        let footerRange = try XCTUnwrap(body.range(of: "footer\n"))
+        XCTAssertLessThan(dividerRange.lowerBound, footerRange.lowerBound)
+
+        let welcomeCase = try sourceSection(source, from: "case .welcome:", to: "case .aiProvider:")
+        let scrollRange = try XCTUnwrap(
+            welcomeCase.range(of: "ScrollView(.vertical)"),
+            "the welcome step must scroll vertically when it does not fit"
+        )
+        let stepRange = try XCTUnwrap(welcomeCase.range(of: "welcomeStep"))
+        XCTAssertLessThan(scrollRange.lowerBound, stepRange.lowerBound)
+        // Keeps the centred layout when the window is tall enough.
+        XCTAssertTrue(welcomeCase.contains("GeometryReader"))
+        XCTAssertTrue(welcomeCase.contains("minHeight: proxy.size.height"))
+
+        let otherSteps = try sourceSection(source, from: "case .aiProvider:", to: "private var welcomeStep")
+        XCTAssertFalse(otherSteps.contains("ScrollView"), "only the welcome step changes")
+    }
+
     private func sourceSection(_ source: String, from start: String, to end: String) throws -> String {
         let startRange = try XCTUnwrap(source.range(of: start), "missing \(start)")
         let endRange = try XCTUnwrap(
