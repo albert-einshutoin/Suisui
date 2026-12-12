@@ -475,6 +475,11 @@ extension ProjectBoardViewModel {
         case .blocked:
             return .needsAttention(reason: item.blockingReason ?? "")
         case .rejected:
+            // Rejecting keeps blockingReason, which only a failed or blocked run
+            // sets. Rejection does not undo Calendar writes, so keep that warning.
+            if let reason = item.blockingReason {
+                return .rejectedAfterUncertainRun(reason: reason)
+            }
             return .rejected
         case .deferred:
             return .deferred

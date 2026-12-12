@@ -6371,6 +6371,91 @@ final class ProjectBoardStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testRejectingABlockedCalendarApplyKeepsTheUncertainRunWarning() throws {
+        var calendar = utcCalendar()
+        calendar.firstWeekday = 2
+        let referenceDate = try isoDate("2026-06-30T09:10:00Z")
+        let bundle = try makeStoreBundle()
+        let assistantQueueStore = SQLiteAssistantQueueStore(connection: bundle.connection)
+        let viewModel = ProjectBoardViewModel(
+            store: bundle.board,
+            assistantQueueStore: assistantQueueStore,
+            scheduleCalendarClient: InMemoryCalendarClient()
+        )
+        viewModel.load()
+        let project = try XCTUnwrap(viewModel.createProject(title: "Schedule Status"))
+        _ = try XCTUnwrap(viewModel.createTask(
+            title: "Place review block",
+            projectID: project.id,
+            status: .planned,
+            priority: .high,
+            dueAt: "2026-06-30"
+        ))
+        _ = viewModel.prepareScheduleDraft(on: referenceDate, calendar: calendar)
+        XCTAssertTrue(viewModel.enqueueScheduleDraftCalendarApply(on: referenceDate, calendar: calendar))
+        let itemID = try XCTUnwrap(viewModel.assistantQueueSnapshot.rows.first?.id)
+
+        // A run whose outcome is unknown is blocked (as the execution
+        // coordinator does when it needs reconciliation). Rejecting it later does
+        // not undo blocks that may already be in Calendar.
+        let approved = try AssistantQueueStateMachine.approve(
+            try assistantQueueStore.get(id: itemID),
+            reviewerID: "local-user"
+        )
+        var blocked = try AssistantQueueStateMachine.markFailed(
+            try AssistantQueueStateMachine.startRunning(approved),
+            reason: "Execution outcome is unknown."
+        )
+        blocked.state = .blocked
+        blocked.approval = nil
+        try assistantQueueStore.save(blocked)
+        viewModel.load()
+        XCTAssertEqual(
+            viewModel.scheduleCalendarApplyStatus,
+            .needsAttention(reason: "Execution outcome is unknown.")
+        )
+
+        try assistantQueueStore.save(try AssistantQueueStateMachine.rejectForReview(blocked))
+        viewModel.load()
+        XCTAssertEqual(
+            viewModel.scheduleCalendarApplyStatus,
+            .rejectedAfterUncertainRun(reason: "Execution outcome is unknown.")
+        )
+    }
+
+    @MainActor
+    func testRejectingAnUnrunCalendarApplyReportsPlainRejection() throws {
+        var calendar = utcCalendar()
+        calendar.firstWeekday = 2
+        let referenceDate = try isoDate("2026-06-30T09:10:00Z")
+        let bundle = try makeStoreBundle()
+        let assistantQueueStore = SQLiteAssistantQueueStore(connection: bundle.connection)
+        let viewModel = ProjectBoardViewModel(
+            store: bundle.board,
+            assistantQueueStore: assistantQueueStore,
+            scheduleCalendarClient: InMemoryCalendarClient()
+        )
+        viewModel.load()
+        let project = try XCTUnwrap(viewModel.createProject(title: "Schedule Status"))
+        _ = try XCTUnwrap(viewModel.createTask(
+            title: "Place review block",
+            projectID: project.id,
+            status: .planned,
+            priority: .high,
+            dueAt: "2026-06-30"
+        ))
+        _ = viewModel.prepareScheduleDraft(on: referenceDate, calendar: calendar)
+        XCTAssertTrue(viewModel.enqueueScheduleDraftCalendarApply(on: referenceDate, calendar: calendar))
+        let itemID = try XCTUnwrap(viewModel.assistantQueueSnapshot.rows.first?.id)
+
+        try assistantQueueStore.save(
+            try AssistantQueueStateMachine.rejectForReview(try assistantQueueStore.get(id: itemID))
+        )
+        viewModel.load()
+        XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, .rejected)
+    }
+
+    @MainActor
     func testScheduleCalendarApplyQueueFailureAfterEarlierSuccessIsNotOverwrittenByRefresh() throws {
         var calendar = utcCalendar()
         calendar.firstWeekday = 2
