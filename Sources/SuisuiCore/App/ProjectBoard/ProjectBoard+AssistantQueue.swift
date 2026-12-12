@@ -324,14 +324,18 @@ extension ProjectBoardViewModel {
     }
 
     /// Approves exactly the pinned suggestions with their pinned revisions.
-    /// Suggestions that appeared after pinning are not approved; pinned ones
-    /// that are no longer open are skipped, and a changed revision stops the
-    /// run as a stale review like any other per-item failure.
+    /// Suggestions that appeared after pinning are not approved. Every pinned
+    /// row is checked against the store first, including rows the current view
+    /// no longer shows. If any one is gone, no longer waiting for review, or
+    /// changed, nothing is approved and the stale message is shown: the
+    /// reviewer confirmed that exact set.
     @discardableResult
     public func approveRescheduleSuggestions(pinned: AssistantQueuePinnedItems) -> Int {
-        let openIDs = Set(openRescheduleSuggestionIDs)
-        let suggestionIDs = pinned.ids.filter { openIDs.contains($0) }
-        guard !suggestionIDs.isEmpty, !isApprovingAllRescheduleSuggestions else {
+        guard !isApprovingAllRescheduleSuggestions else { return 0 }
+        guard pinnedRescheduleSuggestionsAreUnchanged(pinned) else {
+            _ = refreshAssistantQueueSnapshot()
+            recordOperationFailure(AssistantQueueMutationFailure.staleUserMessage)
+            integrationStatusMessage = nil
             return 0
         }
 
@@ -339,7 +343,7 @@ extension ProjectBoardViewModel {
         defer { isApprovingAllRescheduleSuggestions = false }
 
         var approvedCount = 0
-        for suggestionID in suggestionIDs {
+        for suggestionID in pinned.ids {
             guard let expectedRevision = pinned.expectedRevisions[suggestionID],
                 approveAssistantQueueItem(
                     id: suggestionID,
@@ -357,6 +361,22 @@ extension ProjectBoardViewModel {
             approvedCount
         )
         return approvedCount
+    }
+
+    /// True when every pinned suggestion still exists in the store, is still
+    /// waiting for review, and still has its pinned revision. An empty pin is
+    /// treated as stale so the caller never reports a silent zero.
+    private func pinnedRescheduleSuggestionsAreUnchanged(
+        _ pinned: AssistantQueuePinnedItems
+    ) -> Bool {
+        guard let assistantQueueStore, !pinned.isEmpty else { return false }
+        return pinned.ids.allSatisfy { id in
+            guard let expected = pinned.expectedRevisions[id],
+                  let current = try? assistantQueueStore.get(id: id) else {
+                return false
+            }
+            return current.state == .waitingReview && current.mutationRevision == expected
+        }
     }
 
     @discardableResult
