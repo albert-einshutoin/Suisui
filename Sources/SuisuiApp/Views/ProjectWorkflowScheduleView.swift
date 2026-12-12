@@ -2875,10 +2875,16 @@ private struct ScheduleCalendarApplyStatusCard: View {
             String(localized: "Calendar is being updated with the approved changes.")
         case .applied:
             String(localized: "Review the new blocks in your Calendar.")
-        case .rejected, .deferred:
-            String(localized: "Calendar was not changed. Send the draft for approval again when you're ready.")
+        case .rejected:
+            // The queue ID comes from the draft contents, so resending the
+            // same draft returns the rejected item; only an edited draft queues anew.
+            String(localized: "Calendar was not changed. To try again, edit the draft and send it for approval.")
+        case .deferred:
+            String(localized: "Calendar was not changed. You can still approve it later in Work > Pending Actions.")
         case .failed, .needsAttention:
-            String(localized: "Calendar was not changed. Check Calendar access, then retry from Work > Pending Actions.")
+            // Actions run in order without rollback, so a failed or blocked run
+            // may already have written some blocks; never claim it did not.
+            String(localized: "Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry.")
         case .queueFailed:
             String(localized: "Calendar was not changed. Fix the issue above, then try again.")
         }
