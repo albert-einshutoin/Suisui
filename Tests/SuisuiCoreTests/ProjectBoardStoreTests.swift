@@ -6422,7 +6422,7 @@ final class ProjectBoardStoreTests: XCTestCase {
         // Approval is a separate Pending Actions step; only then is Calendar written.
         XCTAssertTrue(viewModel.approveAndRunAssistantQueueItem(
             id: row.id,
-            expectedMutationRevision: row.mutationRevision
+            expectedMutationRevision: try XCTUnwrap(row.mutationRevision)
         ))
         XCTAssertEqual(try assistantQueueStore.get(id: row.id).state, .done)
         XCTAssertEqual(try calendarClient.listEvents().count, 1)
