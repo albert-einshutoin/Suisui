@@ -2404,3 +2404,23 @@
 
 "Close" = "閉じる";
 "Today reminder draft status is unavailable. Reload to try again." = "今日のリマインダー下書きの状態を確認できません。再読み込みしてお試しください。";
+
+/* Destructive action confirmations (Secretary, Pending Actions). */
+"Cancel %@" = "%@をキャンセル";
+"Cancels %@ without changing anything." = "何も変更せずに%@をキャンセルします。";
+"Confirm %@" = "%@を確定";
+"Confirms %@." = "%@を確定します。";
+"and %d more" = "ほか%d件";
+"Archive this session?" = "このセッションをアーカイブしますか?";
+"Archived sessions can't be resumed from the Secretary. Tasks, Projects, and pending actions it already created are kept." = "アーカイブしたセッションは秘書から再開できません。このセッションで作成済みのタスク、プロジェクト、保留中のアクションは残ります。";
+"Asks for confirmation before archiving this session." = "このセッションをアーカイブする前に確認します。";
+"Discard this draft?" = "この下書きを破棄しますか?";
+"This clears the text you typed. Tasks and Projects are not changed." = "入力したテキストを消去します。タスクとプロジェクトは変更されません。";
+"Discard Draft" = "下書きを破棄";
+"Approve %d reschedule suggestions?" = "%d件の再スケジュール提案を承認しますか?";
+"Each suggestion is approved one by one. Nothing runs until each item passes the execution gate." = "提案は1件ずつ承認されます。各項目は実行ゲートを通るまで実行されません。";
+"Reject %d selected action?" = "選択した%d件のアクションを却下しますか?";
+"Reject %d selected actions?" = "選択した%d件のアクションを却下しますか?";
+"Rejected actions are marked rejected and will not run. Items that can no longer be rejected are left unchanged." = "却下したアクションは却下済みになり、実行されません。却下できなくなった項目は変更されません。";
+"Reject this action?" = "このアクションを却下しますか?";
+"It is marked rejected and will not run." = "却下済みになり、実行されません。";

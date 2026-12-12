@@ -9,6 +9,7 @@ struct AssistantQueueWorkflowView: View {
     }
 
     @ObservedObject var viewModel: ProjectBoardViewModel
+    @State private var isConfirmingApproveAllReschedules = false
     @FocusState private var keyboardWorkflowFocus: WorkflowFocus?
     @AccessibilityFocusState private var accessibilityWorkflowFocus: WorkflowFocus?
 
@@ -57,16 +58,20 @@ struct AssistantQueueWorkflowView: View {
             }
 
             if viewModel.openRescheduleSuggestionIDs.count >= 2 {
-                Button {
-                    _ = viewModel.approveAllRescheduleSuggestions()
-                } label: {
-                    Label("Approve all reschedules", systemImage: "checkmark.seal.fill")
+                if isConfirmingApproveAllReschedules {
+                    approveAllReschedulesConfirmation
+                } else {
+                    Button {
+                        isConfirmingApproveAllReschedules = true
+                    } label: {
+                        Label("Approve all reschedules", systemImage: "checkmark.seal.fill")
+                    }
+                    .disabled(viewModel.isApprovingAllRescheduleSuggestions)
+                    .controlSize(.small)
+                    .help("Approve every open reschedule suggestion one by one")
+                    .accessibilityIdentifier("assistant-queue-approve-all-reschedules")
+                    .accessibilityHint("Approves each open reschedule suggestion through the same per-item review path. Nothing runs until each item passes the execution gate.")
                 }
-                .disabled(viewModel.isApprovingAllRescheduleSuggestions)
-                .controlSize(.small)
-                .help("Approve every open reschedule suggestion one by one")
-                .accessibilityIdentifier("assistant-queue-approve-all-reschedules")
-                .accessibilityHint("Approves each open reschedule suggestion through the same per-item review path. Nothing runs until each item passes the execution gate.")
             }
 
             if snapshot.rows.isEmpty {
@@ -111,6 +116,33 @@ struct AssistantQueueWorkflowView: View {
         .accessibilityLabel("Pending Actions")
         .accessibilityValue(subtitle)
         .accessibilityHint("Reviews proposed changes before execution.")
+    }
+
+    /// Lists exactly the suggestions the bulk approval walks, so the user sees
+    /// what will be approved before the per-item approvals are recorded.
+    private var approveAllReschedulesConfirmation: some View {
+        let preview = RescheduleApprovalPreview(
+            openSuggestionIDs: viewModel.openRescheduleSuggestionIDs,
+            rows: snapshot.rows
+        )
+        return InlineActionConfirmation(
+            title: localizedDisplay("Approve %d reschedule suggestions?", preview.count),
+            message: localizedDisplay(
+                "Each suggestion is approved one by one. Nothing runs until each item passes the execution gate."
+            ),
+            details: preview.details,
+            confirmTitle: localizedDisplay("Approve all reschedules"),
+            confirmSystemImage: "checkmark.seal.fill",
+            isDestructive: false,
+            accessibilityIdentifier: "assistant-queue-approve-all-reschedules-confirmation",
+            confirmAction: {
+                isConfirmingApproveAllReschedules = false
+                _ = viewModel.approveAllRescheduleSuggestions()
+            },
+            cancelAction: { isConfirmingApproveAllReschedules = false }
+        )
+        .padding(8)
+        .background(Color.secondary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func focusTriageControls() {
@@ -184,12 +216,45 @@ private struct AssistantQueueTriageControls: View {
 
 private struct AssistantQueueBatchToolbar: View {
     @ObservedObject var viewModel: ProjectBoardViewModel
+    @State private var isConfirmingReject = false
 
     private var selectedCount: Int {
         viewModel.assistantQueueSelectedItemIDs.count
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            actionRow
+            if isConfirmingReject && selectedCount > 0 {
+                InlineActionConfirmation(
+                    title: localizedCount(
+                        selectedCount,
+                        one: "Reject %d selected action?",
+                        other: "Reject %d selected actions?"
+                    ),
+                    message: localizedDisplay(
+                        "Rejected actions are marked rejected and will not run. Items that can no longer be rejected are left unchanged."
+                    ),
+                    confirmTitle: localizedDisplay("Reject selected"),
+                    confirmSystemImage: "xmark.circle",
+                    accessibilityIdentifier: "assistant-queue-batch-reject-confirmation",
+                    confirmAction: {
+                        isConfirmingReject = false
+                        _ = viewModel.rejectSelectedAssistantQueueItems()
+                    },
+                    cancelAction: { isConfirmingReject = false }
+                )
+            }
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .background(Color.secondary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("assistant-queue-batch-toolbar")
+        .accessibilityLabel("Assistant Queue batch toolbar")
+    }
+
+    private var actionRow: some View {
         HStack(spacing: 8) {
             Text(localizedDisplay("%d selected", selectedCount))
                 .font(.caption.weight(.semibold))
@@ -208,21 +273,15 @@ private struct AssistantQueueBatchToolbar: View {
             .accessibilityHint("Defers selected reviewable Assistant Queue items without approving or running them.")
 
             Button {
-                _ = viewModel.rejectSelectedAssistantQueueItems()
+                isConfirmingReject = true
             } label: {
                 Label("Reject selected", systemImage: "xmark.circle")
             }
-            .disabled(selectedCount == 0)
+            .disabled(selectedCount == 0 || isConfirmingReject)
             .controlSize(.small)
             .accessibilityIdentifier("assistant-queue-batch-reject")
             .accessibilityHint("Rejects selected Assistant Queue items that are still rejectable.")
         }
-        .padding(.vertical, 6)
-        .padding(.horizontal, 8)
-        .background(Color.secondary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("assistant-queue-batch-toolbar")
-        .accessibilityLabel("Assistant Queue batch toolbar")
     }
 }
 
@@ -281,6 +340,8 @@ private struct AssistantQueueRow: View {
     @State private var draftRedactedSummary = ""
     @State private var expectedMutationRevision: String?
     @State private var hasEditConflict = false
+    /// Revision shown when Reject was chosen; non-nil while confirming.
+    @State private var pendingRejectRevision: String?
     @FocusState private var keyboardActionFocus: ActionFocus?
     @AccessibilityFocusState private var accessibilityActionFocus: ActionFocus?
 
@@ -496,6 +557,20 @@ private struct AssistantQueueRow: View {
                     .accessibilityIdentifier("assistant-queue-more-\(row.id)")
                 }
             }
+
+            if pendingRejectRevision != nil {
+                InlineActionConfirmation(
+                    title: localizedDisplay("Reject this action?"),
+                    message: localizedDisplay(
+                        "It is marked rejected and will not run."
+                    ),
+                    confirmTitle: localizedDisplay("Reject"),
+                    confirmSystemImage: "xmark.circle",
+                    accessibilityIdentifier: "assistant-queue-reject-confirmation-\(row.id)",
+                    confirmAction: confirmReject,
+                    cancelAction: { pendingRejectRevision = nil }
+                )
+            }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -555,13 +630,7 @@ private struct AssistantQueueRow: View {
             deferButton
         case .reject:
             Button(role: .destructive) {
-                guard let mutationRevision = row.mutationRevision else {
-                    return
-                }
-                _ = viewModel.rejectAssistantQueueItem(
-                    id: row.id,
-                    expectedMutationRevision: mutationRevision
-                )
+                pendingRejectRevision = row.mutationRevision
             } label: {
                 Label("Reject", systemImage: "xmark.circle")
             }
@@ -570,6 +639,20 @@ private struct AssistantQueueRow: View {
             .accessibilityIdentifier("assistant-queue-reject-\(row.id)")
             .accessibilityHint("Marks this generated work rejected without running it.")
         }
+    }
+
+    /// The pre-confirmation Reject effect. It uses the revision captured when
+    /// Reject was chosen, so a row that changed while the confirmation was open
+    /// fails the store's revision gate instead of rejecting unseen content.
+    private func confirmReject() {
+        guard let mutationRevision = pendingRejectRevision else {
+            return
+        }
+        pendingRejectRevision = nil
+        _ = viewModel.rejectAssistantQueueItem(
+            id: row.id,
+            expectedMutationRevision: mutationRevision
+        )
     }
 
     private var approveButton: some View {
