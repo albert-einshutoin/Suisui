@@ -6306,6 +6306,71 @@ final class ProjectBoardStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testScheduleCalendarApplyStatusTracksQueuedProposalOutcomeWithoutCalendarWrite() throws {
+        var calendar = utcCalendar()
+        calendar.firstWeekday = 2
+        let referenceDate = try isoDate("2026-06-30T09:10:00Z")
+        let bundle = try makeStoreBundle()
+        let assistantQueueStore = SQLiteAssistantQueueStore(connection: bundle.connection)
+        let calendarClient = InMemoryCalendarClient()
+        let viewModel = ProjectBoardViewModel(
+            store: bundle.board,
+            assistantQueueStore: assistantQueueStore,
+            scheduleCalendarClient: calendarClient
+        )
+        viewModel.load()
+        XCTAssertNil(viewModel.scheduleCalendarApplyStatus)
+
+        // Queueing without a draft fails with the reason the Schedule surface shows.
+        XCTAssertFalse(viewModel.enqueueScheduleDraftCalendarApply(on: referenceDate, calendar: calendar))
+        XCTAssertEqual(
+            viewModel.scheduleCalendarApplyStatus,
+            .queueFailed(reason: "Create a schedule draft before queuing Calendar apply.")
+        )
+
+        let project = try XCTUnwrap(viewModel.createProject(title: "Schedule Status"))
+        _ = try XCTUnwrap(viewModel.createTask(
+            title: "Place review block",
+            projectID: project.id,
+            status: .planned,
+            priority: .high,
+            dueAt: "2026-06-30"
+        ))
+        _ = viewModel.prepareScheduleDraft(on: referenceDate, calendar: calendar)
+        XCTAssertTrue(viewModel.enqueueScheduleDraftCalendarApply(on: referenceDate, calendar: calendar))
+        XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, .waitingReview)
+        XCTAssertTrue(try calendarClient.listEvents().isEmpty)
+
+        let itemID = try XCTUnwrap(viewModel.assistantQueueSnapshot.rows.first?.id)
+        let approved = try AssistantQueueStateMachine.approve(
+            try assistantQueueStore.get(id: itemID),
+            reviewerID: "local-user"
+        )
+        try assistantQueueStore.save(approved)
+        viewModel.load()
+        XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, .approved)
+        XCTAssertTrue(try calendarClient.listEvents().isEmpty)
+
+        let failed = try AssistantQueueStateMachine.markFailed(
+            try AssistantQueueStateMachine.startRunning(approved),
+            reason: "Calendar access was denied."
+        )
+        try assistantQueueStore.save(failed)
+        viewModel.load()
+        XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, .failed(reason: "Calendar access was denied."))
+
+        let retried = try AssistantQueueStateMachine.approve(
+            try AssistantQueueStateMachine.reopenFailedForReview(failed),
+            reviewerID: "local-user"
+        )
+        try assistantQueueStore.save(try AssistantQueueStateMachine.markDone(
+            try AssistantQueueStateMachine.startRunning(retried)
+        ))
+        viewModel.load()
+        XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, .applied)
+    }
+
+    @MainActor
     func testScheduleDraftCalendarQueueRequiresAssistantQueueStore() throws {
         let viewModel = ProjectBoardViewModel(store: InMemoryProjectBoardStore())
         viewModel.load()

@@ -93,7 +93,6 @@ private struct ScheduleQuickDraftSelection: Identifiable {
 
 struct ScheduleWorkflowView: View {
     @ObservedObject var viewModel: ProjectBoardViewModel
-    private let onOpenPendingActions: () -> Void
     @State private var workloadReferenceDate = VisualEvidenceRuntimeContext.referenceDate()
     @State private var selectedWorkloadDayKey: String?
     @State private var selectedMode = ScheduleSurfaceMode.visualEvidenceInitialMode()
@@ -102,14 +101,6 @@ struct ScheduleWorkflowView: View {
     @State private var contentFilter: ScheduleContentFilter = .all
     @FocusState private var isScheduleSearchFocused: Bool
     @Environment(\.cockpitAuthoritativeContentWidth) private var authoritativeContentWidth
-
-    init(
-        viewModel: ProjectBoardViewModel,
-        onOpenPendingActions: @escaping () -> Void = {}
-    ) {
-        self.viewModel = viewModel
-        self.onOpenPendingActions = onOpenPendingActions
-    }
 
     var body: some View {
         GeometryReader { viewport in
@@ -367,6 +358,18 @@ struct ScheduleWorkflowView: View {
     }
 
     private var scheduleWorkflowArea: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            scheduleWorkflowControls
+            // Shown in every mode so the queued proposal outcome stays on Schedule.
+            if let status = viewModel.scheduleCalendarApplyStatus {
+                ScheduleCalendarApplyStatusCard(status: status)
+            }
+        }
+        .padding(10)
+        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
+    }
+
+    private var scheduleWorkflowControls: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 quickCreateButton
@@ -385,8 +388,6 @@ struct ScheduleWorkflowView: View {
                 )
             }
         }
-        .padding(10)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
     }
 
     private var quickCreateButton: some View {
@@ -412,16 +413,9 @@ struct ScheduleWorkflowView: View {
     }
 
     private func queueCalendarApply() {
-        guard viewModel.enqueueScheduleDraftCalendarApply(on: workloadReferenceDate) else {
-            return
-        }
-        // The queue mutation posts the shared board-change notification. Let
-        // that reload settle before replacing Schedule with its canonical
-        // Pending Actions destination.
-        Task { @MainActor in
-            await Task.yield()
-            onOpenPendingActions()
-        }
+        // Queueing never writes Calendar and never leaves Schedule; the outcome
+        // is shown by ScheduleCalendarApplyStatusCard in every mode.
+        _ = viewModel.enqueueScheduleDraftCalendarApply(on: workloadReferenceDate)
     }
 
     private func moveWorkloadToPreviousWeek() {
@@ -2798,6 +2792,93 @@ private struct ScheduleDraftApprovalControls: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("schedule-draft-approval-controls")
+    }
+}
+
+private struct ScheduleCalendarApplyStatusCard: View {
+    let status: ScheduleCalendarApplyStatus
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: systemImage)
+                .foregroundStyle(isProblem ? SuisuiTone.danger.color : SuisuiBrand.soloBlue)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                if let reason, !reason.isEmpty {
+                    Text(reason)
+                        .font(.caption)
+                        .accessibilityIdentifier("schedule-calendar-apply-status-reason")
+                }
+                Text(nextStep)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("schedule-calendar-apply-status-next-step")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("schedule-calendar-apply-status")
+    }
+
+    private var isProblem: Bool {
+        switch status {
+        case .failed, .needsAttention, .queueFailed:
+            true
+        case .waitingReview, .approved, .running, .applied, .rejected, .deferred:
+            false
+        }
+    }
+
+    private var systemImage: String {
+        switch status {
+        case .applied: "checkmark.circle"
+        case .failed, .needsAttention, .queueFailed: "exclamationmark.triangle"
+        case .waitingReview, .approved, .running, .rejected, .deferred: "lock.shield"
+        }
+    }
+
+    private var title: String {
+        switch status {
+        case .waitingReview: String(localized: "Calendar apply is waiting for your approval.")
+        case .approved: String(localized: "Calendar apply is approved and ready to run.")
+        case .running: String(localized: "Calendar apply is running.")
+        case .applied: String(localized: "Schedule draft was added to Calendar.")
+        case .rejected: String(localized: "Calendar apply was rejected.")
+        case .deferred: String(localized: "Calendar apply was deferred.")
+        case .failed: String(localized: "Calendar apply failed.")
+        case .needsAttention: String(localized: "Calendar apply needs attention.")
+        case .queueFailed: String(localized: "Calendar apply could not be queued.")
+        }
+    }
+
+    private var reason: String? {
+        switch status {
+        case .failed(let reason), .needsAttention(let reason), .queueFailed(let reason):
+            reason
+        case .waitingReview, .approved, .running, .applied, .rejected, .deferred:
+            nil
+        }
+    }
+
+    private var nextStep: String {
+        switch status {
+        case .waitingReview, .approved:
+            String(localized: "Calendar is unchanged until you approve it in Work > Pending Actions.")
+        case .running:
+            String(localized: "Calendar is updated by the approved Pending Actions run.")
+        case .applied:
+            String(localized: "Review the new blocks in your Calendar.")
+        case .rejected, .deferred:
+            String(localized: "Calendar was not changed. Queue Calendar Apply again when ready.")
+        case .failed, .needsAttention:
+            String(localized: "Calendar was not changed. Check Calendar access, then retry from Work > Pending Actions.")
+        case .queueFailed:
+            String(localized: "Calendar was not changed. Fix the issue above, then queue again.")
+        }
     }
 }
 

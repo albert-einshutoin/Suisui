@@ -33,6 +33,7 @@ extension ProjectBoardViewModel {
                 sort: assistantQueueSort
             )
             pruneAssistantQueueSelectionToVisibleRows()
+            refreshScheduleCalendarApplyStatus()
             return receiptErrorMessage
         } catch {
             assistantQueueSnapshot = .empty
