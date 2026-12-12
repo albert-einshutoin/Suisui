@@ -24,6 +24,9 @@ mcp_evidence_source_commit() {
 if ! MCP_SOURCE_COMMIT="$(mcp_evidence_source_commit)"; then
   exit 1
 fi
+if ! MCP_SOURCE_CONTENT="$(mcp_evidence_source_content_for_ref "$ROOT_DIR" "$MCP_SOURCE_REF")"; then
+  exit 1
+fi
 
 # Inspector calls include --method tools/list and --method tools/call.
 trusted_npx_path() {
@@ -257,6 +260,7 @@ cat >"$EVIDENCE_FILE" <<EOF
 Generated: $(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
 - Source commit: \`$MCP_SOURCE_COMMIT\`
+- Source content: \`$MCP_SOURCE_CONTENT\`
 - Inspector identity: $(if [[ "$CUSTOM_INSPECTOR" == "1" ]]; then printf 'custom test override'; else printf '%s' "$INSPECTOR_PACKAGE"; fi)
 
 Scope: validate the release MCP stdio fixture with the official MCP Inspector CLI and Suisui's local JSON-RPC smoke checks.
