@@ -2429,6 +2429,7 @@
 "No further approval is needed. The changes are added to Calendar when this item runs." = "No further approval is needed. The changes are added to Calendar when this item runs.";
 "Calendar is being updated with the approved changes." = "Calendar is being updated with the approved changes.";
 "Review the new blocks in your Calendar." = "Review the new blocks in your Calendar.";
-"Calendar was not changed. Send the draft for approval again when you're ready." = "Calendar was not changed. Send the draft for approval again when you're ready.";
-"Calendar was not changed. Check Calendar access, then retry from Work > Pending Actions." = "Calendar was not changed. Check Calendar access, then retry from Work > Pending Actions.";
+"Calendar was not changed. To try again, edit the draft and send it for approval." = "Calendar was not changed. To try again, edit the draft and send it for approval.";
+"Calendar was not changed. You can still approve it later in Work > Pending Actions." = "Calendar was not changed. You can still approve it later in Work > Pending Actions.";
+"Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry." = "Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry.";
 "Calendar was not changed. Fix the issue above, then try again." = "Calendar was not changed. Fix the issue above, then try again.";

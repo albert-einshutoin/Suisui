@@ -2429,6 +2429,7 @@
 "No further approval is needed. The changes are added to Calendar when this item runs." = "もう一度承認する必要はありません。この項目が実行されるとカレンダーに追加されます。";
 "Calendar is being updated with the approved changes." = "承認された内容でカレンダーを更新しています。";
 "Review the new blocks in your Calendar." = "カレンダーで追加された予定を確認してください。";
-"Calendar was not changed. Send the draft for approval again when you're ready." = "カレンダーは変更されていません。準備ができたら、もう一度下書きを承認に回してください。";
-"Calendar was not changed. Check Calendar access, then retry from Work > Pending Actions." = "カレンダーは変更されていません。カレンダーへのアクセスを確認してから、仕事 > 保留中のアクションで再試行してください。";
+"Calendar was not changed. To try again, edit the draft and send it for approval." = "カレンダーは変更されていません。やり直すには、下書きを編集してから承認に回してください。";
+"Calendar was not changed. You can still approve it later in Work > Pending Actions." = "カレンダーは変更されていません。あとから仕事 > 保留中のアクションで承認できます。";
+"Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry." = "カレンダーが一部だけ更新されている可能性があります。再試行する前に、仕事 > 保留中のアクションで変更内容を確認してください。";
 "Calendar was not changed. Fix the issue above, then try again." = "カレンダーは変更されていません。上の問題を解決してから、もう一度お試しください。";
