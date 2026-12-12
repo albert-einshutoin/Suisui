@@ -21,9 +21,9 @@ extension AppRuntimeFactory {
         var inboxCaptureService: InboxVoiceCaptureService?
         var developmentProjectProvider: () -> ProjectRecord? = { nil }
         var workspaceContextRetriever: (@Sendable (String) throws -> [WorkspaceContextSnippet])?
-        var taskDeleter: (@Sendable (Int64) throws -> Void)?
         var runtimeValidationMessage: String?
         var initialFailureMessage: String?
+        let publicAlphaMeasurement = try? makePublicAlphaMeasurement()
         do {
             auditLogger = try makeAuditLogger()
             let connection = try migratedConnection()
@@ -55,7 +55,9 @@ extension AppRuntimeFactory {
                         try taskStore.get(id: taskID)
                     )
                 },
-                provider: llmProvider
+                // Keep multi-slot conversations resumable while retaining a
+                // finite upper bound for malformed or repeated questions.
+                maximumClarificationTurns: 4
             )
             let projectBoardStore = SQLiteProjectBoardStore(connection: connection)
             let inboxCaptureStore = SQLiteInboxCaptureStore(connection: connection)
@@ -82,11 +84,6 @@ extension AppRuntimeFactory {
             workspaceContextRetriever = { question in
                 try questionRetriever.retrieve(question: question)
             }
-            let undoTaskStore = SQLiteTaskStore(connection: connection)
-            taskDeleter = { taskID in
-                _ = try undoTaskStore.delete(id: taskID)
-                NotificationCenter.default.post(name: .suisuiProjectBoardDidChange, object: nil)
-            }
             runtimeValidationMessage = nil
             initialFailureMessage = settingsResult.errorMessage
         } catch {
@@ -100,6 +97,28 @@ extension AppRuntimeFactory {
             audioRecorder: audioRecorder,
             sttProvider: sttProvider,
             llmProvider: llmProvider,
+            planningReadinessProvider: {
+                let latest = loadRuntimeSettings()
+                let selected = settingsResult.settings.normalizedForRuntime.aiProvider
+                guard latest.errorMessage == nil,
+                      latest.settings.normalizedForRuntime.aiProvider == selected,
+                      !(llmProvider is UnavailableLLMProvider),
+                      LLMProviderCatalog.entry(forRuntimeProviderID: llmProvider.providerID)?.id == selected else { return nil }
+                let readiness = makeAppSettingsViewModel(refreshProviderSecretStatusesOnInit: false)
+                await readiness.refreshProviderReadiness()
+                let refreshed = loadRuntimeSettings()
+                guard refreshed.errorMessage == nil,
+                      refreshed.settings.normalizedForRuntime.aiProvider == selected,
+                      readiness.settings.aiProvider == selected,
+                      readiness.providerReadinessRow(for: selected).readiness.isReady else { return nil }
+                let isLocal = selected == .ollamaCompatible
+                return ProviderReadinessReference(
+                    providerID: ProviderID(llmProvider.providerID),
+                    isReady: true,
+                    isLocal: isLocal, allowsLocalData: isLocal, requiresNetwork: !isLocal,
+                    capabilities: [.documentDraft, .documentResearch]
+                )
+            },
             auditRecorder: auditLogger.map { PlanningAuditRecorder(logger: $0) },
             runtimeValidationMessage: runtimeValidationMessage,
             assistantQueueStore: assistantQueueStore,
@@ -107,6 +126,7 @@ extension AppRuntimeFactory {
             conversationCommandPreparer: conversationCommandPreparer,
             conversationSessionID: conversationSessionID,
             inboxCaptureSaver: inboxCaptureService,
+            publicAlphaMeasurement: publicAlphaMeasurement,
             developmentProjectProvider: developmentProjectProvider,
             appSettingsProvider: { loadRuntimeSettings().settings },
             managedCostRateCardProvider: { managedCostRateCardResolver.rateCard(for: $0) },
@@ -114,12 +134,10 @@ extension AppRuntimeFactory {
             workspaceAnswerReadout: { answer in
                 speakWorkspaceAnswer(answer)
             },
-            maximumQuickCaptureClarificationTurns: 1,
-            taskAutomationSettingsProvider: { loadRuntimeSettings().settings.taskAutoExecution },
-            lowRiskTaskAutoExecutor: { plan in
-                try await executeLowRiskAutoCreation(plan: plan)
+            conversationReadout: { text in
+                makeConversationReadoutTask(text)
             },
-            taskDeleter: taskDeleter
+            maximumClarificationTurns: 4
         )
         if let conversationStore {
             viewModel.configureConversationWorkspace(
@@ -159,54 +177,19 @@ extension AppRuntimeFactory {
         return id
     }
 
-    /// Runs an opt-in auto-create plan through the exact ReviewSession pipeline
-    /// used by manual review (`makeReviewSessionViewModel`): the same
-    /// ActionExecutor, tool registry, audit logging, and execution receipts.
-    /// The only difference is that the approval token is granted
-    /// programmatically because the low-risk auto-create policy already gated
-    /// the plan to a single validated `task.create` action.
-    @MainActor
-    private static func executeLowRiskAutoCreation(plan: ActionPlan) throws -> LowRiskAutoCreationOutcome {
-        let reviewViewModel = makeReviewSessionViewModel(plan: plan)
-        if reviewViewModel.session.canApprove {
-            try reviewViewModel.approve()
-        }
-        try reviewViewModel.execute()
-        let session = reviewViewModel.session
-        guard session.executionStatus == .completed else {
-            throw LowRiskAutoCreationError.executionFailed(
-                reviewViewModel.errorMessage ?? "Low-risk task auto-creation did not complete."
-            )
-        }
-
-        let executedItem = session.enabledItems.first
-        var taskID: Int64?
-        if case .number(let value)? = executedItem?.result?.output["taskId"] {
-            taskID = Int64(value)
-        }
-        let taskTitle: String
-        if case .string(let title)? = executedItem?.editedAction.arguments["title"] {
-            taskTitle = title
-        } else {
-            taskTitle = plan.summary
-        }
-        NotificationCenter.default.post(name: .suisuiProjectBoardDidChange, object: nil)
-        return LowRiskAutoCreationOutcome(
-            taskID: taskID,
-            taskTitle: taskTitle,
-            summaryMessage: executedItem?.result?.summary ?? "Task created"
-        )
-    }
-
     /// Speaks a workspace answer with the same local TTS preview machinery as
     /// the Settings "Test Play" button. Speech is best effort: a missing or
     /// misconfigured Kokoro runtime must never turn a successful written
     /// answer into an error.
     private static func speakWorkspaceAnswer(_ answer: String) {
+        _ = makeConversationReadoutTask(answer)
+    }
+
+    private static func makeConversationReadoutTask(_ text: String) -> Task<String?, Never> {
         let settings = loadRuntimeSettings().settings
         let languageCode = AppSettings.normalizedTTSLanguageCode(settings.ttsLanguageCode)
         let request = TextToSpeechRequest(
-            text: limitedWorkspaceAnswerReadoutText(answer),
+            text: limitedWorkspaceAnswerReadoutText(text),
             languageCode: languageCode,
             voiceID: AppSettings.normalizedTTSVoiceID(
                 settings.selectedTTSVoiceID,
@@ -215,8 +198,18 @@ extension AppRuntimeFactory {
             )
         )
         let previewer = makeTextToSpeechPreviewer(settings: settings)
-        Task {
-            try? await previewer.playPreview(request)
+        return Task {
+            do {
+                try await previewer.playPreview(request)
+                return nil
+            } catch is CancellationError {
+                return nil
+            } catch {
+                return UserFacingErrorMessageSanitizer.message(
+                    from: error,
+                    fallback: "Voice response audio is unavailable."
+                )
+            }
         }
     }
 

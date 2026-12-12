@@ -339,6 +339,9 @@ struct SettingsView: View {
             presentBackupExportPanel: builder.presentBackupExportPanel,
             presentBackupRestorePanel: builder.presentBackupRestorePanel,
             presentDiagnosticsExportPanel: builder.presentDiagnosticsExportPanel,
+            presentMeasurementExportPanel: builder.presentMeasurementExportPanel,
+            presentMeasurementImportPanel: builder.presentMeasurementImportPanel,
+            deleteMeasurement: builder.deleteMeasurement,
             applyPendingBackupRestore: builder.applyPendingBackupRestore
         )
     }
@@ -908,7 +911,30 @@ struct SettingsOverviewProjectionBuilder {
     }
 
     var syncOverviewTone: SettingsStatusTone {
-        switch syncStatusLabelForOverview {
+        SettingsSyncStatusPresentation.tone(forStatusLabel: syncStatusLabelForOverview)
+    }
+
+    var syncPaidValueLabel: String {
+        SettingsSyncStatusPresentation.paidValueLabel(forStatusLabel: syncStatusLabelForOverview)
+    }
+
+    var syncSafetyBoundaryLabel: String {
+        SettingsSyncStatusPresentation.safetyBoundaryLabel(forStatusLabel: syncStatusLabelForOverview)
+    }
+
+    var privacyOverviewTone: SettingsStatusTone {
+        // Privacy readiness describes the local/Keychain boundary, while
+        // notification permission has its own row and must not redefine privacy.
+        .ready
+    }
+
+}
+
+/// Sync status copy shared by the Overview tile and the Sync tab so the two
+/// surfaces cannot drift apart. Keyed by `SyncSettingsViewModel.statusLabel`.
+enum SettingsSyncStatusPresentation {
+    static func tone(forStatusLabel label: String) -> SettingsStatusTone {
+        switch label {
         case "Ready", "Syncing":
             .ready
         case "Failed":
@@ -918,8 +944,8 @@ struct SettingsOverviewProjectionBuilder {
         }
     }
 
-    var syncPaidValueLabel: String {
-        switch syncStatusLabelForOverview {
+    static func paidValueLabel(forStatusLabel label: String) -> String {
+        switch label {
         case "Ready", "Syncing":
             "Projects, Tasks, and Settings are ready to sync."
         case "Sync backend is not configured":
@@ -931,8 +957,8 @@ struct SettingsOverviewProjectionBuilder {
         }
     }
 
-    var syncSafetyBoundaryLabel: String {
-        switch syncStatusLabelForOverview {
+    static func safetyBoundaryLabel(forStatusLabel label: String) -> String {
+        switch label {
         case "Ready", "Syncing":
             "Only selected Suisui data classes are included."
         case "Sync backend is not configured":
@@ -943,13 +969,6 @@ struct SettingsOverviewProjectionBuilder {
             "Sync fails closed before external communication."
         }
     }
-
-    var privacyOverviewTone: SettingsStatusTone {
-        // Privacy readiness describes the local/Keychain boundary, while
-        // notification permission has its own row and must not redefine privacy.
-        .ready
-    }
-
 }
 
 @MainActor
@@ -1180,40 +1199,15 @@ struct SettingsSyncProjectionBuilder {
     }
 
     var syncOverviewTone: SettingsStatusTone {
-        switch syncStatusLabelForOverview {
-        case "Ready", "Syncing":
-            .ready
-        case "Failed":
-            .danger
-        default:
-            .warning
-        }
+        SettingsSyncStatusPresentation.tone(forStatusLabel: syncStatusLabelForOverview)
     }
 
     var syncPaidValueLabel: String {
-        switch syncStatusLabelForOverview {
-        case "Ready", "Syncing":
-            "Projects, Tasks, and Settings are ready to sync."
-        case "Sync backend is not configured":
-            "Pro plan detected. Sync backend is not configured."
-        case "Upgrade required":
-            "Pro is required for Projects, Tasks, and Settings sync."
-        default:
-            "Sync keeps the local data classes explicit before any upload."
-        }
+        SettingsSyncStatusPresentation.paidValueLabel(forStatusLabel: syncStatusLabelForOverview)
     }
 
     var syncSafetyBoundaryLabel: String {
-        switch syncStatusLabelForOverview {
-        case "Ready", "Syncing":
-            "Only selected Suisui data classes are included."
-        case "Sync backend is not configured":
-            "No upload starts while the backend is missing."
-        case "Upgrade required":
-            "Free stays local. No data leaves this Mac."
-        default:
-            "Sync fails closed before external communication."
-        }
+        SettingsSyncStatusPresentation.safetyBoundaryLabel(forStatusLabel: syncStatusLabelForOverview)
     }
 
 }
@@ -1324,6 +1318,65 @@ struct SettingsPrivacyProjectionBuilder {
             diagnosticsExportErrorMessage = nil
         } catch {
             diagnosticsExportErrorMessage = error.localizedDescription
+        }
+    }
+
+    func presentMeasurementExportPanel(containing date: Date) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "suisui-measurement-week.json"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                let measurement = try AppRuntimeFactory.makePublicAlphaMeasurement()
+                try measurement.exportWeek(containing: date).write(to: url, options: .atomic)
+                diagnosticsExportErrorMessage = nil
+            } catch {
+                diagnosticsExportErrorMessage = String(localized: "Local measurement could not be exported.")
+            }
+        }
+    }
+
+    func deleteMeasurement() {
+        do {
+            try AppRuntimeFactory.deletePublicAlphaMeasurement()
+            diagnosticsExportErrorMessage = nil
+        } catch {
+            diagnosticsExportErrorMessage = String(localized: "Local measurement could not be deleted.")
+        }
+    }
+
+    func presentMeasurementImportPanel() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            let confirmation = NSAlert()
+            confirmation.messageText = String(localized: "Import user-confirmed weekly record?")
+            confirmation.informativeText = String(localized: "Confirm that commitment, outcome and feedback counts were verified with the participant. Task completion alone is not an achieved outcome.")
+            confirmation.addButton(withTitle: String(localized: "Import"))
+            confirmation.addButton(withTitle: String(localized: "Cancel"))
+            guard confirmation.runModal() == .alertFirstButtonReturn else { return }
+            do {
+                let data = try Data(contentsOf: url)
+                let measurement = try AppRuntimeFactory.makePublicAlphaMeasurement()
+                // The two existing closed records have distinct identity fields; never
+                // retry a failed event decode as a weekly aggregate.
+                guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      (object["eventID"] != nil) != (object["snapshotID"] != nil) else {
+                    throw PublicAlphaValidationError.invalidSnapshot
+                }
+                if object["eventID"] != nil {
+                    try measurement.saveConfirmedEvent(JSONDecoder().decode(PublicAlphaStageEvent.self, from: data))
+                } else {
+                    try measurement.saveSnapshot(JSONDecoder().decode(PublicAlphaValidationSnapshot.self, from: data))
+                }
+                diagnosticsExportErrorMessage = nil
+            } catch {
+                diagnosticsExportErrorMessage = String(localized: "The weekly record could not be imported. Check its participant, week, build and counts.")
+            }
         }
     }
 

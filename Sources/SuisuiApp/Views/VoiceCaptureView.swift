@@ -5,6 +5,7 @@ import SwiftUI
 private enum VoiceVisualEvidenceSurface: String {
     case idle
     case listening
+    case quickCapture
     case conversation
 
     /// Evidence launches one Voice desk per isolated process so Listening /
@@ -18,6 +19,8 @@ private enum VoiceVisualEvidenceSurface: String {
         switch environment["SUISUI_VISUAL_EVIDENCE_VOICE_SURFACE"] {
         case "listening":
             return .listening
+        case "quick":
+            return .quickCapture
         case "conversation":
             return .conversation
         default:
@@ -205,10 +208,14 @@ struct VoiceCaptureView: View {
     }
 
     var body: some View {
+        let surface = VoiceVisualEvidenceSurface.resolved()
         Group {
-            if VoiceVisualEvidenceSurface.resolved() == .conversation {
-                // Evidence captures the Conversation desk alone so the
-                // non-product evidence route remains deterministic for AX.
+            if surface == .listening || surface == .quickCapture {
+                // Quick Capture remains available for listening and visual
+                // evidence captures; the normal product route is the
+                // persistent conversation workspace below.
+                quickCommandWorkspace
+            } else {
                 VoiceTaskConversationWorkspaceView(
                     viewModel: viewModel,
                     onOpenAssistantQueue: {
@@ -220,16 +227,15 @@ struct VoiceCaptureView: View {
                     onResumeSession: viewModel.resumeConversationWorkspace,
                     onArchiveSession: viewModel.archiveConversationWorkspace
                 )
-            } else {
-                // Conversation remains available only for the explicit visual
-                // evidence route. The normal product surface is one Voice Quick
-                // Capture desk, so users do not have to choose between two
-                // overlapping capture implementations.
-                quickCommandWorkspace
             }
         }
         .task {
             await viewModel.restoreConversationIfNeeded()
+            // Prefill after restore so the onboarding first capture is not
+            // overwritten; sending it for review remains a user action.
+            if let firstCapture = SecretaryConversationSeed.shared.take() {
+                viewModel.updateDraftText(firstCapture)
+            }
         }
         .onDisappear {
             viewModel.releaseTemporaryRecordingResources()
@@ -273,9 +279,6 @@ struct VoiceCaptureView: View {
                     Label("Voice Quick Capture", systemImage: "mic")
                         .font(.headline)
                         .accessibilityIdentifier("voice-command-root")
-                    Image(systemName: "waveform")
-                        .accessibilityLabel("Voice Quick Capture")
-                        .accessibilityIdentifier("voice-command-quick-command-tab")
                     Spacer()
                     Button {
                         viewModel.clear()
@@ -784,31 +787,11 @@ struct VoiceCaptureView: View {
                 )
             }
 
-            if let autoCreatedTask = viewModel.autoCreatedTask {
-                VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
-                    Label("Task created", systemImage: "checkmark.circle")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text(verbatim: autoCreatedTask.title)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button {
-                        viewModel.undoAutoCreatedTask()
-                    } label: {
-                        Label("Undo", systemImage: "arrow.uturn.backward")
-                    }
-                    .accessibilityIdentifier("voice-auto-created-undo")
-                    .accessibilityHint("Deletes the automatically created task.")
-                }
-                .soloCard()
-                .accessibilityIdentifier("voice-auto-created-banner")
-            }
-
             if let response = viewModel.planningResponse {
                 ActionPlanPreview(response: response)
                     .soloCard()
             }
         }
-        .accessibilityIdentifier("voice-command-review-zone")
     }
 
     private func recordingOutputURL() -> URL {
@@ -1094,9 +1077,13 @@ private struct LowLatencyVoiceAgentPanel: View {
 /// observes only the dedicated level slice so the ~10Hz samples re-render this
 /// small view instead of the whole voice capture window. With Reduce Motion
 /// enabled the animated bars become a static localized "Recording" chip.
-private struct VoiceInputLevelMeter: View {
+/// Shared by the Secretary capture surface and the conversation workspace;
+/// only the accessibility identifier differs so runtime smoke scripts can
+/// address each surface separately.
+struct VoiceInputLevelMeter: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var meter: MicrophoneInputLevelMeter
+    var accessibilityIdentifier = "voice-input-level-meter"
 
     /// Fill thresholds for each bar; the first lights up on faint input so a
     /// live microphone is visibly distinct from silence.
@@ -1127,7 +1114,7 @@ private struct VoiceInputLevelMeter: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Microphone input level")
-        .accessibilityIdentifier("voice-input-level-meter")
+        .accessibilityIdentifier(accessibilityIdentifier)
     }
 }
 
@@ -1630,6 +1617,7 @@ private struct AssistantQueuePanel: View {
             }
 
             Text(localizedSettingsDisplay(item.redactedSummary))
+                .accessibilityIdentifier("voice-assistant-queue-panel")
                 .font(.body)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -1700,7 +1688,6 @@ private struct AssistantQueuePanel: View {
             }
         }
         .soloAssistantSignal()
-        .accessibilityIdentifier("voice-assistant-queue-panel")
     }
 
     private var queueStateLabel: some View {

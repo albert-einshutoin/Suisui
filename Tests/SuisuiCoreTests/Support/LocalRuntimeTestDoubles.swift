@@ -8,6 +8,7 @@ final class InMemoryProjectBoardStore: ProjectBoardStore, @unchecked Sendable {
     private var nextMilestoneID: Int64
     private var inboxRecordsByTaskID: [Int64: InboxTriageRecord]
     var inboxTriageReadError: Error?
+    var snapshotReadError: Error?
 
     init(
         snapshot: ProjectBoardSnapshot = ProjectBoardSnapshot(projects: [
@@ -30,10 +31,12 @@ final class InMemoryProjectBoardStore: ProjectBoardStore, @unchecked Sendable {
     }
 
     func loadSnapshot() throws -> ProjectBoardSnapshot {
-        snapshot
+        if let snapshotReadError { throw snapshotReadError }
+        return snapshot
     }
 
     func loadSnapshot(includeArchived: Bool) throws -> ProjectBoardSnapshot {
+        if let snapshotReadError { throw snapshotReadError }
         if includeArchived {
             return snapshot
         }
@@ -51,8 +54,8 @@ final class InMemoryProjectBoardStore: ProjectBoardStore, @unchecked Sendable {
     }
 
     @discardableResult
-    func createInboxTask(title: String) throws -> ProjectBoardTask {
-        let normalizedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    func createInboxTask(_ draft: InboxTaskDraft) throws -> ProjectBoardTask {
+        let normalizedTitle = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalizedTitle.isEmpty else {
             throw ProjectBoardStoreError.emptyTitle
         }
@@ -65,7 +68,10 @@ final class InMemoryProjectBoardStore: ProjectBoardStore, @unchecked Sendable {
         let task = try createTask(ProjectBoardTaskDraft(
             projectID: inbox.id,
             title: normalizedTitle,
-            status: .backlog
+            detail: draft.detail,
+            status: .backlog,
+            priority: draft.priority,
+            dueAt: draft.dueAt
         ))
         inboxRecordsByTaskID[task.id] = try InboxTriageRecord(
             taskID: task.id,
@@ -776,5 +782,152 @@ final class InMemoryMailDraftClient: MailDraftClient, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return records
+    }
+}
+
+/// Counts board snapshot reads and can fail chosen reads (1-based call
+/// numbers) to exercise reload and retry paths.
+final class CountingProjectBoardStore: ProjectBoardStore, @unchecked Sendable {
+    private let wrapped: any ProjectBoardStore
+    private let lock = NSLock()
+
+    private(set) var loadSnapshotCallCount = 0
+    var failingLoadCallNumbers: Set<Int> = []
+    var createTaskError: Error?
+
+    init(snapshot: ProjectBoardSnapshot = ProjectBoardSnapshot(projects: [
+        ProjectBoardProject(
+            id: 1,
+            title: "Inbox",
+            status: "active",
+            subtitle: "0 open / 0 total",
+            columns: ProjectTaskStatus.allCases.map { ProjectBoardColumn(status: $0, tasks: []) }
+        )
+    ])) {
+        self.wrapped = InMemoryProjectBoardStore(snapshot: snapshot)
+    }
+
+    init(wrapping store: any ProjectBoardStore) {
+        self.wrapped = store
+    }
+
+    private func recordLoad() throws {
+        loadSnapshotCallCount += 1
+        if failingLoadCallNumbers.contains(loadSnapshotCallCount) {
+            throw NSError(domain: "CountingProjectBoardStore", code: loadSnapshotCallCount)
+        }
+    }
+
+    func loadSnapshot() throws -> ProjectBoardSnapshot {
+        return try lock.withLock {
+            try recordLoad()
+            return try wrapped.loadSnapshot()
+        }
+    }
+
+    func loadSnapshot(includeArchived: Bool) throws -> ProjectBoardSnapshot {
+        return try lock.withLock {
+            try recordLoad()
+            return try wrapped.loadSnapshot(includeArchived: includeArchived)
+        }
+    }
+
+    func createProject(title: String) throws -> ProjectBoardProject {
+        try wrapped.createProject(title: title)
+    }
+
+    func updateProject(id: Int64, title: String) throws -> ProjectBoardProject {
+        try wrapped.updateProject(id: id, title: title)
+    }
+
+    func completeProject(id: Int64) throws -> ProjectBoardProject {
+        try wrapped.completeProject(id: id)
+    }
+
+    func archiveProject(id: Int64) throws -> ProjectBoardProject {
+        try wrapped.archiveProject(id: id)
+    }
+
+    func restoreProject(id: Int64) throws -> ProjectBoardProject {
+        try wrapped.restoreProject(id: id)
+    }
+
+    func setProjectWorkspacePath(id: Int64, path: String?, bookmarkData: Data?) throws -> ProjectBoardProject {
+        try wrapped.setProjectWorkspacePath(id: id, path: path, bookmarkData: bookmarkData)
+    }
+
+    func deleteProject(id: Int64) throws {
+        try wrapped.deleteProject(id: id)
+    }
+
+    func createTask(_ draft: ProjectBoardTaskDraft) throws -> ProjectBoardTask {
+        if let createTaskError { throw createTaskError }
+        return try wrapped.createTask(draft)
+    }
+
+    func loadInboxTriageRecords(taskIDs: Set<Int64>) throws -> [Int64: InboxTriageRecord] {
+        try wrapped.loadInboxTriageRecords(taskIDs: taskIDs)
+    }
+
+    func createInboxTask(_ draft: InboxTaskDraft) throws -> ProjectBoardTask {
+        try wrapped.createInboxTask(draft)
+    }
+
+    func performInboxTriage(
+        taskID: Int64,
+        action: InboxTriageAction,
+        referenceDate: Date,
+        calendar: Calendar
+    ) throws -> InboxTriageMutation {
+        try wrapped.performInboxTriage(
+            taskID: taskID,
+            action: action,
+            referenceDate: referenceDate,
+            calendar: calendar
+        )
+    }
+
+    func undoInboxTriage(_ mutation: InboxTriageMutation) throws -> ProjectBoardTask {
+        try wrapped.undoInboxTriage(mutation)
+    }
+
+    func updateTask(id: Int64, _ draft: ProjectBoardTaskDraft) throws -> ProjectBoardTask {
+        try wrapped.updateTask(id: id, draft)
+    }
+
+    func moveTask(id: Int64, to status: ProjectTaskStatus) throws -> ProjectBoardTask {
+        try wrapped.moveTask(id: id, to: status)
+    }
+
+    func moveTasks(ids: [Int64], to status: ProjectTaskStatus) throws -> [ProjectBoardTask] {
+        try wrapped.moveTasks(ids: ids, to: status)
+    }
+
+    func moveTasks(ids: [Int64], toProjectID projectID: Int64) throws -> [ProjectBoardTask] {
+        try wrapped.moveTasks(ids: ids, toProjectID: projectID)
+    }
+
+    func deleteTask(id: Int64) throws {
+        try wrapped.deleteTask(id: id)
+    }
+
+    func createProjectArtifact(projectID: Int64, expectedPath: String) throws -> ProjectBoardArtifact {
+        try wrapped.createProjectArtifact(projectID: projectID, expectedPath: expectedPath)
+    }
+
+    func deleteProjectArtifact(id: Int64) throws {
+        try wrapped.deleteProjectArtifact(id: id)
+    }
+
+    func createProjectMilestone(projectID: Int64, title: String, dueAt: String?) throws -> ProjectBoardMilestone {
+        try wrapped.createProjectMilestone(projectID: projectID, title: title, dueAt: dueAt)
+    }
+
+    func updateProjectMilestone(id: Int64, title: String, dueAt: String?, isCompleted: Bool) throws -> ProjectBoardMilestone {
+        try wrapped.updateProjectMilestone(id: id, title: title, dueAt: dueAt, isCompleted: isCompleted)
+    }
+
+    func deleteProjectMilestone(id: Int64) throws {
+        try wrapped.deleteProjectMilestone(id: id)
     }
 }

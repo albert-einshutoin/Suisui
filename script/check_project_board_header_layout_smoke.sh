@@ -45,22 +45,41 @@ header_layout_project_task_id=""
 header_layout_alternate_project_id=""
 header_layout_alternate_task_id=""
 app_pid=""
+app_identity=""
+CONTENT_SIZE_FILE="$OUTPUT_DIR/window-content-size.tsv"
+source "$ROOT_DIR/script/ui_accessibility_smoke_helpers.sh"
 
 terminate_app() {
-  pkill -x "$APP_NAME" >/dev/null 2>&1 || true
-  if [[ -n "${app_pid:-}" ]]; then
-    wait "$app_pid" >/dev/null 2>&1 || true
-    app_pid=""
+  local owned_pid="$app_pid" owned_identity="$app_identity"
+  app_pid=""
+  app_identity=""
+  if [[ -n "$owned_pid" && -n "$owned_identity" ]]; then
+    ax_terminate_owned_process "$owned_pid" "$APP_BINARY" "$owned_identity"
   fi
 }
 
+assert_owned_cleanup_contract() (
+  local waited=0 identity
+  wait() { waited=1; }
+  ax_terminate_owned_process() { [[ "$1" == 42 && "$2" == "$APP_BINARY" && "$3" == owned ]]; }
+  for identity in '' owned; do
+    app_pid=42
+    app_identity="$identity"
+    terminate_app
+    if [[ -n "$app_pid" || -n "$app_identity" || "$waited" != 0 ]]; then
+      echo "BLOCKER: cleanup retained identity or waited without ownership" >&2
+      return 1
+    fi
+  done
+)
+
 activate_app() {
-  /usr/bin/osascript - "$APP_NAME" <<'APPLESCRIPT' >/dev/null 2>&1 || true
+  /usr/bin/osascript - "$app_pid" <<'APPLESCRIPT' >/dev/null 2>&1 || true
 on run argv
   set appName to item 1 of argv
   tell application "System Events"
-    if not (exists process appName) then return "missing"
-    tell process appName
+    if not (exists (first process whose unix id is (appName as integer))) then return "missing"
+    tell (first process whose unix id is (appName as integer))
       set frontmost to true
       if (count of windows) > 0 then
         try
@@ -74,14 +93,7 @@ APPLESCRIPT
 }
 
 wait_for_app_process() {
-  local deadline=$((SECONDS + TIMEOUT_SECONDS))
-  while ! pgrep -x "$APP_NAME" >/dev/null 2>&1; do
-    if [[ "$SECONDS" -ge "$deadline" ]]; then
-      echo "BLOCKER: $APP_NAME process did not appear within ${TIMEOUT_SECONDS}s" >&2
-      return 1
-    fi
-    sleep 1
-  done
+  ax_wait_for_pid_owned_process "$APP_NAME" "$app_pid" "$TIMEOUT_SECONDS" "$APP_BINARY"
 }
 
 wait_for_visible_windows() {
@@ -91,12 +103,12 @@ wait_for_visible_windows() {
 
   while true; do
     set +e
-    window_count="$(/usr/bin/osascript - "$APP_NAME" <<'APPLESCRIPT' 2>/dev/null
+    window_count="$(/usr/bin/osascript - "$app_pid" <<'APPLESCRIPT' 2>/dev/null
 on run argv
   set appName to item 1 of argv
   tell application "System Events"
-    if not (exists process appName) then return "0"
-    tell process appName
+    if not (exists (first process whose unix id is (appName as integer))) then return "0"
+    tell (first process whose unix id is (appName as integer))
       return (count of windows) as text
     end tell
   end tell
@@ -148,7 +160,7 @@ on run argv
     tell item 1 of matchingProcesses
       set frontmost to true
       repeat with candidateWindow in windows
-        if my containsIdentifier(candidateWindow, "project-board-sidebar-toggle", 0) and my containsIdentifier(candidateWindow, "project-board-detail", 0) then
+        if my containsIdentifier(candidateWindow, "project-board-sidebar-toggle", 0) and my containsIdentifier(candidateWindow, "project-board-integrations-menu", 0) then
           try
             perform action "AXRaise" of candidateWindow
           end try
@@ -177,18 +189,38 @@ APPLESCRIPT
   done
 }
 
+run_bounded_ax_tool() {
+  "$@" &
+  local child=$! deadline=$((SECONDS + TIMEOUT_SECONDS))
+  while kill -0 "$child" >/dev/null 2>&1; do
+    if [[ "$SECONDS" -ge "$deadline" ]]; then
+      kill "$child" >/dev/null 2>&1 || true
+      wait "$child" >/dev/null 2>&1 || true
+      echo "BLOCKER: owned AX helper timed out" >&2
+      return 124
+    fi
+    sleep 0.1
+  done
+  wait "$child"
+}
+
 prepare_header_layout_candidate() {
   ./script/build_and_run.sh --build-only
+  for helper in ax_resize_window ax_frame_dump ax_press_element ax_keyboard_shortcut window_content_size; do
+    /usr/bin/swiftc "$ROOT_DIR/script/ui_evidence_${helper}.swift" -o "$OUTPUT_DIR/$helper"
+  done
   # This smoke owns its isolated database. Reusing an interrupted zero-byte
   # fixture makes a shared seeder wait for migrations that can never be
   # observed, so initialize and seed the narrow toolbar fixture directly.
   rm -f "$HEADER_LAYOUT_DATABASE_PATH" "$HEADER_LAYOUT_DATABASE_PATH-wal" "$HEADER_LAYOUT_DATABASE_PATH-shm"
 
   SUISUI_DISABLE_KEYCHAIN_SECRET_STORE=1 \
+    SUISUI_DISABLE_PROJECT_BOARD_PRESENTATION_PERSISTENCE=1 \
     SUISUI_LAUNCH_RECOVERY_MODE=1 \
     SUISUI_DATABASE_PATH="$HEADER_LAYOUT_DATABASE_PATH" \
     "$APP_BINARY" &
   app_pid=$!
+  app_identity="$(ax_wait_for_owned_process_identity "$app_pid" "$APP_BINARY" 3)"
   wait_for_app_process
 
   local deadline=$((SECONDS + TIMEOUT_SECONDS))
@@ -306,30 +338,39 @@ SQL
 launch_header_layout_candidate() {
   local language="${1:-english}"
   terminate_app
+  rm -f "$CONTENT_SIZE_FILE"
   SUISUI_DISABLE_KEYCHAIN_SECRET_STORE=1 \
+    SUISUI_DISABLE_PROJECT_BOARD_PRESENTATION_PERSISTENCE=1 \
     SUISUI_APP_SETTINGS_SUITE_NAME="$SETTINGS_SUITE" \
     SUISUI_LANGUAGE_PREFERENCE="$language" \
     SUISUI_DISABLE_PROJECT_BOARD_FALLBACK=1 \
+    SUISUI_LAYOUT_STABILITY_WINDOW_CONTENT_SIZE_PATH="$CONTENT_SIZE_FILE" \
     SUISUI_DATABASE_PATH="$HEADER_LAYOUT_DATABASE_PATH" \
     SUISUI_PROJECT_BOARD_SELECTED_DESTINATION="project:$header_layout_project_id" \
     "$APP_BINARY" &
   app_pid=$!
+  app_identity="$(ax_wait_for_owned_process_identity "$app_pid" "$APP_BINARY" 3)"
   wait_for_app_process
   activate_app
   wait_for_visible_windows
+  wait_for_project_detail_visible
+  ensure_sidebar_visible
 }
 
 launch_runtime_crud_recovery_candidate() {
   terminate_app
   SUISUI_DISABLE_KEYCHAIN_SECRET_STORE=1 \
+    SUISUI_DISABLE_PROJECT_BOARD_PRESENTATION_PERSISTENCE=1 \
     SUISUI_APP_SETTINGS_SUITE_NAME="$SETTINGS_SUITE" \
     SUISUI_LAUNCH_RECOVERY_MODE=1 \
     SUISUI_RUNTIME_CRUD_RECOVERY_MODE=1 \
     SUISUI_DISABLE_PROJECT_BOARD_FALLBACK=1 \
+    SUISUI_LAYOUT_STABILITY_WINDOW_CONTENT_SIZE_PATH="$CONTENT_SIZE_FILE" \
     SUISUI_DATABASE_PATH="$HEADER_LAYOUT_DATABASE_PATH" \
     SUISUI_PROJECT_BOARD_SELECTED_DESTINATION="project:$header_layout_project_id" \
     "$APP_BINARY" &
   app_pid=$!
+  app_identity="$(ax_wait_for_owned_process_identity "$app_pid" "$APP_BINARY" 3)"
   wait_for_app_process
   activate_app
   wait_for_visible_windows
@@ -337,41 +378,7 @@ launch_runtime_crud_recovery_candidate() {
 
 assert_single_native_toolbar() {
   local count
-  count="$(/usr/bin/osascript - "$APP_NAME" "$app_pid" <<'APPLESCRIPT'
-on containsIdentifier(uiElement, targetIdentifier, depth)
-  tell application "System Events"
-    try
-      if value of attribute "AXIdentifier" of uiElement is targetIdentifier then return true
-    end try
-    if depth < 8 then
-      try
-        repeat with childElement in UI elements of uiElement
-          if my containsIdentifier(childElement, targetIdentifier, depth + 1) then return true
-        end repeat
-      end try
-    end if
-  end tell
-  return false
-end containsIdentifier
-
-on run argv
-  set appName to item 1 of argv
-  set targetPID to (item 2 of argv) as integer
-  tell application "System Events"
-    set matchingProcesses to every process whose unix id is targetPID
-    if (count of matchingProcesses) is not 1 then return "0"
-    tell item 1 of matchingProcesses
-      repeat with candidateWindow in windows
-        if my containsIdentifier(candidateWindow, "project-board-detail", 0) then
-          return (count of toolbars of candidateWindow) as text
-        end if
-      end repeat
-      return "0"
-    end tell
-  end tell
-end run
-APPLESCRIPT
-)"
+  count="$(run_bounded_ax_tool "$OUTPUT_DIR/ax_press_element" "$app_pid" --toolbar-count)" || return 1
   if [[ "$count" != "1" ]]; then
     echo "BLOCKER: expected one native Project Board toolbar, observed $count" >&2
     return 1
@@ -380,79 +387,119 @@ APPLESCRIPT
 }
 
 resize_window_below_minimum() {
-  local deadline=$((SECONDS + TIMEOUT_SECONDS))
-  while true; do
-    if read_window_metadata >/dev/null 2>&1 &&
-      /usr/bin/swift "$ROOT_DIR/script/ui_evidence_ax_resize_window.swift" \
+  local deadline initial_id initial_stamp positive_id positive_frame positive_stamp status=0
+  local attempt requested_width positive_ready=0 transition_ready
+  # Start at a different supported width so an unsupported no-op at 960 cannot
+  # pass. Every requested transition requires the same window and fresh content.
+  # One attempt owns one window ID for the entire sequence. Hydration or frame
+  # drift invalidates that attempt; the bounded retry restages both widths.
+  for attempt in 1 2; do
+    read_window_metadata
+    initial_id="$window_id"
+    for requested_width in 1024 960; do
+      read_window_metadata
+      [[ "$window_id" == "$initial_id" ]] || break
+      if [[ "$requested_width" -eq 960 && "$window_width $window_height" != "1024 760" ]]; then
+        break
+      fi
+      if [[ "$requested_width" -eq 1024 && "$window_width $window_height" == "1024 760" ]]; then
+        continue
+      fi
+      initial_stamp="$(stat -f '%i:%m' "$CONTENT_SIZE_FILE")"
+      status=0
+      run_bounded_ax_tool "$OUTPUT_DIR/ax_resize_window" \
         "$app_pid" "$window_x" "$window_y" "$window_width" "$window_height" \
-        700 500 120 160 >/dev/null 2>&1; then
+        "$requested_width" 760 120 160 || status=$?
+      # Status 3 is unconfirmed, never success by itself. Verify its effects
+      # independently, including when AX reports attributeUnsupported.
+      if [[ "$status" -ne 0 && "$status" -ne 3 ]]; then
+        if [[ "$status" -ne 1 || "$attempt" -eq 2 ]]; then
+          echo "BLOCKER: supported resize failed with AX helper status $status" >&2
+          return 1
+        fi
+        sleep 0.2
+        break
+      fi
+      deadline=$((SECONDS + TIMEOUT_SECONDS))
+      transition_ready=0
+      while [[ "$SECONDS" -lt "$deadline" ]]; do
+        read_window_metadata
+        [[ "$window_id" == "$initial_id" ]] || break
+        if [[ "$window_width $window_height" == "$requested_width 760" ]] &&
+          [[ "$(stat -f '%i:%m' "$CONTENT_SIZE_FILE")" != "$initial_stamp" ]]; then
+          transition_ready=1
+          break
+        fi
+        sleep 0.1
+      done
+      [[ "$transition_ready" -eq 1 ]] || break
+      if [[ "$requested_width" -eq 960 ]]; then
+        assert_window_respects_minimum "$initial_id"
+        positive_ready=1
+        break 2
+      fi
+    done
+  done
+  if [[ "$positive_ready" -ne 1 ]]; then
+    echo "BLOCKER: supported 960x760 resize did not produce fresh frame/content evidence" >&2
+    return 1
+  fi
+  positive_id="$initial_id"
+  positive_frame="$window_x $window_y $window_width $window_height"
+  positive_stamp="$(stat -f '%i:%m' "$CONTENT_SIZE_FILE")"
+  status=0
+  run_bounded_ax_tool "$OUTPUT_DIR/ax_resize_window" \
+    "$app_pid" "$window_x" "$window_y" "$window_width" "$window_height" \
+    700 500 120 160 || status=$?
+  if [[ "$status" -ne 0 && "$status" -ne 3 ]]; then
+    echo "BLOCKER: negative resize failed with unexpected AX helper status $status" >&2
+    return 1
+  fi
+  deadline=$((SECONDS + TIMEOUT_SECONDS))
+  while true; do
+    read_window_metadata
+    if [[ "$window_id" == "$positive_id" ]] &&
+      { [[ "$window_x $window_y $window_width $window_height" == "$positive_frame" ]] ||
+        [[ "$(stat -f '%i:%m' "$CONTENT_SIZE_FILE")" != "$positive_stamp" ]]; }; then
+      assert_window_respects_minimum "$positive_id"
+      printf 'OK: below-minimum request outcome=%s; minimum-width content remains valid\n' "$status"
       return 0
     fi
-    # SwiftUI can briefly replace the scene-owned NSWindow while its restored
-    # state hydrates. Match the visible CoreGraphics frame back to the PID-owned
-    # AX window instead of depending on transient hierarchy depth or ordering.
-    activate_app
     if [[ "$SECONDS" -ge "$deadline" ]]; then
-      echo "BLOCKER: PID-owned Project Board window frame was not stable enough to resize within ${TIMEOUT_SECONDS}s" >&2
+      echo "BLOCKER: negative resize did not retain the owned window with fresh content evidence" >&2
       return 1
     fi
-    sleep 0.2
+    sleep 0.1
   done
 }
 
 assert_window_respects_minimum() {
+  local expected_window_id="${1:?expected CG window ID is required}"
+  local content_width content_height
   wait_for_window_metadata
-  if (( window_width < 960 || window_height < 620 )); then
-    echo "BLOCKER: native toolbar window violated 960x620 minimum: ${window_width}x${window_height}" >&2
+  # Metadata refreshes must not replace the identity proved by the caller.
+  if [[ "$window_id" != "$expected_window_id" ]]; then
+    echo "BLOCKER: minimum-size verification replaced the owned CG window" >&2
     return 1
   fi
-  printf "OK: native toolbar remains usable at minimum window size (%sx%s)\n" "$window_width" "$window_height"
+  read -r content_width content_height < <("$OUTPUT_DIR/window_content_size" "$CONTENT_SIZE_FILE")
+  if [[ "$window_width" -ne 960 || "$content_width" -ne 960 || "$content_height" -lt 572 ]]; then
+    echo "BLOCKER: minimum-width window violated the 960x572 content floor: ${content_width}x${content_height}" >&2
+    return 1
+  fi
+  printf 'OK: minimum-width toolbar content is %sx%s (outer %sx%s)\n' \
+    "$content_width" "$content_height" "$window_width" "$window_height"
 }
 
 assert_utility_menu_items_reachable() {
   local automation_title="$1"
   local localized_automation_title="$2"
   click_first_ax_identifier "project-board-integrations-menu"
-  /usr/bin/osascript - "$APP_NAME" "$app_pid" "$automation_title" "$localized_automation_title" <<'APPLESCRIPT' >/dev/null
-on containsEitherNamedMenuItem(uiElement, primaryName, localizedName, depth)
-  tell application "System Events"
-    try
-      if role of uiElement is "AXMenuItem" then
-        set elementName to name of uiElement
-        if elementName is primaryName or elementName is localizedName then return true
-      end if
-    end try
-    if depth < 4 then
-      try
-        repeat with childElement in UI elements of uiElement
-          if my containsEitherNamedMenuItem(childElement, primaryName, localizedName, depth + 1) then return true
-        end repeat
-      end try
-    end if
-  end tell
-  return false
-end containsEitherNamedMenuItem
-
-on run argv
-  set appName to item 1 of argv
-  set targetPID to (item 2 of argv) as integer
-  set automationTitle to item 3 of argv
-  set localizedAutomationTitle to item 4 of argv
-  tell application "System Events"
-    set matchingProcesses to every process whose unix id is targetPID
-    if (count of matchingProcesses) is not 1 then error "owned process missing"
-    tell item 1 of matchingProcesses
-      repeat with candidateWindow in windows
-        if my containsEitherNamedMenuItem(candidateWindow, automationTitle, localizedAutomationTitle, 0) then
-          key code 53
-          return true
-        end if
-      end repeat
-      error "owned Project Board utility menu missing"
-    end tell
-  end tell
-end run
-APPLESCRIPT
+  local state
+  state="$(run_bounded_ax_tool "$OUTPUT_DIR/ax_press_element" "$app_pid" --menu-item-state \
+    "$automation_title" "$localized_automation_title")" || return 1
+  [[ "$state" == enabled ]] || { echo "BLOCKER: automation menu item was not enabled" >&2; return 1; }
+  dismiss_utilities_menu
   printf "OK: automation is reachable from native toolbar overflow\n"
 }
 
@@ -460,48 +507,28 @@ open_utilities_menu() {
   click_first_ax_identifier "project-board-integrations-menu"
 }
 
+press_menu_identifier() {
+  run_bounded_ax_tool "$OUTPUT_DIR/ax_press_element" "$app_pid" --menu-press "$1"
+}
+
+dismiss_utilities_menu() {
+  /usr/bin/osascript - "$app_pid" <<'APPLESCRIPT' >/dev/null
+on run argv
+  tell application "System Events"
+    tell (first process whose unix id is (item 1 of argv as integer))
+      set frontmost to true
+      key code 53
+    end tell
+  end tell
+end run
+APPLESCRIPT
+}
+
 wait_for_file_panel_and_cancel() {
   local label="$1"
   local deadline=$((SECONDS + TIMEOUT_SECONDS))
   while true; do
-    if /usr/bin/osascript - "$APP_NAME" "$app_pid" <<'APPLESCRIPT' >/dev/null 2>&1
-on pressCancel(uiElement, depth)
-  tell application "System Events"
-    set identifierValue to ""
-    try
-      set identifierValue to value of attribute "AXIdentifier" of uiElement
-    end try
-    if identifierValue is "CancelButton" then
-      perform action "AXPress" of uiElement
-      return true
-    end if
-    if depth < 8 then
-      try
-        repeat with childElement in UI elements of uiElement
-          if my pressCancel(childElement, depth + 1) then return true
-        end repeat
-      end try
-    end if
-  end tell
-  return false
-end pressCancel
-
-on run argv
-  set appName to item 1 of argv
-  set targetPID to (item 2 of argv) as integer
-  tell application "System Events"
-    set matchingProcesses to every process whose unix id is targetPID
-    if (count of matchingProcesses) is not 1 then error "owned process missing"
-    tell item 1 of matchingProcesses
-      repeat with candidateWindow in windows
-        if my pressCancel(candidateWindow, 0) then return true
-      end repeat
-    end tell
-  end tell
-  error "file panel not visible yet"
-end run
-APPLESCRIPT
-    then
+    if run_bounded_ax_tool "$OUTPUT_DIR/ax_press_element" "$app_pid" "CancelButton" --exact; then
       printf "OK: %s opened a cancellable file panel\n" "$label"
       return 0
     fi
@@ -517,7 +544,7 @@ exercise_file_utility() {
   local identifier="$1"
   local label="$2"
   open_utilities_menu
-  click_first_ax_identifier "$identifier"
+  press_menu_identifier "$identifier"
   wait_for_file_panel_and_cancel "$label"
   # AX closes the native panel asynchronously; do not let the next toolbar
   # action target controls behind a still-active modal surface.
@@ -527,53 +554,17 @@ exercise_file_utility() {
 
 assert_google_calendar_utility_is_safely_disabled() {
   open_utilities_menu
-  /usr/bin/osascript - "$APP_NAME" "$app_pid" <<'APPLESCRIPT' >/dev/null
-on findGoogleCalendarItem(uiElement, depth)
-  tell application "System Events"
-    try
-      if role of uiElement is "AXMenuItem" then
-        set itemName to name of uiElement
-        if itemName is "Google Calendar Sync" or itemName is "Googleカレンダー同期" then
-          if enabled of uiElement then error "Google Calendar utility unexpectedly enabled"
-          return true
-        end if
-      end if
-    end try
-    if depth < 4 then
-      try
-        repeat with childElement in UI elements of uiElement
-          if my findGoogleCalendarItem(childElement, depth + 1) then return true
-        end repeat
-      end try
-    end if
-  end tell
-  return false
-end findGoogleCalendarItem
-
-on run argv
-  set appName to item 1 of argv
-  set targetPID to (item 2 of argv) as integer
-  tell application "System Events"
-    set matchingProcesses to every process whose unix id is targetPID
-    if (count of matchingProcesses) is not 1 then error "owned process missing"
-    tell item 1 of matchingProcesses
-      repeat with candidateWindow in windows
-        if my findGoogleCalendarItem(candidateWindow, 0) then
-          key code 53
-          return true
-        end if
-      end repeat
-      error "Google Calendar utility missing"
-    end tell
-  end tell
-end run
-APPLESCRIPT
+  local state
+  state="$(run_bounded_ax_tool "$OUTPUT_DIR/ax_press_element" "$app_pid" --menu-item-state \
+    "Google Calendar Sync" "Googleカレンダー同期")" || return 1
+  [[ "$state" == disabled ]] || { echo "BLOCKER: Google Calendar utility unexpectedly enabled" >&2; return 1; }
+  dismiss_utilities_menu
   printf "OK: Google Calendar utility exposes the safe disabled readiness state\n"
 }
 
 exercise_automation_utility() {
   open_utilities_menu
-  click_first_ax_identifier "project-board-task-auto-execution-review"
+  press_menu_identifier "project-board-task-auto-execution-review"
   wait_for_ax_identifier_present "task-inspector"
   click_first_ax_identifier "task-inspector-close"
   wait_for_ax_identifier_absent "task-inspector"
@@ -638,17 +629,26 @@ press_ax_button() {
 }
 
 exercise_sidebar_entrypoints() {
+  ensure_sidebar_visible
   press_ax_button "sidebar-open-search"
   wait_for_process_ax_identifier "command-palette-input" "present"
-  launch_header_layout_candidate
-  wait_for_project_detail_visible
-  press_ax_button "sidebar-action-voice-command"
-  wait_for_process_ax_identifier "voice-command-quick-command-tab" "present"
-  # Voice Command keeps a modal surface above the board toolbar. Relaunch so
-  # the following settings and keyboard contracts can reach sidebar-toggle.
-  launch_header_layout_candidate
-  wait_for_project_detail_visible
-  printf "OK: sidebar Search and Voice Command opened their destination surfaces\n"
+  # Search is an overlay and Secretary is an in-board route. Exercise their
+  # dismissal/navigation without restarting the process between user actions.
+  activate_app
+  /usr/bin/osascript - "$app_pid" <<'APPLESCRIPT' >/dev/null
+on run argv
+  tell application "System Events"
+    tell (first process whose unix id is (item 1 of argv as integer))
+      key code 53
+    end tell
+  end tell
+end run
+APPLESCRIPT
+  wait_for_process_ax_identifier "command-palette-input" "absent"
+  press_ax_button "sidebar-destination-secretary"
+  wait_for_process_ax_identifier "voice-conversation-workspace" "present"
+  printf "OK: sidebar Search and Secretary opened their destination surfaces\n"
+
 }
 
 exercise_settings_utility() {
@@ -659,9 +659,11 @@ exercise_settings_utility() {
 }
 
 ensure_sidebar_visible() {
-  local probe_file="$OUTPUT_DIR/sidebar-visibility.tsv"
-  if toolbar_items_deduplicated >"$probe_file" 2>/dev/null &&
-    awk -F $'\t' '$1 == "project-board-sidebar" { found = 1 } END { exit(found ? 0 : 1) }' "$probe_file"; then
+  # A failed frame probe is unknown, not proof that the sidebar is hidden.
+  # Reuse the bounded owned-window probe before deciding whether to toggle.
+  wait_for_toolbar_buttons "sidebar-visibility" \
+    "project-board-sidebar-toggle" "project-board-integrations-menu" || return 1
+  if awk -F $'\t' '$1 == "project-board-sidebar" { found = 1 } END { exit(found ? 0 : 1) }' "$button_state_file"; then
     return 0
   fi
   click_sidebar_toggle
@@ -719,16 +721,10 @@ on run argv
       delay 0.05
     end repeat
     if not commandReady then error "PID-owned command menu item did not become enabled"
-    if modifierName is "command" then
-      key code targetKeyCode using command down
-    else if modifierName is "command-shift" then
-      key code targetKeyCode using {command down, shift down}
-    else
-      error "unsupported shortcut modifier"
-    end if
   end tell
 end run
 APPLESCRIPT
+  run_bounded_ax_tool "$OUTPUT_DIR/ax_keyboard_shortcut" "$app_pid" "$key_code" "$modifier"
 }
 
 # Utility windows can remain in SwiftUI's scene list after AX close. Keep the
@@ -741,23 +737,18 @@ exercise_keyboard_entrypoints() {
 
   press_keyboard_shortcut 40 "command"
   wait_for_process_ax_identifier "command-palette-input" "present"
-  press_keyboard_shortcut 9 "command-shift"
-  wait_for_process_ax_identifier "voice-command-quick-command-tab" "present"
-  press_keyboard_shortcut 18 "command" "skip-board-focus"
-  wait_for_process_ax_identifier "today-workflow" "present"
-  wait_for_process_ax_identifier "projects-portfolio-overview" "absent"
-  press_keyboard_shortcut 20 "command" "skip-board-focus"
-  wait_for_process_ax_identifier "projects-portfolio-overview" "present"
-  wait_for_process_ax_identifier "today-workflow" "absent"
+  press_keyboard_shortcut 18 "command"
+  wait_for_process_ax_identifier "voice-conversation-workspace" "present"
   press_keyboard_shortcut 19 "command" "skip-board-focus"
-  wait_for_process_ax_identifier "inbox-workflow" "present"
-  wait_for_process_ax_identifier "projects-portfolio-overview" "absent"
-  press_keyboard_shortcut 21 "command" "skip-board-focus"
-  wait_for_process_ax_identifier "review-hub" "present"
-  wait_for_process_ax_identifier "inbox-workflow" "absent"
+  wait_for_process_ax_identifier "schedule-workflow" "present"
+  wait_for_process_ax_identifier "voice-conversation-workspace" "absent"
+  press_keyboard_shortcut 20 "command" "skip-board-focus"
+  wait_for_process_ax_identifier "today-workflow" "present"
+  wait_for_process_ax_identifier "work-hub" "present"
+  wait_for_process_ax_identifier "schedule-workflow" "absent"
   press_keyboard_shortcut 43 "command" "skip-board-focus"
   wait_for_process_ax_identifier "settings-status-overview" "present"
-  printf "OK: hidden-sidebar keyboard shortcuts opened Search, Voice Command, and Settings\n"
+  printf "OK: hidden-sidebar keyboard shortcuts opened Secretary, Schedule, Work, and Settings\n"
 }
 
 exercise_runtime_crud_recovery_entrypoints() {
@@ -769,14 +760,14 @@ exercise_runtime_crud_recovery_entrypoints() {
   press_ax_button "project-board-settings-link"
 
   activate_app
-  press_ax_button "project-board-voice-command"
-  wait_for_process_ax_identifier "voice-command-quick-command-tab" "present"
-  printf "OK: runtime CRUD recovery Settings and Voice Command reached their destination surfaces\n"
+  press_ax_button "sidebar-destination-secretary"
+  wait_for_process_ax_identifier "voice-conversation-workspace" "present"
+  printf "OK: runtime CRUD recovery Settings and Secretary reached their destination surfaces\n"
 }
 
 exercise_terminal_utility() {
   open_utilities_menu
-  click_first_ax_identifier "project-board-terminal-toggle"
+  press_menu_identifier "project-board-terminal-toggle"
   wait_for_ax_identifier_present "embedded-terminal-close"
   click_first_ax_identifier "embedded-terminal-close"
   wait_for_ax_identifier_absent "embedded-terminal-close"
@@ -1043,100 +1034,10 @@ assert_semantic_regions_have_visible_variance() {
 }
 
 toolbar_items() {
-  /usr/bin/osascript - "$APP_NAME" "$app_pid" <<'APPLESCRIPT'
-on appendIdentifiedElement(outputLines, uiElement, syntheticIdentifier)
-  set identifierValue to syntheticIdentifier
-  tell application "System Events"
-    if identifierValue is equal to "" then
-      try
-        set identifierValue to value of attribute "AXIdentifier" of uiElement
-      end try
-    end if
-    if identifierValue is equal to "" then
-      set titleValue to ""
-      try
-        set titleValue to name of uiElement
-      end try
-      if titleValue is "Utilities" or titleValue is "ユーティリティ" or titleValue is "Integrations" or titleValue is "連携" then
-        set identifierValue to "project-board-integrations-menu"
-      else if titleValue is "Terminal" or titleValue is "ターミナル" then
-        set identifierValue to "project-board-terminal-toggle"
-      end if
-    end if
-    if identifierValue is not equal to "" then
-      set itemPosition to position of uiElement
-      set itemSize to size of uiElement
-      set end of outputLines to identifierValue & tab & (item 1 of itemPosition as text) & tab & (item 2 of itemPosition as text) & tab & (item 1 of itemSize as text) & tab & (item 2 of itemSize as text)
-    end if
-  end tell
-  return outputLines
-end appendIdentifiedElement
-
-on collectIdentifiedElements(outputLines, uiElement)
-  set outputLines to my appendIdentifiedElement(outputLines, uiElement, "")
-  tell application "System Events"
-    try
-      repeat with childElement in UI elements of uiElement
-        set outputLines to my collectIdentifiedElements(outputLines, childElement)
-      end repeat
-    end try
-  end tell
-  return outputLines
-end collectIdentifiedElements
-
-on containsIdentifier(uiElement, targetIdentifier, depth)
-  tell application "System Events"
-    try
-      if value of attribute "AXIdentifier" of uiElement is targetIdentifier then return true
-    end try
-    if depth < 8 then
-      try
-        repeat with childElement in UI elements of uiElement
-          if my containsIdentifier(childElement, targetIdentifier, depth + 1) then return true
-        end repeat
-      end try
-    end if
-  end tell
-  return false
-end containsIdentifier
-
-on run argv
-  set appName to item 1 of argv
-  set targetPID to (item 2 of argv) as integer
-  tell application "System Events"
-    set matchingProcesses to every process whose unix id is targetPID
-    if (count of matchingProcesses) is not 1 then error "owned process missing"
-    tell item 1 of matchingProcesses
-      set outputLines to {}
-      repeat with candidateWindow in windows
-        if my containsIdentifier(candidateWindow, "project-board-detail", 0) then
-          if (exists toolbar 1 of candidateWindow) then
-            repeat with toolbarItem in UI elements of toolbar 1 of candidateWindow
-              set identifierValue to ""
-              try
-                set identifierValue to value of attribute "AXIdentifier" of toolbarItem
-              end try
-              set roleValue to ""
-              try
-                set roleValue to role of toolbarItem
-              end try
-              -- SwiftUI toolbar Menu is exposed as an anonymous AXGroup on macOS.
-              if identifierValue is equal to "" and roleValue is "AXGroup" then
-                set identifierValue to "project-board-integrations-menu"
-              end if
-              set outputLines to my appendIdentifiedElement(outputLines, toolbarItem, identifierValue)
-            end repeat
-          end if
-          set outputLines to my collectIdentifiedElements(outputLines, candidateWindow)
-          exit repeat
-        end if
-      end repeat
-      set AppleScript's text item delimiters to linefeed
-      return outputLines as text
-    end tell
-  end tell
-end run
-APPLESCRIPT
+  ax_process_matches_identity "$app_pid" "$APP_BINARY" "$app_identity" || return 1
+  read_window_metadata || return 1
+  run_bounded_ax_tool "$OUTPUT_DIR/ax_frame_dump" \
+    "$app_pid" "$window_x" "$window_y" "$window_width" "$window_height"
 }
 
 deduplicate_toolbar_items() {
@@ -1169,11 +1070,23 @@ assert_button_present() {
 
 wait_for_toolbar_buttons() {
   local label="$1"
+  shift
+  local required_identifiers=("$@")
+  if [[ "${#required_identifiers[@]}" -eq 0 ]]; then
+    required_identifiers=("project-board-sidebar-toggle" "project-board-inspector-toggle" "project-board-integrations-menu")
+  fi
   local deadline=$((SECONDS + TIMEOUT_SECONDS))
   button_state_file="$OUTPUT_DIR/toolbar-${label}.tsv"
   while true; do
     if toolbar_items_deduplicated >"$button_state_file" 2>"$OUTPUT_DIR/toolbar-${label}.err"; then
-      if [[ -s "$button_state_file" ]]; then
+      if awk -F $'\t' -v required="${required_identifiers[*]}" '
+        BEGIN { count = split(required, identifiers, " ") }
+        { seen[$1] = 1 }
+        END {
+          for (i = 1; i <= count; i++) if (!seen[identifiers[i]]) exit 1
+          exit 0
+        }
+      ' "$button_state_file"; then
         return 0
       fi
     fi
@@ -1274,99 +1187,15 @@ assert_toolbar_layout_is_stable() {
 
 click_first_ax_identifier() {
   local target_identifier="$1"
-  /usr/bin/osascript - "$APP_NAME" "$app_pid" "$target_identifier" <<'APPLESCRIPT' >/dev/null
-on clickMatchingIdentifier(uiElement, targetIdentifier)
-  tell application "System Events"
-    set identifierValue to ""
-    try
-      set identifierValue to value of attribute "AXIdentifier" of uiElement
-    end try
-    if identifierValue is targetIdentifier then
-      try
-        perform action "AXPress" of uiElement
-        return true
-      end try
-      try
-        click uiElement
-      end try
-      try
-        set itemPosition to position of uiElement
-        set itemSize to size of uiElement
-        click at {((item 1 of itemPosition) + ((item 1 of itemSize) / 2)), ((item 2 of itemPosition) + ((item 2 of itemSize) / 2))}
-        return true
-      end try
-      return true
-    end if
+  run_bounded_ax_tool "$OUTPUT_DIR/ax_press_element" "$app_pid" "$target_identifier" --exact
 
-    try
-      repeat with childElement in UI elements of uiElement
-        if my clickMatchingIdentifier(childElement, targetIdentifier) then return true
-      end repeat
-    end try
-  end tell
-  return false
-end clickMatchingIdentifier
-
-on run argv
-  set appName to item 1 of argv
-  set targetPID to (item 2 of argv) as integer
-  set targetIdentifier to item 3 of argv
-  tell application "System Events"
-    set matchingProcesses to every process whose unix id is targetPID
-    if (count of matchingProcesses) is not 1 then error "owned process missing"
-    tell item 1 of matchingProcesses
-      set frontmost to true
-      repeat with candidateWindow in windows
-        if my clickMatchingIdentifier(candidateWindow, targetIdentifier) then return true
-      end repeat
-      error "BLOCKER: AX identifier was not clickable in owned process: " & targetIdentifier
-    end tell
-  end tell
-end run
-APPLESCRIPT
 }
 
 click_ax_identifier_center() {
   local target_identifier="$1"
-  /usr/bin/osascript - "$app_pid" "$target_identifier" <<'APPLESCRIPT' >/dev/null
-on clickIdentifierCenter(uiElement, targetIdentifier)
-  tell application "System Events"
-    set identifierValue to ""
-    try
-      set identifierValue to value of attribute "AXIdentifier" of uiElement
-    end try
-    if identifierValue is targetIdentifier then
-      set itemPosition to position of uiElement
-      set itemSize to size of uiElement
-      click at {((item 1 of itemPosition) + ((item 1 of itemSize) / 2)), ((item 2 of itemPosition) + ((item 2 of itemSize) / 2))}
-      return true
-    end if
+  activate_app
+  run_bounded_ax_tool "$OUTPUT_DIR/ax_press_element" "$app_pid" "$target_identifier" --center
 
-    try
-      repeat with childElement in UI elements of uiElement
-        if my clickIdentifierCenter(childElement, targetIdentifier) then return true
-      end repeat
-    end try
-  end tell
-  return false
-end clickIdentifierCenter
-
-on run argv
-  set targetPID to item 1 of argv as integer
-  set targetIdentifier to item 2 of argv
-  tell application "System Events"
-    set matchingProcesses to application processes whose unix id is targetPID
-    if (count of matchingProcesses) is not 1 then error "owned process missing"
-    tell item 1 of matchingProcesses
-      set frontmost to true
-      repeat with candidateWindow in windows
-        if my clickIdentifierCenter(candidateWindow, targetIdentifier) then return true
-      end repeat
-      error "BLOCKER: AX identifier center was not clickable: " & targetIdentifier
-    end tell
-  end tell
-end run
-APPLESCRIPT
 }
 
 wait_for_ax_identifier_present() {
@@ -1414,13 +1243,15 @@ wait_for_process_ax_identifier() {
   while true; do
     if SUISUI_UI_EVIDENCE_AX_REQUIRE_EXACT_IDENTIFIER=1 \
       /usr/bin/swift "$ROOT_DIR/script/ui_evidence_ax_marker_check.swift" \
-      "$APP_NAME" "$target_identifier" "" "$app_pid" >/dev/null 2>&1; then
+      "$APP_NAME" "$target_identifier" "" "$app_pid" >/dev/null 2>"$OUTPUT_DIR/process-marker.err"; then
       [[ "$expected_presence" == "present" ]] && return 0
     else
       [[ "$expected_presence" == "absent" ]] && return 0
     fi
     if [[ "$SECONDS" -ge "$deadline" ]]; then
       echo "BLOCKER: process AX identifier did not become $expected_presence: $target_identifier" >&2
+      cat "$OUTPUT_DIR/process-marker.err" >&2
+      run_bounded_ax_tool "$OUTPUT_DIR/ax_frame_dump" "$app_pid" >"$OUTPUT_DIR/process-marker-frames.tsv" || true
       return 1
     fi
     sleep 0.2
@@ -1436,7 +1267,7 @@ click_task_card_open_details() {
 }
 
 click_terminal_toggle() {
-  click_first_ax_identifier "project-board-terminal-toggle"
+  press_menu_identifier "project-board-terminal-toggle"
 }
 
 click_terminal_close() {
@@ -1474,7 +1305,7 @@ click_project_display_mode() {
       ;;
   esac
 
-  /usr/bin/osascript - "$APP_NAME" "$target_identifier" "$fallback_identifier" <<'APPLESCRIPT' >/dev/null
+  /usr/bin/osascript - "$app_pid" "$target_identifier" "$fallback_identifier" <<'APPLESCRIPT' >/dev/null
 on clickMatchingDisplayMode(uiElement, targetIdentifier, fallbackIdentifier)
   tell application "System Events"
     set identifierValue to ""
@@ -1510,7 +1341,7 @@ on run argv
   set targetIdentifier to item 2 of argv
   set fallbackIdentifier to item 3 of argv
   tell application "System Events"
-    tell process appName
+    tell (first process whose unix id is (appName as integer))
       set frontmost to true
       if not my clickMatchingDisplayMode(window 1, targetIdentifier, fallbackIdentifier) then
         error "BLOCKER: Project display mode control was not available: " & targetIdentifier
@@ -1557,67 +1388,10 @@ wait_for_display_mode_content() {
   done
 }
 
-set_toolbar_display_mode() {
-  local mode="$1"
-  local primary_title localized_title
-  case "$mode" in
-    icon-only)
-      primary_title="Icon Only"
-      localized_title="アイコンのみ"
-      ;;
-    icon-and-label)
-      primary_title="Icon and Text"
-      localized_title="アイコンとテキスト"
-      ;;
-    *)
-      echo "unknown toolbar display mode: $mode" >&2
-      return 2
-      ;;
-  esac
-
-  /usr/bin/osascript - "$APP_NAME" "$primary_title" "$localized_title" <<'APPLESCRIPT' >/dev/null
-on pressDisplayModeMenuItem(toolbarElement, primaryTitle, localizedTitle)
-  tell application "System Events"
-    repeat with attempt from 1 to 20
-      if (exists menu 1 of toolbarElement) then
-        tell menu 1 of toolbarElement
-          if exists menu item primaryTitle then
-            perform action "AXPress" of menu item primaryTitle
-            return true
-          end if
-          if exists menu item localizedTitle then
-            perform action "AXPress" of menu item localizedTitle
-            return true
-          end if
-        end tell
-      end if
-      delay 0.05
-    end repeat
-  end tell
-  return false
-end pressDisplayModeMenuItem
-
-on run argv
-  set appName to item 1 of argv
-  set primaryTitle to item 2 of argv
-  set localizedTitle to item 3 of argv
-  tell application "System Events"
-    tell process appName
-      set frontmost to true
-      tell toolbar 1 of window 1
-        perform action "AXShowMenu"
-        if my pressDisplayModeMenuItem(it, primaryTitle, localizedTitle) is false then
-          error "BLOCKER: toolbar display mode menu item was not available: " & primaryTitle & " / " & localizedTitle
-        end if
-      end tell
-    end tell
-  end tell
-end run
-APPLESCRIPT
-}
 
 trap terminate_app EXIT
 
+assert_owned_cleanup_contract
 prepare_header_layout_candidate
 assert_scaled_region_component_contract
 seed_header_layout_selection_project
@@ -1639,26 +1413,26 @@ assert_action_buttons_are_trailing "sidebar-visible"
 
 resize_window_below_minimum
 wait_for_visible_windows
-assert_window_respects_minimum
-assert_action_buttons_are_trailing "minimum-window"
-capture_window "minimum-window"
+assert_window_respects_minimum "$window_id"
+assert_action_buttons_are_trailing "minimum-width"
+capture_window "minimum-width"
 assert_utility_menu_items_reachable "Review Task Automation" "タスク自動化を確認"
+exercise_toolbar_utilities
 exercise_sidebar_entrypoints
 exercise_settings_utility
-exercise_toolbar_utilities
 
 launch_header_layout_candidate "japanese"
 wait_for_project_detail_visible
 assert_single_native_toolbar
 resize_window_below_minimum
 wait_for_visible_windows
-assert_window_respects_minimum
-assert_action_buttons_are_trailing "minimum-window-japanese"
-capture_window "minimum-window-japanese"
+assert_window_respects_minimum "$window_id"
+assert_action_buttons_are_trailing "minimum-width-japanese"
+capture_window "minimum-width-japanese"
 assert_utility_menu_items_reachable "Review Task Automation" "タスク自動化を確認"
+exercise_toolbar_utilities
 exercise_sidebar_entrypoints
 exercise_settings_utility
-exercise_toolbar_utilities
 
 exercise_runtime_crud_recovery_entrypoints
 exercise_keyboard_entrypoints

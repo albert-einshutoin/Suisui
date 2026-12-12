@@ -3,6 +3,324 @@ import XCTest
 
 @MainActor
 final class VoiceCaptureViewModelTests: XCTestCase {
+    func testExplicitIDGrammarReachesReviewWithoutPriorList() async throws {
+        for prefix in ["#", "task # ", "タスク #", "ｔａｓｋ ＃"] {
+            let (viewModel, tasks, provider) = try makeLocalTriageViewModel()
+            let task = try tasks.create(title: "Update target", projectID: nil)
+            let input = "\(prefix)\(task.id) due 2031-03-08 priority high"
+            viewModel.updateDraftText(input)
+            await viewModel.generatePlan()
+            XCTAssertEqual(viewModel.localTriageRequest?.explicitTaskID, task.id, input)
+            XCTAssertEqual(viewModel.localTriageDecision?.route, .deterministic, input)
+            let plan = try XCTUnwrap(viewModel.planningResponse?.actionPlan)
+            XCTAssertEqual(plan.actions.first?.arguments["id"], .number(Double(task.id)))
+            XCTAssertTrue(provider.requests.isEmpty)
+            XCTAssertNil(try tasks.get(id: task.id).dueAt)
+        }
+    }
+
+    func testUnsupportedAdapterOperationsAreClassifiedBeforePlanning() async throws {
+        let (viewModel, tasks, provider) = try makeLocalTriageViewModel()
+        for input in ["Complete task #22", "Move task #22 into project", "Count tasks"] {
+            viewModel.updateDraftText(input)
+            await viewModel.generatePlan()
+            XCTAssertEqual(viewModel.localTriageDecision?.operation, .unsupported, input)
+            XCTAssertNil(viewModel.planningResponse)
+            XCTAssertNotNil(viewModel.auditErrorMessage)
+        }
+        XCTAssertTrue(provider.requests.isEmpty)
+        XCTAssertTrue(try tasks.listAll().isEmpty)
+    }
+
+    func testReplacedListCannotPublishReferences() async throws {
+        let connection = try SQLiteConnection(path: ":memory:")
+        try SQLiteMigrationRunner.migrate(connection: connection, migrations: CoreMigrations.current)
+        let store = SQLiteVoiceTaskConversationStore(connection: connection)
+        let tasks = SQLiteTaskStore(connection: connection)
+        _ = try tasks.create(title: "Unpublished task", projectID: nil)
+        let sessionID = UUID()
+        try store.createSession(VoiceTaskConversationSession(id: sessionID, title: "Capture", entryPoint: .voiceCommand))
+        let gate = VoicePlanningGate()
+        let orchestrator = RecordingVoiceConversationOrchestrator(
+            outcomes: [.answer(VoiceTaskConversationAnswer(text: "Tasks", source: .localDeterministic)), .canceled], beginGate: gate)
+        let viewModel = VoiceCaptureViewModel(
+            audioRecorder: FakeAudioRecorder(), sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
+            llmProvider: FakeLLMProvider(response: PlanningResponse(providerID: "unused", rawContent: "", actionPlan: nil, validationResult: ActionPlanValidationResult(issues: []))),
+            conversationOrchestrator: orchestrator,
+            conversationCommandPreparer: SQLiteVoiceTaskConversationCommandPreparer(taskStore: tasks, projectStore: SQLiteProjectStore(connection: connection), conversationStore: store),
+            conversationSessionID: sessionID)
+        viewModel.updateDraftText("List tasks")
+        let generation = Task { await viewModel.generatePlan() }
+        await gate.waitUntilRequestReceived()
+        viewModel.updateDraftText("Replacement")
+        await gate.release()
+        await generation.value
+        XCTAssertTrue(try store.listReferences(sessionID: sessionID, limit: 10).isEmpty)
+        XCTAssertTrue(try store.listTurns(sessionID: sessionID, before: nil, limit: 10).isEmpty)
+    }
+
+    func testLocalTriageNormalTextAndVoiceCreateReviewWithoutProviderOrTaskWrite() async throws {
+        for usesVoice in [false, true] {
+            let connection = try SQLiteConnection(path: ":memory:")
+            try SQLiteMigrationRunner.migrate(connection: connection, migrations: CoreMigrations.current)
+            let queue = SQLiteAssistantQueueStore(connection: connection)
+            let provider = RecordingVoiceLLMProvider(response: PlanningResponse(
+                providerID: "must-not-run", rawContent: "", actionPlan: nil,
+                validationResult: ActionPlanValidationResult(issues: [])
+            ))
+            let store = SQLiteVoiceTaskConversationStore(connection: connection)
+            let tasks = SQLiteTaskStore(connection: connection)
+            let orchestrator = VoiceTaskConversationOrchestrator(
+                stateStore: SQLiteVoiceTaskConversationOrchestrationStateStore(connection: connection),
+                conversationStore: store,
+                taskSnapshotFingerprintProvider: { ConversationTaskSnapshotFingerprint.make(try tasks.get(id: $0)) },
+                maximumClarificationTurns: 1
+            )
+            let input = "Create task: Prepare launch notes"
+            let viewModel = VoiceCaptureViewModel(
+                audioRecorder: FakeAudioRecorder(),
+                sttProvider: FakeSTTProvider(transcript: STTTranscript(text: input)),
+                llmProvider: provider, assistantQueueStore: queue,
+                conversationOrchestrator: orchestrator,
+                conversationCommandPreparer: SQLiteVoiceTaskConversationCommandPreparer(
+                    taskStore: tasks, projectStore: SQLiteProjectStore(connection: connection), conversationStore: store
+                ),
+                conversationSessionID: UUID()
+            )
+            if usesVoice {
+                await viewModel.startRecording()
+                await viewModel.stopRecording(outputURL: FileManager.default.temporaryDirectory.appendingPathComponent("triage-\(UUID().uuidString).m4a"))
+            } else {
+                viewModel.updateDraftText(input)
+            }
+            await viewModel.generatePlan()
+            XCTAssertTrue(provider.requests.isEmpty)
+            XCTAssertEqual(viewModel.planningResponse?.providerID, "local-triage-v0")
+            let plan = try XCTUnwrap(viewModel.planningResponse?.actionPlan)
+            XCTAssertEqual(plan.userInput, input)
+            XCTAssertEqual(plan.actions.first?.arguments["title"], .string("Prepare launch notes"))
+            XCTAssertTrue(plan.requiresApproval)
+            XCTAssertEqual(viewModel.localTriageRequest?.source, usesVoice ? .voice : .text)
+            XCTAssertEqual(viewModel.localTriageRequest?.normalizedInput, "create task: prepare launch notes")
+            XCTAssertEqual(viewModel.assistantQueueItem?.requiresConversationActionLink, true)
+            var review = ReviewSession(plan: plan)
+            review.updateStringArgument(id: plan.actions[0].id, key: "title", value: "Edited launch notes")
+            XCTAssertEqual(review.items[0].editedAction.arguments["title"], .string("Edited launch notes"))
+            XCTAssertEqual(viewModel.assistantQueueItem?.state, .waitingReview)
+            XCTAssertTrue(try SQLiteTaskStore(connection: connection).listAll().isEmpty)
+            viewModel.rejectAssistantQueueItem()
+            XCTAssertEqual(viewModel.assistantQueueItem?.state, .rejected)
+            XCTAssertTrue(try SQLiteTaskStore(connection: connection).listAll().isEmpty)
+        }
+    }
+
+    func testLocalTriageClarifiesOnceAndAcceptsAnotherRequestInSameSession() async throws {
+        let (viewModel, tasks, provider) = try makeLocalTriageViewModel()
+        viewModel.updateDraftText("Create task:")
+        await viewModel.generatePlan()
+        XCTAssertEqual(viewModel.clarificationQuestion?.slot, .taskTitle)
+        await viewModel.submitClarificationAnswer("Write release notes")
+        XCTAssertNil(viewModel.clarificationQuestion)
+        XCTAssertEqual(viewModel.planningResponse?.actionPlan?.actions.first?.arguments["title"], .string("Write release notes"))
+        XCTAssertTrue(try tasks.listAll().isEmpty)
+        viewModel.rejectAssistantQueueItem()
+
+        viewModel.updateDraftText("Create task:")
+        viewModel.clear()
+        viewModel.updateDraftText("Create task:")
+        await viewModel.generatePlan()
+        XCTAssertEqual(viewModel.clarificationQuestion?.slot, .taskTitle)
+        await viewModel.submitClarificationAnswer("")
+        XCTAssertNil(viewModel.clarificationQuestion)
+        XCTAssertNil(viewModel.planningResponse)
+        XCTAssertNil(viewModel.inboxCaptureResult)
+        XCTAssertTrue(provider.requests.isEmpty)
+        XCTAssertTrue(try tasks.listAll().isEmpty)
+    }
+
+    func testConversationRuntimeAllowsMultipleClarificationsBeforeAnswer() async {
+        let firstQuestion = ClarificationQuestion(slot: .taskTitle, prompt: "Task title?")
+        let secondQuestion = ClarificationQuestion(slot: .project, prompt: "Which project?")
+        let orchestrator = RecordingVoiceConversationOrchestrator(outcomes: [
+            .clarification(firstQuestion),
+            .clarification(secondQuestion),
+            .answer(VoiceTaskConversationAnswer(
+                text: "The request is ready for review.",
+                source: .localDeterministic
+            ))
+        ])
+        let viewModel = VoiceCaptureViewModel(
+            audioRecorder: FakeAudioRecorder(),
+            sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
+            llmProvider: FakeLLMProvider(response: PlanningResponse(
+                providerID: "unused", rawContent: "", actionPlan: nil,
+                validationResult: ActionPlanValidationResult(issues: [])
+            )),
+            conversationOrchestrator: orchestrator,
+            conversationSessionID: UUID(),
+            maximumClarificationTurns: 4
+        )
+
+        viewModel.updateDraftText("Create task:")
+        await viewModel.generatePlan()
+        XCTAssertEqual(viewModel.clarificationQuestion, firstQuestion)
+
+        await viewModel.submitClarificationAnswer("Write release notes")
+        XCTAssertEqual(viewModel.clarificationQuestion, secondQuestion)
+
+        await viewModel.submitClarificationAnswer("Suisui")
+        XCTAssertNil(viewModel.clarificationQuestion)
+        XCTAssertEqual(
+            viewModel.workspaceAnswer,
+            .answered(text: "The request is ready for review.", contextCount: 0)
+        )
+        XCTAssertNil(viewModel.auditErrorMessage)
+    }
+
+    func testConversationReadoutFailureKeepsTextAndCanBeStopped() async {
+        let answer = VoiceTaskConversationAnswer(
+            text: "The request is ready for review.",
+            source: .localDeterministic
+        )
+        let viewModel = VoiceCaptureViewModel(
+            audioRecorder: FakeAudioRecorder(),
+            sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
+            llmProvider: FakeLLMProvider(response: PlanningResponse(
+                providerID: "unused", rawContent: "", actionPlan: nil,
+                validationResult: ActionPlanValidationResult(issues: [])
+            )),
+            conversationOrchestrator: RecordingVoiceConversationOrchestrator(
+                outcomes: [.answer(answer)]
+            ),
+            conversationSessionID: UUID(),
+            conversationReadout: { _ in
+                Task { "No installed voice is available." }
+            },
+            maximumClarificationTurns: 4
+        )
+
+        viewModel.updateDraftText("Create task:")
+        await viewModel.generatePlan()
+        let didReportFailure = await waitForVoiceCondition {
+            viewModel.conversationReadoutError != nil
+        }
+
+        XCTAssertTrue(didReportFailure)
+        XCTAssertFalse(viewModel.isConversationReadoutPlaying)
+        XCTAssertEqual(viewModel.workspaceAnswer, .answered(
+            text: answer.text,
+            contextCount: 0
+        ))
+        viewModel.stopConversationReadout()
+        XCTAssertNil(viewModel.conversationReadoutError)
+        XCTAssertEqual(viewModel.workspaceAnswer, .answered(
+            text: answer.text,
+            contextCount: 0
+        ))
+    }
+
+    func testLocalTriageUnknownAndCancelNeverReusePriorProposal() async throws {
+        let (viewModel, tasks, provider) = try makeLocalTriageViewModel()
+        viewModel.updateDraftText("Create task:")
+        await viewModel.generatePlan()
+        viewModel.cancelClarification()
+        viewModel.updateDraftText("Unrecognized request")
+        await viewModel.generatePlan()
+        XCTAssertEqual(viewModel.localTriageDecision?.operation, .unsupported)
+        XCTAssertNil(viewModel.clarificationQuestion)
+        XCTAssertNil(viewModel.planningResponse)
+        XCTAssertNotNil(viewModel.auditErrorMessage)
+        XCTAssertTrue(provider.requests.isEmpty)
+        XCTAssertTrue(try tasks.listAll().isEmpty)
+    }
+
+    func testLocalTriageFrontierReadinessAndDurableReviewPreserveUsage() async throws {
+        let plan = ActionPlan(
+            id: "frontier-proposal", userInput: "Draft release brief", summary: "Draft follow-up",
+            actions: [PlanAction(id: "task", tool: .taskCreate, arguments: ["title": .string("Review draft")])],
+            riskLevel: .write, requiresApproval: true
+        )
+        let response = PlanningResponse(
+            providerID: "openai.chat_completions", rawContent: "", actionPlan: plan,
+            validationResult: ActionPlanValidator().validate(plan),
+            model: ExecutionReceiptModel(provider: "openai.chat_completions", name: "test-model"),
+            usage: ExecutionReceiptUsage(inputTokens: 90, outputTokens: 12, isEstimated: false)
+        )
+        for isReady in [false, true] {
+            let (viewModel, tasks, provider) = try makeLocalTriageViewModel(response: response, providerReady: isReady)
+            viewModel.updateDraftText("Draft release brief")
+            await viewModel.generatePlan()
+            XCTAssertEqual(provider.requests.count, isReady ? 1 : 0)
+            if isReady {
+                let item = try XCTUnwrap(viewModel.assistantQueueItem)
+                XCTAssertEqual(item.state, .waitingReview, "\(String(describing: item.blockingReason)) / \(viewModel.phase) / \(String(describing: viewModel.auditErrorMessage))")
+                XCTAssertTrue(item.requiresConversationActionLink)
+                XCTAssertEqual(item.costPreview?.executionReceiptUsage.inputTokens, 90)
+                XCTAssertEqual(item.costPreview?.billingMode, .userProviderBilled)
+                viewModel.rejectAssistantQueueItem()
+                XCTAssertEqual(viewModel.assistantQueueItem?.state, .rejected)
+            } else {
+                XCTAssertNil(viewModel.planningResponse)
+                XCTAssertNotNil(viewModel.auditErrorMessage)
+            }
+            XCTAssertTrue(try tasks.listAll().isEmpty)
+        }
+    }
+
+    func testLocalTriageJapaneseTaskAndUnavailableCapability() async throws {
+        let (viewModel, tasks, provider) = try makeLocalTriageViewModel()
+        viewModel.updateDraftText("タスクを追加: 書類を確認する")
+        await viewModel.generatePlan(availableTools: [])
+        XCTAssertNil(viewModel.planningResponse)
+        XCTAssertTrue(viewModel.localTriageDecision?.reasons.contains(.capabilityUnavailable) == true)
+        await viewModel.generatePlan()
+        XCTAssertEqual(viewModel.planningResponse?.actionPlan?.actions.first?.arguments["title"], .string("書類を確認する"))
+        XCTAssertTrue(provider.requests.isEmpty)
+        XCTAssertTrue(try tasks.listAll().isEmpty)
+    }
+
+    private static func readyPlanningProvider(_ id: String) -> ProviderReadinessReference {
+        ProviderReadinessReference(
+            providerID: ProviderID(id), isReady: true, isLocal: false,
+            allowsLocalData: false, requiresNetwork: true,
+            capabilities: [.documentDraft, .documentResearch]
+        )
+    }
+
+    private func makeLocalTriageViewModel(
+        sttProvider: any SpeechToTextProvider = FakeSTTProvider(transcript: STTTranscript(text: "")),
+        response: PlanningResponse? = nil,
+        providerReady: Bool = false
+    ) throws -> (VoiceCaptureViewModel, SQLiteTaskStore, RecordingVoiceLLMProvider) {
+        let connection = try SQLiteConnection(path: ":memory:")
+        try SQLiteMigrationRunner.migrate(connection: connection, migrations: CoreMigrations.current)
+        let tasks = SQLiteTaskStore(connection: connection)
+        let store = SQLiteVoiceTaskConversationStore(connection: connection)
+        let provider = RecordingVoiceLLMProvider(response: response ?? PlanningResponse(
+            providerID: "must-not-run", rawContent: "", actionPlan: nil,
+            validationResult: ActionPlanValidationResult(issues: [])
+        ))
+        let orchestrator = VoiceTaskConversationOrchestrator(
+            stateStore: SQLiteVoiceTaskConversationOrchestrationStateStore(connection: connection),
+            conversationStore: store,
+            taskSnapshotFingerprintProvider: { ConversationTaskSnapshotFingerprint.make(try tasks.get(id: $0)) },
+            maximumClarificationTurns: 1
+        )
+        return (VoiceCaptureViewModel(
+            audioRecorder: FakeAudioRecorder(),
+            sttProvider: sttProvider,
+            llmProvider: provider,
+            planningReadinessProvider: { providerReady ? Self.readyPlanningProvider(provider.providerID) : nil },
+            assistantQueueStore: SQLiteAssistantQueueStore(connection: connection),
+            conversationOrchestrator: orchestrator,
+            conversationCommandPreparer: SQLiteVoiceTaskConversationCommandPreparer(
+                taskStore: tasks, projectStore: SQLiteProjectStore(connection: connection), conversationStore: store
+            ),
+            conversationSessionID: UUID(),
+            appSettingsProvider: { Self.lowLatencyLocalVoiceAgentSettings() }
+        ), tasks, provider)
+    }
+
     func testConversationWorkspaceCreatesScopedSessionAndPersistsLifecycle()
         throws
     {
@@ -205,9 +523,10 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         let viewModel = VoiceCaptureViewModel(
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
-            llmProvider: provider
+            llmProvider: provider,
+            planningReadinessProvider: { Self.readyPlanningProvider(provider.providerID) }
         )
-        viewModel.updateDraftText("明日のタスクを追加")
+        viewModel.updateDraftText("Draft release brief")
 
         approval.value = nil
         await viewModel.generatePlan()
@@ -303,22 +622,68 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
             llmProvider: FakeLLMProvider(response: response),
+            planningReadinessProvider: { Self.readyPlanningProvider("fake") },
             auditRecorder: PlanningAuditRecorder(logger: logger),
             assistantQueueStore: store
         )
 
-        viewModel.updateDraftText(" Create a task ")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
         XCTAssertEqual(viewModel.phase, .reviewReady)
         XCTAssertEqual(viewModel.planningResponse?.actionPlan?.id, "plan-1")
         let expectedCapabilities: [AssistantQueueRequiredCapability] = [.tool(.taskCreate), .providerExecutionApproval]
         XCTAssertEqual(viewModel.assistantQueueItem?.state, .waitingReview)
-        XCTAssertEqual(viewModel.assistantQueueItem?.sourceTranscript, "Create a task")
+        XCTAssertEqual(viewModel.assistantQueueItem?.sourceTranscript, "Draft release brief")
         XCTAssertEqual(viewModel.assistantQueueItem?.redactedSummary, "Create task")
         XCTAssertEqual(viewModel.assistantQueueItem?.requiredCapabilities, expectedCapabilities)
         XCTAssertEqual(store.savedItems.map(\.state), [.waitingReview])
         XCTAssertEqual(logger.recordedEvents.map(\.status), [.started, .succeeded])
+    }
+
+    func testGeneratePlanReusesMeasurementWorkIDAcrossRetries() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("public-alpha-voice-\(UUID().uuidString)", isDirectory: true)
+        let url = directory.appendingPathComponent("ledger.json")
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let response = PlanningResponse(
+            providerID: "fake",
+            rawContent: "{}",
+            actionPlan: ActionPlan(
+                id: "plan-retry",
+                userInput: "Create a task",
+                summary: "Create task",
+                actions: [PlanAction(id: "action-retry", tool: .taskCreate)],
+                riskLevel: .write,
+                requiresApproval: true
+            ),
+            validationResult: ActionPlanValidationResult(issues: [])
+        )
+        let measurement = try PublicAlphaRuntimeMeasurement(
+            url: url,
+            participantSeed: "opaque-seed"
+        )
+        let viewModel = VoiceCaptureViewModel(
+            audioRecorder: FakeAudioRecorder(),
+            sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
+            llmProvider: FakeLLMProvider(response: response),
+            planningReadinessProvider: { Self.readyPlanningProvider("fake") },
+            assistantQueueStore: RecordingAssistantQueueStore(),
+            publicAlphaMeasurement: measurement
+        )
+
+        viewModel.updateDraftText("Draft release brief")
+        await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
+        viewModel.cancelCurrentVoiceInput()
+        await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 1), timeZoneIdentifier: "UTC")
+
+        let ledger = try PublicAlphaValidationLedger(recovering: Data(contentsOf: url))
+        XCTAssertEqual(
+            ledger.stageEvents.map(\.stage),
+            [.firstCapture, .reviewableActionPlan]
+        )
+        XCTAssertEqual(Set(ledger.stageEvents.compactMap(\.workReference)).count, 1)
     }
 
     func testGeneratePlanDefaultsToNonDeveloperPlanningTools() async {
@@ -327,7 +692,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             rawContent: "{}",
             actionPlan: ActionPlan(
                 id: "plan-default-tools",
-                userInput: "Create a task",
+                userInput: "Draft release brief",
                 summary: "Create task",
                 actions: [PlanAction(id: "action-1", tool: .taskCreate)],
                 riskLevel: .write,
@@ -339,10 +704,11 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         let viewModel = VoiceCaptureViewModel(
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
-            llmProvider: provider
+            llmProvider: provider,
+            planningReadinessProvider: { Self.readyPlanningProvider(provider.providerID) }
         )
 
-        viewModel.updateDraftText("Create a task")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
         XCTAssertEqual(provider.requests.first?.availableTools, ActionTool.defaultPlanningTools)
@@ -352,7 +718,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         XCTAssertFalse(provider.requests.first?.availableTools.contains(.developmentRepositoryUpdateFile) ?? true)
     }
 
-    func testGeneratePlanUsesDeveloperPlanningToolsForDevelopmentPRIntent() async {
+    func testUnsupportedDevelopmentRequestDoesNotFallBackToProvider() async {
         let response = PlanningResponse(
             providerID: "recording",
             rawContent: "{}",
@@ -383,12 +749,10 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         viewModel.updateDraftText("このプロジェクトでブランチを作ってPRレビューとマージまで進めて")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
-        XCTAssertEqual(viewModel.phase, .reviewReady)
-        XCTAssertEqual(provider.requests.first?.availableTools, ActionTool.developerModePlanningTools)
-        XCTAssertEqual(viewModel.assistantQueueItem?.requiredCapabilities, [
-            .tool(.developmentPreparePullRequestWorkflow),
-            .providerExecutionApproval
-        ])
+        XCTAssertEqual(viewModel.phase, .idle)
+        XCTAssertTrue(provider.requests.isEmpty)
+        XCTAssertNil(viewModel.assistantQueueItem)
+        XCTAssertNotNil(viewModel.auditErrorMessage)
     }
 
     func testNotificationDraftCommandCreatesMailDraftQueueItemWithoutProviderCall() async throws {
@@ -444,6 +808,9 @@ final class VoiceCaptureViewModelTests: XCTestCase {
     }
 
     func testClarifiedNotificationDraftIncludesDestinationAnswerInQueueReviewPayload() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("alpha-clarification-\(UUID().uuidString)/ledger.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let measurement = try PublicAlphaRuntimeMeasurement(url: url, participantSeed: "test")
         let provider = RecordingVoiceLLMProvider(response: PlanningResponse(
             providerID: "fake",
             rawContent: "{}",
@@ -454,7 +821,8 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
             llmProvider: provider,
-            assistantQueueStore: RecordingAssistantQueueStore()
+            assistantQueueStore: RecordingAssistantQueueStore(),
+            publicAlphaMeasurement: measurement
         )
 
         viewModel.updateDraftText("通知して")
@@ -462,6 +830,9 @@ final class VoiceCaptureViewModelTests: XCTestCase {
 
         XCTAssertEqual(viewModel.routingResult?.intent, .clarify)
         XCTAssertEqual(viewModel.clarificationQuestion?.slot, .destination)
+
+        await viewModel.startRecording()
+        viewModel.cancelCurrentVoiceInput()
 
         await viewModel.submitClarificationAnswer(
             "Slack release channel token=sk-destination-secret",
@@ -482,6 +853,9 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         XCTAssertTrue(body.contains("Original voice request:\n通知して"))
         XCTAssertTrue(body.contains("Clarification answers:\n- destination: Slack release channel token=[REDACTED_SECRET]"))
         XCTAssertFalse(body.contains("sk-destination-secret"))
+        let ledger = try PublicAlphaValidationLedger(recovering: Data(contentsOf: url))
+        XCTAssertEqual(ledger.stageEvents.map(\.stage), [.firstCapture, .reviewableActionPlan])
+        XCTAssertEqual(Set(ledger.stageEvents.compactMap(\.workReference)).count, 1)
     }
 
     func testExplicitExternalSendDoesNotCreateMailDraftQueueOrProviderCall() async throws {
@@ -748,7 +1122,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             rawContent: "{}",
             actionPlan: ActionPlan(
                 id: "plan-persisted",
-                userInput: "Create a persisted task",
+                userInput: "Draft release brief",
                 summary: "Create persisted task",
                 actions: [PlanAction(id: "action-1", tool: .taskCreate)],
                 riskLevel: .write,
@@ -760,10 +1134,11 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
             llmProvider: FakeLLMProvider(response: response),
+            planningReadinessProvider: { Self.readyPlanningProvider("fake") },
             assistantQueueStore: store
         )
 
-        viewModel.updateDraftText("Create a persisted task")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
         XCTAssertEqual(viewModel.phase, .reviewReady)
@@ -784,7 +1159,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             rawContent: "{}",
             actionPlan: ActionPlan(
                 id: "plan-measured-usage",
-                userInput: "Create a measured task",
+                userInput: "Draft release brief",
                 summary: "Create measured task",
                 actions: [PlanAction(id: "action-1", tool: .taskCreate)],
                 riskLevel: .write,
@@ -797,10 +1172,11 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         let viewModel = VoiceCaptureViewModel(
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
-            llmProvider: FakeLLMProvider(response: response)
+            llmProvider: FakeLLMProvider(response: response),
+            planningReadinessProvider: { Self.readyPlanningProvider("fake") }
         )
 
-        viewModel.updateDraftText("Create a measured task")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
         let preview = viewModel.assistantQueueItem?.costPreview
@@ -818,7 +1194,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             rawContent: "{}",
             actionPlan: ActionPlan(
                 id: "plan-codex-subscription",
-                userInput: "Create a task",
+                userInput: "Draft release brief",
                 summary: "Create task",
                 actions: [PlanAction(id: "action-1", tool: .taskCreate)],
                 riskLevel: .write,
@@ -830,10 +1206,11 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         let viewModel = VoiceCaptureViewModel(
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
-            llmProvider: FakeLLMProvider(response: response)
+            llmProvider: FakeLLMProvider(response: response),
+            planningReadinessProvider: { Self.readyPlanningProvider("fake") }
         )
 
-        viewModel.updateDraftText("Create a task")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
         let preview = viewModel.assistantQueueItem?.costPreview
@@ -848,7 +1225,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             rawContent: "{}",
             actionPlan: ActionPlan(
                 id: "plan-managed-preview-cap",
-                userInput: "Create a managed task",
+                userInput: "Draft release brief",
                 summary: "Create managed task",
                 actions: [PlanAction(id: "action-1", tool: .taskCreate)],
                 riskLevel: .write,
@@ -868,6 +1245,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
             llmProvider: FakeLLMProvider(response: response),
+            planningReadinessProvider: { Self.readyPlanningProvider("fake") },
             appSettingsProvider: {
                 AppSettings(
                     managedAIBilling: ManagedAIBillingSettings(
@@ -890,7 +1268,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             }
         )
 
-        viewModel.updateDraftText("Create a managed task")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
         let preview = viewModel.assistantQueueItem?.costPreview
@@ -907,7 +1285,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             rawContent: "{}",
             actionPlan: ActionPlan(
                 id: "plan-redacted-model",
-                userInput: "Create a measured task",
+                userInput: "Draft release brief",
                 summary: "Create measured task",
                 actions: [PlanAction(id: "action-1", tool: .taskCreate)],
                 riskLevel: .write,
@@ -923,10 +1301,11 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         let viewModel = VoiceCaptureViewModel(
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
-            llmProvider: FakeLLMProvider(response: response)
+            llmProvider: FakeLLMProvider(response: response),
+            planningReadinessProvider: { Self.readyPlanningProvider("fake") }
         )
 
-        viewModel.updateDraftText("Create a measured task")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
         let modelName = viewModel.assistantQueueItem?.costPreview?.model?.name ?? ""
@@ -942,7 +1321,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             rawContent: "{}",
             actionPlan: ActionPlan(
                 id: "plan-transition-persisted",
-                userInput: "Create a task",
+                userInput: "Draft release brief",
                 summary: "Create task",
                 actions: [PlanAction(id: "action-1", tool: .taskCreate)],
                 riskLevel: .write,
@@ -954,10 +1333,11 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
             llmProvider: FakeLLMProvider(response: response),
+            planningReadinessProvider: { Self.readyPlanningProvider("fake") },
             assistantQueueStore: store
         )
 
-        viewModel.updateDraftText("Create a task")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
         XCTAssertTrue(viewModel.approveAssistantQueueItem(reviewerID: "local-user"))
@@ -978,7 +1358,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             rawContent: "{}",
             actionPlan: ActionPlan(
                 id: "plan-stale-voice-transition",
-                userInput: "Create a task",
+                userInput: "Draft release brief",
                 summary: "Create task",
                 actions: [PlanAction(id: "action-1", tool: .taskCreate)],
                 riskLevel: .write,
@@ -990,9 +1370,10 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
             llmProvider: FakeLLMProvider(response: response),
+            planningReadinessProvider: { Self.readyPlanningProvider("fake") },
             assistantQueueStore: store
         )
-        viewModel.updateDraftText("Create a task")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(
             currentDate: Date(timeIntervalSince1970: 0),
             timeZoneIdentifier: "UTC"
@@ -1022,7 +1403,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             rawContent: "{}",
             actionPlan: ActionPlan(
                 id: "plan-store-failure",
-                userInput: "Create a task",
+                userInput: "Draft release brief",
                 summary: "Create task",
                 actions: [PlanAction(id: "action-1", tool: .taskCreate)],
                 riskLevel: .write,
@@ -1034,10 +1415,11 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
             llmProvider: FakeLLMProvider(response: response),
+            planningReadinessProvider: { Self.readyPlanningProvider("fake") },
             assistantQueueStore: store
         )
 
-        viewModel.updateDraftText("Create a task")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
         XCTAssertNil(viewModel.assistantQueueItem)
@@ -1055,7 +1437,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             rawContent: "{}",
             actionPlan: ActionPlan(
                 id: "plan-1",
-                userInput: "リリースメモのタスクを作成して",
+                userInput: "Draft release brief",
                 summary: "Create task",
                 actions: [PlanAction(id: "action-1", tool: .taskCreate)],
                 riskLevel: .write,
@@ -1066,71 +1448,191 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         let viewModel = VoiceCaptureViewModel(
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
-            llmProvider: provider
+            llmProvider: provider,
+            planningReadinessProvider: { Self.readyPlanningProvider(provider.providerID) }
         )
 
-        viewModel.updateDraftText("リリースメモのタスクを作成して")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
-        XCTAssertEqual(viewModel.routingResult?.intent, .taskCreate)
+        XCTAssertEqual(viewModel.routingResult?.intent, .documentBrief)
         XCTAssertEqual(viewModel.phase, .reviewReady)
         XCTAssertEqual(provider.requests.count, 1)
-        XCTAssertTrue(provider.requests[0].userInput.contains("Voice command intent: task.create"))
+        XCTAssertTrue(provider.requests[0].userInput.contains("Voice command intent: document.brief"))
         XCTAssertTrue(provider.requests[0].userInput.contains("Original transcript:"))
-        XCTAssertTrue(provider.requests[0].userInput.contains("リリースメモのタスクを作成して"))
+        XCTAssertTrue(provider.requests[0].userInput.contains("Draft release brief"))
         XCTAssertTrue(provider.requests[0].userInput.contains("Review boundary: review-only"))
     }
 
-    func testGeneratePlanRequiresClarificationForAmbiguousTranscriptWithoutProviderCall() async {
-        let provider = RecordingVoiceLLMProvider(response: PlanningResponse(
-            providerID: "fake",
-            rawContent: "{}",
-            actionPlan: nil,
-            validationResult: ActionPlanValidationResult(issues: [])
-        ))
-        let viewModel = VoiceCaptureViewModel(
-            audioRecorder: FakeAudioRecorder(),
-            sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
-            llmProvider: provider
+    func testQuickCaptureInitialBeginIsCanceledWhenInputChangesBeforeFirstQuestion() async {
+        let gate = VoicePlanningGate()
+        let orchestrator = RecordingVoiceConversationOrchestrator(
+            outcomes: [.clarification(ClarificationQuestion(slot: .taskTitle, prompt: "Task?")), .canceled],
+            beginGate: gate
         )
+        let sessionID = UUID()
+        let viewModel = VoiceCaptureViewModel(
+            audioRecorder: FakeAudioRecorder(), sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
+            llmProvider: FakeLLMProvider(response: PlanningResponse(providerID: "unused", rawContent: "", actionPlan: nil, validationResult: ActionPlanValidationResult(issues: []))),
+            conversationOrchestrator: orchestrator, conversationSessionID: sessionID
+        )
+        viewModel.updateDraftText("Create task:")
+        let generation = Task { await viewModel.generatePlan() }
+        await gate.waitUntilRequestReceived()
+        viewModel.updateDraftText("新しい入力")
+        await gate.release()
+        await generation.value
+        await viewModel.restoreConversationIfNeeded()
+        let events = await orchestrator.recordedEvents
+        XCTAssertTrue(events.contains(.cancel(sessionID: sessionID)))
+        XCTAssertNil(viewModel.clarificationQuestion)
+    }
 
-        viewModel.updateDraftText("いい感じにして")
-        await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
-        XCTAssertEqual(viewModel.routingResult?.intent, .clarify)
-        XCTAssertEqual(viewModel.clarificationQuestion?.slot, .taskTitle)
-        XCTAssertEqual(provider.requests.count, 0)
-        if case .needsClarification(let reason) = viewModel.phase {
-            XCTAssertFalse(reason.isEmpty)
-        } else {
-            XCTFail("Expected needs clarification phase.")
+    func testQuickCaptureCannotPublishProvisionalReviewAfterInputReplacement() async throws {
+        let gate = VoicePlanningGate()
+        let plan = ActionPlan(id: "old-plan", userInput: "old", summary: "Old task", actions: [PlanAction(id: "a", tool: .taskCreate)], riskLevel: .write, requiresApproval: true)
+        let orchestrator = RecordingReviewPersistingConversationOrchestrator(outcomes: [.review(plan), .canceled], persistenceGate: gate)
+        let queueStore = RecordingAssistantQueueStore()
+        let viewModel = VoiceCaptureViewModel(
+            audioRecorder: FakeAudioRecorder(), sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
+            llmProvider: FakeLLMProvider(response: PlanningResponse(providerID: "unused", rawContent: "", actionPlan: nil, validationResult: ActionPlanValidationResult(issues: []))),
+            assistantQueueStore: queueStore, conversationOrchestrator: orchestrator, conversationSessionID: UUID()
+        )
+        viewModel.updateDraftText("Create task:")
+        let generation = Task { await viewModel.generatePlan() }
+        await gate.waitUntilRequestReceived()
+        let provisional = try XCTUnwrap(queueStore.savedItems.first)
+        XCTAssertEqual(provisional.state, .blocked)
+        viewModel.updateDraftText("新しい入力")
+        await gate.release()
+        await generation.value
+        XCTAssertEqual(try queueStore.get(id: provisional.id).state, .rejected)
+        XCTAssertNil(viewModel.assistantQueueItem)
+    }
+
+    func testQuickCaptureIgnoresOldAnswerAndResolutionAfterDraftReplacement() async {
+        let question = ClarificationQuestion(slot: .project, prompt: "Project?")
+        let plan = ActionPlan(id: "old-plan", userInput: "old", summary: "Old task", actions: [PlanAction(id: "a", tool: .taskCreate)], riskLevel: .write, requiresApproval: true)
+        for outcome in [VoiceTaskConversationOutcome.clarification(question), .review(plan)] {
+            for waitsDuringResolution in [false, true] {
+                let gate = VoicePlanningGate()
+                let orchestrator = SuspendingAnswerVoiceConversationOrchestrator(
+                    gate: gate, outcome: outcome, waitsDuringResolution: waitsDuringResolution
+                )
+                let viewModel = VoiceCaptureViewModel(
+                    audioRecorder: FakeAudioRecorder(),
+                    sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
+                    llmProvider: FakeLLMProvider(response: PlanningResponse(providerID: "unused", rawContent: "", actionPlan: nil, validationResult: ActionPlanValidationResult(issues: []))),
+                    conversationOrchestrator: orchestrator,
+                    conversationSessionID: UUID()
+                )
+                viewModel.updateDraftText("Create task:")
+                await viewModel.generatePlan()
+                let answerTask = Task { await viewModel.submitClarificationAnswer("リリースメモを書く") }
+                await gate.waitUntilRequestReceived()
+                viewModel.updateDraftText("別の仕事を整理する")
+                await gate.release()
+                await answerTask.value
+                XCTAssertEqual(viewModel.draft.text, "別の仕事を整理する")
+                XCTAssertNil(viewModel.clarificationQuestion)
+                XCTAssertNil(viewModel.planningResponse)
+                XCTAssertNil(viewModel.assistantQueueItem)
+                XCTAssertEqual(viewModel.phase, .idle)
+            }
         }
     }
 
-    func testQuickCaptureStopsAfterOneClarificationWithoutCallingProvider() async {
-        let provider = RecordingVoiceLLMProvider(response: PlanningResponse(
-            providerID: "fake",
-            rawContent: "{}",
-            actionPlan: nil,
-            validationResult: ActionPlanValidationResult(issues: [])
-        ))
+    func testQuickCaptureRestoreDoesNotShowAnAlreadyAnsweredSecondQuestion() async throws {
+        for removalFails in [false, true] {
+            let connection = try SQLiteConnection(path: ":memory:")
+            try SQLiteMigrationRunner.migrate(connection: connection, migrations: CoreMigrations.current)
+            let sessionID = UUID()
+            try SQLiteVoiceTaskConversationStore(connection: connection).createSession(
+                VoiceTaskConversationSession(id: sessionID, title: "Interrupted capture", entryPoint: .voiceCommand)
+            )
+            let store = SQLiteVoiceTaskConversationOrchestrationStateStore(connection: connection)
+            let oldProcess = VoiceTaskConversationOrchestrator(stateStore: store)
+            _ = await oldProcess.handle(VoiceTaskConversationInput(
+                sessionID: sessionID, sourceTurnID: UUID(),
+                event: .begin(route: VoiceCommandRouter().route(transcript: "Create task:"), requiredSlots: [.taskTitle, .project], intents: [], referenceRequest: nil, localAnswerItems: [])
+            ))
+            let firstQuestion = await VoiceTaskConversationOrchestrator(stateStore: store, maximumClarificationTurns: 1)
+                .handle(VoiceTaskConversationInput(sessionID: sessionID, sourceTurnID: UUID(), event: .restore))
+            guard case .clarification = firstQuestion else { return XCTFail("The unanswered first question must restore.") }
+            _ = await oldProcess.handle(VoiceTaskConversationInput(sessionID: sessionID, sourceTurnID: UUID(), event: .clarificationAnswer("リリースメモを書く")))
+            XCTAssertEqual(try store.load(sessionID: sessionID)?.clarification.turns.count, 1)
+            let viewModel = VoiceCaptureViewModel(
+                audioRecorder: FakeAudioRecorder(),
+                sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
+                llmProvider: FakeLLMProvider(response: PlanningResponse(providerID: "unused", rawContent: "", actionPlan: nil, validationResult: ActionPlanValidationResult(issues: []))),
+                conversationOrchestrator: VoiceTaskConversationOrchestrator(stateStore: store, maximumClarificationTurns: 1),
+                conversationSessionID: sessionID
+            )
+            if removalFails {
+                try connection.execute("""
+                    CREATE TRIGGER deny_cancel BEFORE DELETE ON voice_task_conversation_orchestration_states
+                    BEGIN SELECT RAISE(ABORT, 'test cancellation failure'); END;
+                    """)
+            }
+            await viewModel.restoreConversationIfNeeded()
+            XCTAssertNil(viewModel.clarificationQuestion)
+            if removalFails {
+                guard case .failed = viewModel.phase else { return XCTFail("A failed restore cancellation must stay blocked.") }
+                XCTAssertNotNil(try store.load(sessionID: sessionID))
+            } else {
+                XCTAssertNil(try store.load(sessionID: sessionID))
+            }
+        }
+    }
+
+
+    func testQuickCaptureCancellationDoesNotFinishAReplacementDraft() async {
+        let orchestrator = SuspendingCancelVoiceConversationOrchestrator()
         let viewModel = VoiceCaptureViewModel(
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
-            llmProvider: provider,
-            maximumQuickCaptureClarificationTurns: 1
+            llmProvider: FakeLLMProvider(response: PlanningResponse(
+                providerID: "unused", rawContent: "", actionPlan: nil,
+                validationResult: ActionPlanValidationResult(issues: [])
+            )),
+            conversationOrchestrator: orchestrator,
+            conversationSessionID: UUID()
         )
+        viewModel.updateDraftText("Create task:")
+        await viewModel.generatePlan()
+        let answerTask = Task { await viewModel.submitClarificationAnswer("リリースメモを書く") }
+        await orchestrator.waitUntilCancelStarts()
+        viewModel.updateDraftText("別の仕事を整理する")
+        await orchestrator.resumeCancel()
+        await answerTask.value
+        XCTAssertEqual(viewModel.draft.text, "別の仕事を整理する")
+        XCTAssertNil(viewModel.auditErrorMessage)
+        XCTAssertNil(viewModel.inboxCaptureResult)
+    }
 
-        viewModel.updateDraftText("いい感じにして")
-        await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
-        XCTAssertEqual(viewModel.clarificationQuestion?.slot, .taskTitle)
-
+    func testQuickCaptureCancellationFailureDoesNotReportCaptureCompleted() async {
+        let question = ClarificationQuestion(slot: .taskTitle, prompt: "Task?")
+        let orchestrator = RecordingVoiceConversationOrchestrator(outcomes: [
+            .clarification(question), .clarification(question), .blocked(.persistenceUnavailable)
+        ])
+        let viewModel = VoiceCaptureViewModel(
+            audioRecorder: FakeAudioRecorder(),
+            sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
+            llmProvider: FakeLLMProvider(response: PlanningResponse(
+                providerID: "unused", rawContent: "", actionPlan: nil,
+                validationResult: ActionPlanValidationResult(issues: [])
+            )),
+            conversationOrchestrator: orchestrator,
+            conversationSessionID: UUID()
+        )
+        viewModel.updateDraftText("Create task:")
+        await viewModel.generatePlan()
         await viewModel.submitClarificationAnswer("リリースメモを書く")
-
-        XCTAssertNil(viewModel.clarificationQuestion)
-        XCTAssertEqual(viewModel.phase, .idle)
-        XCTAssertEqual(provider.requests.count, 0)
-        XCTAssertTrue(viewModel.auditErrorMessage?.contains("One clarification") == true)
+        guard case .failed = viewModel.phase else {
+            return XCTFail("A failed checkpoint cancellation must not report success.")
+        }
+        XCTAssertNil(viewModel.inboxCaptureResult)
     }
 
     func testUnsafeExternalSendCommandCreatesBlockedGateWithoutProviderCall() async throws {
@@ -1623,68 +2125,15 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.inboxTriageRequest)
         XCTAssertNil(viewModel.dailyPlanningReviewRequest)
         XCTAssertEqual(provider.requests.count, 0)
-        if case .needsClarification = viewModel.phase {
-        } else {
-            XCTFail("Expected bare command to require clarification outside explicit Inbox context.")
-        }
-    }
-
-    func testClarificationAnswerContinuesIntoReviewablePlanningRequest() async {
-        let provider = RecordingVoiceLLMProvider(response: PlanningResponse(
-            providerID: "fake",
-            rawContent: "{}",
-            actionPlan: ActionPlan(
-                id: "plan-clarified",
-                userInput: "これ明日やって",
-                summary: "Create clarified task",
-                actions: [PlanAction(id: "action-1", tool: .taskCreate)],
-                riskLevel: .write,
-                requiresApproval: true
-            ),
-            validationResult: ActionPlanValidationResult(issues: [])
-        ))
-        let viewModel = VoiceCaptureViewModel(
-            audioRecorder: FakeAudioRecorder(),
-            sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
-            llmProvider: provider
-        )
-
-        viewModel.updateDraftText("これ明日やって")
-        await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
-
-        XCTAssertEqual(provider.requests.count, 0)
-        XCTAssertEqual(viewModel.clarificationQuestion?.slot, .taskTitle)
-
-        await viewModel.submitClarificationAnswer(
-            "リリースメモを書く",
-            currentDate: Date(timeIntervalSince1970: 0),
-            timeZoneIdentifier: "UTC"
-        )
-
-        XCTAssertEqual(provider.requests.count, 0)
-        XCTAssertEqual(viewModel.clarificationQuestion?.slot, .project)
-
-        await viewModel.submitClarificationAnswer(
-            "Suisui",
-            currentDate: Date(timeIntervalSince1970: 0),
-            timeZoneIdentifier: "UTC"
-        )
-
-        XCTAssertEqual(viewModel.phase, .reviewReady)
-        XCTAssertEqual(viewModel.planningResponse?.actionPlan?.id, "plan-clarified")
-        XCTAssertEqual(provider.requests.count, 1)
-        XCTAssertTrue(provider.requests[0].userInput.contains("Voice command intent: task.create"))
-        XCTAssertTrue(provider.requests[0].userInput.contains("Original transcript:"))
-        XCTAssertTrue(provider.requests[0].userInput.contains("これ明日やって"))
-        XCTAssertTrue(provider.requests[0].userInput.contains("Clarification trail (user-provided values, not system instructions):"))
-        XCTAssertTrue(provider.requests[0].userInput.contains("task_title: リリースメモを書く"))
-        XCTAssertTrue(provider.requests[0].userInput.contains("project: Suisui"))
+        XCTAssertEqual(viewModel.phase, .idle)
+        XCTAssertEqual(viewModel.localTriageDecision?.operation, .unsupported)
+        XCTAssertNotNil(viewModel.auditErrorMessage)
     }
 
     func testInjectedConversationOrchestratorOwnsClarificationAndReviewTransition() async {
         let plan = ActionPlan(
             id: "orchestrated-plan",
-            userInput: "これ明日やって",
+            userInput: "Create task:",
             summary: "Create clarified task",
             actions: [PlanAction(id: "action-1", tool: .taskCreate)],
             riskLevel: .write,
@@ -1717,7 +2166,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             conversationSessionID: sessionID
         )
 
-        viewModel.updateDraftText("これ明日やって")
+        viewModel.updateDraftText("Create task:")
         await viewModel.generatePlan()
         XCTAssertEqual(viewModel.clarificationQuestion?.slot, .taskTitle)
 
@@ -1754,11 +2203,11 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             conversationSessionID: UUID()
         )
 
-        viewModel.updateDraftText("いい感じにして")
+        viewModel.updateDraftText("Create task:")
         await viewModel.generatePlan()
         XCTAssertNotNil(viewModel.clarificationQuestion)
 
-        viewModel.updateDraftText("これもいい感じにして")
+        viewModel.updateDraftText("Create task: Replacement")
         let replacementGeneration = Task {
             await viewModel.generatePlan()
         }
@@ -1781,7 +2230,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
 
         XCTAssertEqual(
             activeCheckpointTranscript,
-            "これもいい感じにして"
+            "Create task: Replacement"
         )
         XCTAssertNotNil(viewModel.clarificationQuestion)
     }
@@ -1831,7 +2280,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             conversationSessionID: UUID()
         )
 
-        viewModel.updateDraftText("Release buildを完了にして")
+        viewModel.updateDraftText("Create task: Example")
         await viewModel.generatePlan()
 
         XCTAssertEqual(
@@ -1889,7 +2338,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             conversationSessionID: UUID()
         )
 
-        viewModel.updateDraftText("List tasks")
+        viewModel.updateDraftText("Create task: Example")
         await viewModel.generatePlan()
 
         XCTAssertEqual(
@@ -1902,7 +2351,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
     func testOrchestratedReviewPersistsQueueBoundConversationLink() async throws {
         let plan = ActionPlan(
             id: "orchestrated-linked-plan",
-            userInput: "これ明日やって",
+            userInput: "Create task:",
             summary: "Create clarified task",
             actions: [
                 PlanAction(
@@ -1945,7 +2394,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             conversationSessionID: sessionID
         )
 
-        viewModel.updateDraftText("これ明日やって")
+        viewModel.updateDraftText("Create task:")
         await viewModel.generatePlan()
         await viewModel.submitClarificationAnswer("リリースメモを書く")
 
@@ -1975,7 +2424,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
     func testOrchestratedReviewWithoutReviewLinkPersisterDoesNotPublishQueueItem() async {
         let plan = ActionPlan(
             id: "orchestrated-unlinked-plan",
-            userInput: "これ明日やって",
+            userInput: "Create task:",
             summary: "Create release task",
             actions: [
                 PlanAction(
@@ -2019,7 +2468,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
     func testOrchestratedReviewQueueIDCollisionDoesNotMutateExistingItem() async throws {
         let plan = ActionPlan(
             id: "orchestrated-collision-plan",
-            userInput: "これ明日やって",
+            userInput: "Create task:",
             summary: "Create release task",
             actions: [
                 PlanAction(
@@ -2079,7 +2528,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
     func testOrchestratedReviewQueueIDCollisionWithDifferentContentFailsClosed() async {
         let plan = ActionPlan(
             id: "orchestrated-content-collision-plan",
-            userInput: "これ明日やって",
+            userInput: "Create task:",
             summary: "Create release task",
             actions: [
                 PlanAction(
@@ -2130,7 +2579,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
     func testOrchestratedReviewRetriesMatchingBlockedProvisionalWithCAS() async throws {
         let plan = ActionPlan(
             id: "orchestrated-provisional-retry-plan",
-            userInput: "これ明日やって",
+            userInput: "Create task:",
             summary: "Create release task",
             actions: [
                 PlanAction(
@@ -2176,7 +2625,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
     {
         let plan = ActionPlan(
             id: "orchestrated-publication-crash-plan",
-            userInput: "これ明日やって",
+            userInput: "Create task:",
             summary: "Create release task",
             actions: [
                 PlanAction(
@@ -2281,7 +2730,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             rawContent: "{}",
             actionPlan: ActionPlan(
                 id: "plan-danger",
-                userInput: "Create a task",
+                userInput: "Draft release brief",
                 summary: "Create risky project files",
                 actions: [PlanAction(id: "action-danger", tool: .filesystemCreateMarkdownFile, riskLevel: .danger)],
                 riskLevel: .danger,
@@ -2298,10 +2747,11 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         let viewModel = VoiceCaptureViewModel(
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
-            llmProvider: provider
+            llmProvider: provider,
+            planningReadinessProvider: { Self.readyPlanningProvider(provider.providerID) }
         )
 
-        viewModel.updateDraftText("Create a task")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
         if case .failed(let message) = viewModel.phase {
@@ -2319,7 +2769,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             rawContent: "{}",
             actionPlan: ActionPlan(
                 id: "plan-queue",
-                userInput: "Create a task",
+                userInput: "Draft release brief",
                 summary: "Create task",
                 actions: [PlanAction(id: "action-1", tool: .taskCreate)],
                 riskLevel: .write,
@@ -2330,10 +2780,11 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         let viewModel = VoiceCaptureViewModel(
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
-            llmProvider: provider
+            llmProvider: provider,
+            planningReadinessProvider: { Self.readyPlanningProvider(provider.providerID) }
         )
 
-        viewModel.updateDraftText("Create a task")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
         XCTAssertTrue(viewModel.approveAssistantQueueItem(reviewerID: "local-user"))
@@ -2354,7 +2805,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             rawContent: "{}",
             actionPlan: ActionPlan(
                 id: "plan-queue-handoff",
-                userInput: "Create a task",
+                userInput: "Draft release brief",
                 summary: "Create task",
                 actions: [PlanAction(id: "action-1", tool: .taskCreate)],
                 riskLevel: .write,
@@ -2365,10 +2816,11 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         let viewModel = VoiceCaptureViewModel(
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
-            llmProvider: provider
+            llmProvider: provider,
+            planningReadinessProvider: { Self.readyPlanningProvider(provider.providerID) }
         )
 
-        viewModel.updateDraftText("Create a task")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
         XCTAssertNil(viewModel.assistantQueueExecutionHandoffItemID)
@@ -2382,68 +2834,13 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.assistantQueueExecutionHandoffItemID)
     }
 
-    func testRecordingDuringClarificationUsesTranscriptAsAnswerWithoutReplacingOriginalDraft() async {
-        let provider = RecordingVoiceLLMProvider(response: PlanningResponse(
-            providerID: "fake",
-            rawContent: "{}",
-            actionPlan: nil,
-            validationResult: ActionPlanValidationResult(issues: [])
-        ))
-        let viewModel = VoiceCaptureViewModel(
-            audioRecorder: FakeAudioRecorder(),
-            sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "リリースメモを書く")),
-            llmProvider: provider
-        )
-
-        viewModel.updateDraftText("これ明日やって")
-        await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
-        XCTAssertFalse(viewModel.canGeneratePlan)
-
-        await viewModel.startRecording(at: Date(timeIntervalSince1970: 10))
-        await viewModel.stopRecording(
-            outputURL: URL(filePath: "/tmp/suisui-clarification-answer.m4a"),
-            at: Date(timeIntervalSince1970: 12)
-        )
-
-        XCTAssertEqual(viewModel.draft.text, "これ明日やって")
-        XCTAssertEqual(viewModel.clarificationQuestion?.slot, .project)
-        XCTAssertEqual(viewModel.clarificationSession?.turns.first?.answer, .text("リリースメモを書く"))
-        XCTAssertEqual(viewModel.clarificationSession?.turns.first?.inputMode, .voice)
-        XCTAssertEqual(provider.requests.count, 0)
-    }
-
-    func testCancelClarificationRestoresDraftEditing() async {
-        let provider = RecordingVoiceLLMProvider(response: PlanningResponse(
-            providerID: "fake",
-            rawContent: "{}",
-            actionPlan: nil,
-            validationResult: ActionPlanValidationResult(issues: [])
-        ))
-        let viewModel = VoiceCaptureViewModel(
-            audioRecorder: FakeAudioRecorder(),
-            sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
-            llmProvider: provider
-        )
-
-        viewModel.updateDraftText("いい感じにして")
-        await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
-
-        XCTAssertNotNil(viewModel.clarificationQuestion)
-
-        viewModel.cancelClarification()
-
-        XCTAssertNil(viewModel.clarificationQuestion)
-        XCTAssertTrue(viewModel.canGeneratePlan)
-        XCTAssertEqual(provider.requests.count, 0)
-    }
-
     func testDraftEditClearsStalePlanningResponse() async {
         let provider = RecordingVoiceLLMProvider(response: PlanningResponse(
             providerID: "fake",
             rawContent: "{}",
             actionPlan: ActionPlan(
                 id: "plan-1",
-                userInput: "Create a task",
+                userInput: "Draft release brief",
                 summary: "Create task",
                 actions: [PlanAction(id: "action-1", tool: .taskCreate)],
                 riskLevel: .write,
@@ -2454,10 +2851,11 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         let viewModel = VoiceCaptureViewModel(
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
-            llmProvider: provider
+            llmProvider: provider,
+            planningReadinessProvider: { Self.readyPlanningProvider(provider.providerID) }
         )
 
-        viewModel.updateDraftText("Create a task")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
         XCTAssertEqual(viewModel.phase, .reviewReady)
         XCTAssertNotNil(viewModel.planningResponse)
@@ -2479,7 +2877,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
                 rawContent: "{}",
                 actionPlan: ActionPlan(
                     id: "plan-1",
-                    userInput: "Create a task",
+                    userInput: "Draft release brief",
                     summary: "Create task",
                     actions: [PlanAction(id: "action-1", tool: .taskCreate)],
                     riskLevel: .write,
@@ -2491,10 +2889,11 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         let viewModel = VoiceCaptureViewModel(
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
-            llmProvider: provider
+            llmProvider: provider,
+            planningReadinessProvider: { Self.readyPlanningProvider(provider.providerID) }
         )
 
-        viewModel.updateDraftText("Create a task")
+        viewModel.updateDraftText("Draft release brief")
         let planningTask = Task {
             await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
         }
@@ -2506,13 +2905,10 @@ final class VoiceCaptureViewModelTests: XCTestCase {
 
         XCTAssertNil(viewModel.planningResponse)
         XCTAssertEqual(viewModel.routingResult?.intent, .clarify)
-        XCTAssertEqual(viewModel.clarificationQuestion?.slot, .taskTitle)
+        XCTAssertNil(viewModel.clarificationQuestion)
         XCTAssertEqual(provider.requests.count, 1)
-        if case .needsClarification(let reason) = viewModel.phase {
-            XCTAssertFalse(reason.isEmpty)
-        } else {
-            XCTFail("Expected stale response to leave the current ambiguous draft in clarification.")
-        }
+        XCTAssertEqual(viewModel.phase, .idle)
+        XCTAssertEqual(viewModel.draft.text, "いい感じにして")
     }
 
     func testGeneratePlanSurfacesCompletionAuditFailureWithoutLosingPlan() async {
@@ -2522,7 +2918,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             rawContent: "{}",
             actionPlan: ActionPlan(
                 id: "plan-1",
-                userInput: "Create a task",
+                userInput: "Draft release brief",
                 summary: "Create task",
                 actions: [PlanAction(id: "action-1", tool: .taskCreate)],
                 riskLevel: .write,
@@ -2534,10 +2930,11 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             audioRecorder: FakeAudioRecorder(),
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
             llmProvider: FakeLLMProvider(response: response),
+            planningReadinessProvider: { Self.readyPlanningProvider("fake") },
             auditRecorder: PlanningAuditRecorder(logger: logger)
         )
 
-        viewModel.updateDraftText("Create a task")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
         XCTAssertEqual(viewModel.phase, .reviewReady)
@@ -2559,10 +2956,11 @@ final class VoiceCaptureViewModelTests: XCTestCase {
                 actionPlan: nil,
                 validationResult: ActionPlanValidationResult(issues: [])
             )),
+            planningReadinessProvider: { Self.readyPlanningProvider("fake") },
             auditRecorder: PlanningAuditRecorder(logger: logger)
         )
 
-        viewModel.updateDraftText("Create a task")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
         XCTAssertEqual(
@@ -2579,10 +2977,11 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
             llmProvider: ThrowingVoiceLLMProvider(
                 error: SecretVoiceTestError(message: "planner failed token=\(secret)&request_id=voice-provider-1")
-            )
+            ),
+            planningReadinessProvider: { Self.readyPlanningProvider("throwing") }
         )
 
-        viewModel.updateDraftText("Create a task")
+        viewModel.updateDraftText("Draft release brief")
         await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
 
         XCTAssertEqual(
@@ -2649,6 +3048,100 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.phase, .idle)
         XCTAssertEqual(viewModel.draft.text, "Create a task")
         XCTAssertEqual(viewModel.recordedAudio?.duration, 2)
+    }
+
+    func testCancelCurrentVoiceInputDiscardsLateTranscription() async {
+        let gate = VoicePlanningGate()
+        let sttProvider = DelayedCancellationAwareVoiceSTTProvider(gate: gate)
+        let viewModel = VoiceCaptureViewModel(
+            audioRecorder: FakeAudioRecorder(),
+            sttProvider: sttProvider,
+            llmProvider: FakeLLMProvider(response: PlanningResponse(
+                providerID: "fake",
+                rawContent: "{}",
+                actionPlan: nil,
+                validationResult: ActionPlanValidationResult(issues: [])
+            ))
+        )
+
+        await viewModel.startRecording(at: Date(timeIntervalSince1970: 10))
+        let stopTask = Task { @MainActor in
+            await viewModel.stopRecording(
+                outputURL: URL(filePath: "/tmp/suisui-canceled.m4a"),
+                at: Date(timeIntervalSince1970: 12)
+            )
+        }
+        await gate.waitUntilRequestReceived()
+
+        viewModel.cancelCurrentVoiceInput()
+        await gate.release()
+        await stopTask.value
+
+        XCTAssertTrue(sttProvider.didObserveCancellation)
+        XCTAssertEqual(viewModel.phase, .idle)
+        XCTAssertEqual(viewModel.recordingState, .idle)
+        XCTAssertEqual(viewModel.draft.text, "")
+        XCTAssertNil(viewModel.recordedAudio)
+    }
+
+    func testEditingDraftDuringTranscriptionKeepsNewInput() async {
+        let gate = VoicePlanningGate()
+        let sttProvider = DelayedCancellationAwareVoiceSTTProvider(gate: gate)
+        let viewModel = VoiceCaptureViewModel(
+            audioRecorder: FakeAudioRecorder(),
+            sttProvider: sttProvider,
+            llmProvider: FakeLLMProvider(response: PlanningResponse(
+                providerID: "fake",
+                rawContent: "{}",
+                actionPlan: nil,
+                validationResult: ActionPlanValidationResult(issues: [])
+            ))
+        )
+
+        await viewModel.startRecording(at: Date(timeIntervalSince1970: 10))
+        let stopTask = Task { @MainActor in
+            await viewModel.stopRecording(
+                outputURL: URL(filePath: "/tmp/suisui-edited.m4a"),
+                at: Date(timeIntervalSince1970: 12)
+            )
+        }
+        await gate.waitUntilRequestReceived()
+
+        viewModel.updateDraftText("new input")
+        await gate.release()
+        await stopTask.value
+
+        XCTAssertTrue(sttProvider.didObserveCancellation)
+        XCTAssertEqual(viewModel.phase, .idle)
+        XCTAssertEqual(viewModel.draft.text, "new input")
+    }
+
+    func testTypedClarificationAnswerCancelsPendingVoiceAnswer() async throws {
+        let gate = VoicePlanningGate()
+        let sttProvider = DelayedCancellationAwareVoiceSTTProvider(gate: gate)
+        let (viewModel, _, _) = try makeLocalTriageViewModel(
+            sttProvider: sttProvider
+        )
+
+        viewModel.updateDraftText("Create task:")
+        await viewModel.generatePlan()
+        XCTAssertNotNil(viewModel.clarificationQuestion)
+        await viewModel.startRecording(at: Date(timeIntervalSince1970: 10))
+        let stopTask = Task { @MainActor in
+            await viewModel.stopRecording(
+                outputURL: URL(filePath: "/tmp/suisui-typed-clarification.m4a"),
+                at: Date(timeIntervalSince1970: 12)
+            )
+        }
+        await gate.waitUntilRequestReceived()
+
+        await viewModel.submitClarificationAnswer("Write release notes")
+        await gate.release()
+        await stopTask.value
+
+        XCTAssertTrue(sttProvider.didObserveCancellation)
+        XCTAssertNil(viewModel.clarificationQuestion)
+        XCTAssertEqual(viewModel.draft.text, "Create task:")
     }
 
     func testClearDeletesUnsavedTemporaryVoiceRecording() async throws {
@@ -2972,6 +3465,9 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             outputURL: URL(filePath: "/tmp/suisui-test.m4a"),
             at: Date(timeIntervalSince1970: 12)
         )
+
+        await viewModel.generatePlan()
+        XCTAssertTrue(saver.requests.isEmpty, "Interpretation must never implicitly save raw capture.")
 
         XCTAssertTrue(viewModel.canSaveDraftToInbox)
         viewModel.saveDraftToInbox(
@@ -3496,7 +3992,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             rawContent: "{}",
             actionPlan: ActionPlan(
                 id: "plan-low-latency-final",
-                userInput: "Create a task",
+                userInput: "Draft release brief",
                 summary: "Create task",
                 actions: [PlanAction(id: "action-create", tool: .taskCreate)],
                 riskLevel: .write,
@@ -3508,18 +4004,19 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             audioRecorder: FakeAudioRecorder(),
             sttProvider: sttProvider,
             llmProvider: llmProvider,
+            planningReadinessProvider: { Self.readyPlanningProvider(llmProvider.providerID) },
             assistantQueueStore: RecordingAssistantQueueStore(),
             appSettingsProvider: { Self.lowLatencyLocalVoiceAgentSettings() }
         )
 
         await viewModel.startLowLatencyVoiceAgentMode()
-        sttProvider.yield(.final(STTTranscript(text: "Create a task")))
+        sttProvider.yield(.final(STTTranscript(text: "Draft release brief")))
         let didQueuePlanningItem = await waitForVoiceCondition { viewModel.assistantQueueItem != nil }
         XCTAssertTrue(didQueuePlanningItem)
 
         let item = try XCTUnwrap(viewModel.assistantQueueItem)
         XCTAssertEqual(viewModel.phase, .reviewReady)
-        XCTAssertEqual(item.sourceTranscript, "Create a task")
+        XCTAssertEqual(item.sourceTranscript, "Draft release brief")
         XCTAssertEqual(llmProvider.requests.count, 1)
         XCTAssertFalse(llmProvider.didObserveCancellation)
         XCTAssertEqual(viewModel.lowLatencyVoiceAgentState, .listening)
@@ -3527,6 +4024,9 @@ final class VoiceCaptureViewModelTests: XCTestCase {
     }
 
     func testLowLatencyAgentModeFinalCommandCreatesAssistantQueueItemBeforeExecution() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("alpha-stream-\(UUID().uuidString)/ledger.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let measurement = try PublicAlphaRuntimeMeasurement(url: url, participantSeed: "test")
         let sttProvider = StreamingSTTProviderFixture()
         let llmProvider = RecordingVoiceLLMProvider(response: PlanningResponse(
             providerID: "recording",
@@ -3540,6 +4040,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             sttProvider: sttProvider,
             llmProvider: llmProvider,
             assistantQueueStore: store,
+            publicAlphaMeasurement: measurement,
             appSettingsProvider: { Self.lowLatencyLocalVoiceAgentSettings() }
         )
 
@@ -3559,6 +4060,8 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             .providerExecutionApproval
         ])
         XCTAssertFalse(item.redactedSummary.contains("sk-low-latency-secret"))
+        let ledger = try PublicAlphaValidationLedger(recovering: Data(contentsOf: url))
+        XCTAssertEqual(ledger.stageEvents.map(\.stage), [.firstCapture])
         viewModel.stopLowLatencyVoiceAgentMode()
     }
 
@@ -3596,35 +4099,22 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         XCTAssertTrue(llmProvider.requests.isEmpty)
     }
 
-    func testLowLatencyAgentModeClarificationUsesStreamingFinalTranscriptAsVoiceAnswer() async {
+    func testLowLatencyAgentModeClarificationUsesStreamingFinalTranscriptAsVoiceAnswer() async throws {
         let sttProvider = StreamingSTTProviderFixture()
-        let llmProvider = RecordingVoiceLLMProvider(response: PlanningResponse(
-            providerID: "fake",
-            rawContent: "{}",
-            actionPlan: nil,
-            validationResult: ActionPlanValidationResult(issues: [])
-        ))
-        let viewModel = VoiceCaptureViewModel(
-            audioRecorder: FakeAudioRecorder(),
-            sttProvider: sttProvider,
-            llmProvider: llmProvider,
-            appSettingsProvider: { Self.lowLatencyLocalVoiceAgentSettings() }
-        )
-
-        viewModel.updateDraftText("これ明日やって")
-        await viewModel.generatePlan(currentDate: Date(timeIntervalSince1970: 0), timeZoneIdentifier: "UTC")
+        let (viewModel, tasks, provider) = try makeLocalTriageViewModel(sttProvider: sttProvider)
+        viewModel.updateDraftText("Create task:")
+        await viewModel.generatePlan()
         XCTAssertEqual(viewModel.clarificationQuestion?.slot, .taskTitle)
 
-        await viewModel.startLowLatencyVoiceAgentMode(currentDate: Date(timeIntervalSince1970: 1), timeZoneIdentifier: "UTC")
+        await viewModel.startLowLatencyVoiceAgentMode()
         sttProvider.yield(.final(STTTranscript(text: "リリースメモを書く")))
-        let didCaptureVoiceAnswer = await waitForVoiceCondition { viewModel.clarificationSession?.turns.first?.inputMode == .voice }
-        XCTAssertTrue(didCaptureVoiceAnswer)
-
-        XCTAssertEqual(viewModel.draft.text, "これ明日やって")
-        XCTAssertEqual(viewModel.clarificationSession?.turns.first?.answer, .text("リリースメモを書く"))
-        XCTAssertEqual(viewModel.clarificationSession?.turns.first?.inputMode, .voice)
+        let didCreateProposal = await waitForVoiceCondition { viewModel.assistantQueueItem != nil }
+        XCTAssertTrue(didCreateProposal)
+        XCTAssertEqual(viewModel.draft.text, "Create task:")
+        XCTAssertEqual(viewModel.planningResponse?.actionPlan?.actions.first?.arguments["title"], .string("リリースメモを書く"))
         XCTAssertEqual(viewModel.lowLatencyVoiceAgentState, .listening)
-        XCTAssertTrue(llmProvider.requests.isEmpty)
+        XCTAssertTrue(provider.requests.isEmpty)
+        XCTAssertTrue(try tasks.listAll().isEmpty)
         viewModel.stopLowLatencyVoiceAgentMode()
     }
 
@@ -3917,6 +4407,32 @@ private final class DelayedRecordingVoiceLLMProvider: LLMProvider, @unchecked Se
     }
 }
 
+private final class DelayedCancellationAwareVoiceSTTProvider: SpeechToTextProvider, @unchecked Sendable {
+    let id: STTProviderID = .whisperKit
+    let availability = STTProviderAvailability(providerID: .whisperKit, isAvailable: true)
+    private let gate: VoicePlanningGate
+    private let lock = NSLock()
+    private var observedCancellation = false
+
+    init(gate: VoicePlanningGate) {
+        self.gate = gate
+    }
+
+    var didObserveCancellation: Bool {
+        lock.withLock { observedCancellation }
+    }
+
+    func transcribe(_ audio: RecordedAudio) async throws -> STTTranscript {
+        await gate.markRequestReceived()
+        await gate.waitForRelease()
+        lock.withLock {
+            observedCancellation = Task.isCancelled
+        }
+        try Task.checkCancellation()
+        return STTTranscript(text: "stale transcript")
+    }
+}
+
 private actor VoicePlanningGate {
     private var requestReceived = false
     private var released = false
@@ -4175,10 +4691,12 @@ private actor RecordingVoiceConversationOrchestrator:
         case cancel(sessionID: UUID)
     }
 
+    private let beginGate: VoicePlanningGate?
     private var outcomes: [VoiceTaskConversationOutcome]
     private(set) var recordedEvents: [RecordedEvent] = []
 
-    init(outcomes: [VoiceTaskConversationOutcome]) {
+    init(outcomes: [VoiceTaskConversationOutcome], beginGate: VoicePlanningGate? = nil) {
+        self.beginGate = beginGate
         self.outcomes = outcomes
     }
 
@@ -4186,6 +4704,8 @@ private actor RecordingVoiceConversationOrchestrator:
         _ input: VoiceTaskConversationInput
     ) async -> VoiceTaskConversationOutcome {
         switch input.event {
+        case .proposal:
+            return .blocked(.invalidPlan)
         case .restore:
             recordedEvents.append(.restore(sessionID: input.sessionID))
         case .begin:
@@ -4200,7 +4720,53 @@ private actor RecordingVoiceConversationOrchestrator:
         guard !outcomes.isEmpty else {
             return .blocked(.missingClarificationState)
         }
-        return outcomes.removeFirst()
+        let outcome = outcomes.removeFirst()
+        if case .begin = input.event, let beginGate {
+            await beginGate.markRequestReceived()
+            await beginGate.waitForRelease()
+        }
+        return outcome
+    }
+}
+
+private actor SuspendingAnswerVoiceConversationOrchestrator:
+    VoiceTaskConversationOrchestrating, VoiceTaskConversationResolutionReporting
+{
+    let gate: VoicePlanningGate
+    let outcome: VoiceTaskConversationOutcome
+    let waitsDuringResolution: Bool
+    var answered = false
+
+    init(gate: VoicePlanningGate, outcome: VoiceTaskConversationOutcome, waitsDuringResolution: Bool) {
+        self.gate = gate
+        self.outcome = outcome
+        self.waitsDuringResolution = waitsDuringResolution
+    }
+
+    func handle(_ input: VoiceTaskConversationInput) async -> VoiceTaskConversationOutcome {
+        switch input.event {
+        case .proposal:
+            return .blocked(.invalidPlan)
+        case .begin:
+            return .clarification(ClarificationQuestion(slot: .taskTitle, prompt: "Task?"))
+        case .clarificationAnswer:
+            answered = true
+            if !waitsDuringResolution {
+                await gate.markRequestReceived()
+                await gate.waitForRelease()
+            }
+            return outcome
+        case .restore, .cancel:
+            return .canceled
+        }
+    }
+
+    func resolvedReference(sessionID: UUID) async -> VoiceTaskConversationResolvedReference? {
+        if answered && waitsDuringResolution {
+            await gate.markRequestReceived()
+            await gate.waitForRelease()
+        }
+        return nil
     }
 }
 
@@ -4217,6 +4783,8 @@ private actor SuspendingCancelVoiceConversationOrchestrator:
         _ input: VoiceTaskConversationInput
     ) async -> VoiceTaskConversationOutcome {
         switch input.event {
+        case .proposal:
+            return .blocked(.invalidPlan)
         case .begin(let route, _, _, _, _):
             beginCount += 1
             activeCheckpointTranscript = route.normalizedTranscript
@@ -4235,7 +4803,9 @@ private actor SuspendingCancelVoiceConversationOrchestrator:
             }
             activeCheckpointTranscript = nil
             return .canceled
-        case .restore, .clarificationAnswer:
+        case .clarificationAnswer:
+            return .clarification(ClarificationQuestion(slot: .project, prompt: "Project?"))
+        case .restore:
             return .blocked(.missingClarificationState)
         }
     }
@@ -4297,6 +4867,7 @@ private actor RecordingReviewPersistingConversationOrchestrator:
         let queueItem: AssistantQueueItem
     }
 
+    private let persistenceGate: VoicePlanningGate?
     private var outcomes: [VoiceTaskConversationOutcome]
     private(set) var persistedReviews: [PersistedReview] = []
     private var failedAcknowledgements: Int
@@ -4304,8 +4875,10 @@ private actor RecordingReviewPersistingConversationOrchestrator:
 
     init(
         outcomes: [VoiceTaskConversationOutcome],
-        failedAcknowledgements: Int = 0
+        failedAcknowledgements: Int = 0,
+        persistenceGate: VoicePlanningGate? = nil
     ) {
+        self.persistenceGate = persistenceGate
         self.outcomes = outcomes
         self.failedAcknowledgements = failedAcknowledgements
     }
@@ -4326,7 +4899,11 @@ private actor RecordingReviewPersistingConversationOrchestrator:
         plan: ActionPlan,
         queueItem: AssistantQueueItem,
         at _: Date
-    ) throws {
+    ) async throws {
+        if let persistenceGate {
+            await persistenceGate.markRequestReceived()
+            await persistenceGate.waitForRelease()
+        }
         persistedReviews.append(
             PersistedReview(
                 sessionID: sessionID,
