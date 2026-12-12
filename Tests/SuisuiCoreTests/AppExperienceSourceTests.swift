@@ -5261,6 +5261,8 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(boardSource.contains("sidebar-destination-schedule"))
         XCTAssertTrue(boardSource.contains("case .review(.schedule):"))
         XCTAssertTrue(boardSource.contains("ScheduleWorkflowView(viewModel: viewModel)"))
+        // Queueing Calendar apply keeps the user on Schedule; no route callback to Pending Actions.
+        XCTAssertFalse(boardSource.contains("onOpenPendingActions"))
         XCTAssertTrue(persistenceSource.contains("case schedule"))
         XCTAssertTrue(workflowSource.contains("ScheduleWorkflowView"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-workflow\")"))
@@ -5268,6 +5270,14 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-apply-calendar\")"))
         XCTAssertTrue(workflowSource.contains("ScheduleDraftApprovalControls("))
         XCTAssertTrue(workflowSource.contains("viewModel.enqueueScheduleDraftCalendarApply(on: workloadReferenceDate)"))
+        XCTAssertFalse(workflowSource.contains("onOpenPendingActions"))
+        XCTAssertFalse(workflowSource.contains("guard viewModel.enqueueScheduleDraftCalendarApply"))
+        XCTAssertTrue(workflowSource.contains("_ = viewModel.enqueueScheduleDraftCalendarApply(on: workloadReferenceDate)"))
+        XCTAssertTrue(workflowSource.contains("private struct ScheduleCalendarApplyStatusCard: View"))
+        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-calendar-apply-status\")"))
+        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-calendar-apply-status-reason\")"))
+        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-calendar-apply-status-next-step\")"))
+        try assertScheduleCalendarApplyApprovedStateDoesNotAskForApprovalAgain(workflowSource)
         XCTAssertTrue(workflowSource.contains("viewModel.addUnscheduledTaskToScheduleDraft("))
         XCTAssertTrue(workflowSource.contains("scheduleReadModel.unscheduledTasks"))
         XCTAssertTrue(workflowSource.contains("viewModel.enqueueScheduleReminderDraft("))
@@ -5280,6 +5290,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(workflowSource.contains("Queue reminder draft for %@"))
         XCTAssertTrue(workflowSource.contains(".accessibilityLabel(String(format: String(localized: \"Add %@ to Draft\"), task.title))"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-queue-approval-note\")"))
+        XCTAssertTrue(workflowSource.contains("Pending Actions before any external Calendar write."))
         let scheduleWorkflowStart = try XCTUnwrap(workflowSource.range(of: "struct ScheduleWorkflowView"))
         let scheduleWorkflowEnd = try XCTUnwrap(workflowSource.range(of: "struct DoneWorkflowView"))
         let scheduleWorkflowSource = String(workflowSource[scheduleWorkflowStart.lowerBound..<scheduleWorkflowEnd.lowerBound])
@@ -5292,6 +5303,16 @@ final class AppExperienceSourceTests: XCTestCase {
         let generateButtonStart = try XCTUnwrap(scheduleWorkflowSource.range(of: "private var generateDraftButton"))
         let workflowAreaSource = String(scheduleWorkflowSource[workflowAreaStart.lowerBound..<generateButtonStart.lowerBound])
         XCTAssertTrue(workflowAreaSource.contains("ScheduleDraftApprovalControls("))
+        // The apply outcome lives in the mode-independent workflow area, not only the Week rail.
+        XCTAssertTrue(workflowAreaSource.contains("if let status = viewModel.scheduleCalendarApplyStatus"))
+        XCTAssertTrue(workflowAreaSource.contains("""
+            ScheduleCalendarApplyStatusCard(
+                                status: status,
+                                mayHaveEarlierWrites: viewModel.scheduleCalendarApplyMayHaveEarlierWrites
+                            )
+            """))
+        let presentationSource = try readPackageFile("Sources/SuisuiCore/WorkManagement/ProjectBoardPresentationModels.swift")
+        XCTAssertTrue(presentationSource.contains("public enum ScheduleCalendarApplyStatus"))
         XCTAssertFalse(scheduleWorkflowSource.contains("applyScheduleDraftToCalendar"))
         XCTAssertTrue(modelSource.contains("public struct ScheduleDraft"))
         XCTAssertTrue(coreSource.contains("public func unscheduledScheduleTasks"))
@@ -8871,6 +8892,91 @@ final class AppExperienceSourceTests: XCTestCase {
     private func readPackageFile(_ relativePath: String) throws -> String {
         let url = packageRoot().appendingPathComponent(relativePath)
         return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    /// Returns the text between `start` and the first `end` after it.
+    private func sourceSection(_ source: String, from start: String, to end: String) throws -> String {
+        let startRange = try XCTUnwrap(source.range(of: start), "missing \(start)")
+        let endRange = try XCTUnwrap(
+            source.range(of: end, range: startRange.upperBound..<source.endIndex),
+            "missing \(end) after \(start)"
+        )
+        return String(source[startRange.lowerBound..<endRange.lowerBound])
+    }
+
+    private func assertScheduleCalendarApplyApprovedStateDoesNotAskForApprovalAgain(
+        _ workflowSource: String
+    ) throws {
+        let card = try sourceSection(
+            workflowSource,
+            from: "private struct ScheduleCalendarApplyStatusCard: View",
+            to: "private struct ScheduleSuggestionsPanel"
+        )
+        let title = try sourceSection(card, from: "private var title: String", to: "private var reason")
+        let nextStep = try sourceSection(card, from: "private var nextStep: String", to: "private var earlierRunNextStep")
+        let approvedTitle = try sourceSection(title, from: "case .approved:", to: "case .running:")
+        let waitingTitle = try sourceSection(title, from: "case .waitingReview:", to: "case .approved:")
+        let approvedNextStep = try sourceSection(nextStep, from: "case .approved:", to: "case .running:")
+        let waitingNextStep = try sourceSection(nextStep, from: "case .waitingReview:", to: "case .approved:")
+
+        // Approved has its own heading and next action; it must not share the
+        // waiting-for-approval branch or prompt the user to approve again.
+        XCTAssertTrue(approvedTitle.contains("String(localized: \"Calendar changes are approved.\")"))
+        XCTAssertTrue(waitingTitle.contains("String(localized: \"Calendar changes are waiting for your approval.\")"))
+        XCTAssertTrue(approvedNextStep.contains(
+            "String(localized: \"No further approval is needed. The changes are added to Calendar when this item runs.\")"
+        ))
+        XCTAssertFalse(approvedNextStep.lowercased().contains("until you approve"))
+        XCTAssertFalse(approvedNextStep.contains("Pending Actions"))
+        XCTAssertTrue(waitingNextStep.contains("until you approve it in Work > Pending Actions."))
+        XCTAssertFalse(nextStep.contains("case .waitingReview, .approved:"))
+        XCTAssertFalse(title.contains("case .waitingReview, .approved:"))
+
+        // Each next step must be something that can work. A rejected draft
+        // keeps its queue ID until it changes; a deferred item is still
+        // approvable; a failed run executes actions without rollback, so it
+        // must never claim Calendar was left unchanged.
+        let rejectedNextStep = try sourceSection(nextStep, from: "case .rejected:", to: "case .deferred:")
+        let deferredNextStep = try sourceSection(nextStep, from: "case .deferred:", to: "case .failed, .needsAttention:")
+        let failedNextStep = try sourceSection(nextStep, from: "case .failed, .needsAttention:", to: "case .queueFailed:")
+        XCTAssertTrue(rejectedNextStep.contains(
+            "String(localized: \"Calendar was not changed. To try again, edit the draft and send it for approval.\")"
+        ))
+        XCTAssertTrue(deferredNextStep.contains(
+            "String(localized: \"Calendar was not changed. You can still approve it later in Work > Pending Actions.\")"
+        ))
+        XCTAssertTrue(failedNextStep.contains(
+            "String(localized: \"Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry.\")"
+        ))
+        XCTAssertFalse(failedNextStep.contains("not changed"))
+
+        // After an earlier run (failed, blocked or retried), Retry and Reject do
+        // not undo Calendar writes, so these states must not say "not changed".
+        XCTAssertTrue(nextStep.contains("if mayHaveEarlierWrites, let earlierRunNextStep {"))
+        let earlierRunNextStep = try sourceSection(
+            card,
+            from: "private var earlierRunNextStep: String? {",
+            to: "\n    }\n}"
+        )
+        XCTAssertTrue(earlierRunNextStep.contains("case .waitingReview, .deferred:\n            String(localized: \"Calendar may already have some of these blocks. Check Calendar before you approve it in Work > Pending Actions.\")"))
+        XCTAssertTrue(earlierRunNextStep.contains("case .rejected:\n            String(localized: \"Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again.\")"))
+        XCTAssertFalse(earlierRunNextStep.contains("not changed"))
+        XCTAssertFalse(earlierRunNextStep.contains("unchanged"))
+
+        let englishStrings = try readPackageFile("Sources/SuisuiApp/Resources/en.lproj/Localizable.strings")
+        let japaneseStrings = try readPackageFile("Sources/SuisuiApp/Resources/ja.lproj/Localizable.strings")
+        for key in [
+            "Calendar changes are approved.",
+            "No further approval is needed. The changes are added to Calendar when this item runs.",
+            "Calendar was not changed. To try again, edit the draft and send it for approval.",
+            "Calendar was not changed. You can still approve it later in Work > Pending Actions.",
+            "Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry.",
+            "Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again.",
+            "Calendar may already have some of these blocks. Check Calendar before you approve it in Work > Pending Actions."
+        ] {
+            XCTAssertEqual(localizableDefinitionCount(for: key, in: englishStrings), 1, key)
+            XCTAssertEqual(localizableDefinitionCount(for: key, in: japaneseStrings), 1, key)
+        }
     }
 
     private func localizableDefinitionCount(for key: String, in source: String) -> Int {
