@@ -1263,6 +1263,73 @@ final class AssistantQueueStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testPinnedBatchRejectLeavesRowsSelectedAfterTheConfirmationOpened() throws {
+        let connection = try SQLiteConnection(path: ":memory:")
+        try SQLiteMigrationRunner.migrate(connection: connection, migrations: CoreMigrations.current)
+        let store = SQLiteAssistantQueueStore(connection: connection)
+        let shown = makeItem(id: "queue-pinned-shown", state: .waitingReview, summary: "Shown")
+        let later = makeItem(id: "queue-pinned-later", state: .waitingReview, summary: "Selected later")
+        try store.save(shown)
+        let viewModel = ProjectBoardViewModel(
+            store: SQLiteProjectBoardStore(connection: connection),
+            assistantQueueStore: store
+        )
+        viewModel.load()
+        XCTAssertTrue(viewModel.setAssistantQueueSelection(id: shown.id, selected: true))
+        let pinned = viewModel.pinnedSelectedAssistantQueueItems
+        XCTAssertEqual(pinned.ids, [shown.id])
+
+        // While the confirmation is open, another item arrives and is selected.
+        try store.save(later)
+        viewModel.load()
+        XCTAssertTrue(viewModel.setAssistantQueueSelection(id: later.id, selected: true))
+
+        XCTAssertTrue(viewModel.rejectAssistantQueueItems(pinned: pinned))
+
+        XCTAssertEqual(try store.get(id: shown.id).state, .rejected)
+        XCTAssertEqual(try store.get(id: later.id).state, .waitingReview)
+        XCTAssertEqual(viewModel.assistantQueueSelectedItemIDs, [later.id])
+    }
+
+    @MainActor
+    func testPinnedBatchRejectFailsClosedWhenAPinnedRowChangedWhileConfirming() throws {
+        let connection = try SQLiteConnection(path: ":memory:")
+        try SQLiteMigrationRunner.migrate(connection: connection, migrations: CoreMigrations.current)
+        let store = SQLiteAssistantQueueStore(connection: connection)
+        let first = makeItem(id: "queue-pinned-stale-first", state: .waitingReview, summary: "First")
+        let second = makeItem(id: "queue-pinned-stale-second", state: .waitingReview, summary: "Second")
+        try store.save(first)
+        try store.save(second)
+        let viewModel = ProjectBoardViewModel(
+            store: SQLiteProjectBoardStore(connection: connection),
+            assistantQueueStore: store
+        )
+        viewModel.load()
+        XCTAssertTrue(viewModel.setAssistantQueueSelection(id: first.id, selected: true))
+        XCTAssertTrue(viewModel.setAssistantQueueSelection(id: second.id, selected: true))
+        let pinned = viewModel.pinnedSelectedAssistantQueueItems
+        XCTAssertEqual(Set(pinned.ids), [first.id, second.id])
+
+        // Another window edits the second row; it stays visible and
+        // rejectable but is no longer the version the user confirmed.
+        try store.save(makeItem(id: second.id, state: .waitingReview, summary: "Edited elsewhere"))
+        viewModel.load()
+        XCTAssertNotEqual(
+            viewModel.pinnedSelectedAssistantQueueItems.expectedRevisions[second.id],
+            pinned.expectedRevisions[second.id]
+        )
+
+        XCTAssertFalse(viewModel.rejectAssistantQueueItems(pinned: pinned))
+
+        XCTAssertEqual(try store.get(id: first.id).state, .waitingReview)
+        XCTAssertEqual(try store.get(id: second.id).state, .waitingReview)
+        XCTAssertEqual(
+            viewModel.errorMessage,
+            "This Assistant Queue item changed elsewhere. Review the latest version before acting."
+        )
+    }
+
+    @MainActor
     func testProjectBoardViewModelBatchTransitionRejectsMixedEligibilityWithoutPartialWork() throws {
         let connection = try SQLiteConnection(path: ":memory:")
         try SQLiteMigrationRunner.migrate(connection: connection, migrations: CoreMigrations.current)

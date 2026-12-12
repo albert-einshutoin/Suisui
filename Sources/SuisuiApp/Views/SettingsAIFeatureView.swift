@@ -8,6 +8,8 @@ struct SettingsAIFeatureView: View {
     @ObservedObject var settingsViewModel: AppSettingsViewModel
     let context: SettingsAIDependencies
     @Environment(\.cockpitAuthoritativeContentWidth) private var authoritativeContentWidth
+    /// API key awaiting delete confirmation; Keychain deletes are not undoable.
+    @State private var pendingSecretDeletion: StoredSecretDeletion?
 
     private var aiReadinessRows: [SettingsReadinessRow] {
         let preferredIDs: Set<String> = ["ai", "stt", "tts", "privacy", "data-location"]
@@ -43,6 +45,18 @@ struct SettingsAIFeatureView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
+        }
+        .storedSecretDeletionConfirmation($pendingSecretDeletion, perform: deleteStoredSecret)
+    }
+
+    private func deleteStoredSecret(_ secret: StoredSecretDeletion) {
+        switch secret {
+        case .openAIAPIKey: settingsViewModel.deleteOpenAIAPIKey()
+        case .anthropicAPIKey: settingsViewModel.deleteAnthropicAPIKey()
+        case .geminiAPIKey: settingsViewModel.deleteGeminiAPIKey()
+        case .groqAPIKey: settingsViewModel.deleteGroqAPIKey()
+        case .openRouterAPIKey: settingsViewModel.deleteOpenRouterAPIKey()
+        case .mcpKeychainSecret: break // Deleted from the MCP tab.
         }
     }
 
@@ -614,7 +628,7 @@ extension SettingsAIFeatureView {
             .disabled(settingsViewModel.openAIAPIKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
             Button(role: .destructive) {
-                settingsViewModel.deleteOpenAIAPIKey()
+                pendingSecretDeletion = .openAIAPIKey
             } label: {
                 Label("Delete Key", systemImage: "trash")
             }
@@ -644,7 +658,7 @@ extension SettingsAIFeatureView {
             .disabled(settingsViewModel.anthropicAPIKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
             Button(role: .destructive) {
-                settingsViewModel.deleteAnthropicAPIKey()
+                pendingSecretDeletion = .anthropicAPIKey
             } label: {
                 Label("Delete Claude Key", systemImage: "trash")
             }
@@ -680,7 +694,7 @@ extension SettingsAIFeatureView {
             .disabled(settingsViewModel.geminiAPIKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
             Button(role: .destructive) {
-                settingsViewModel.deleteGeminiAPIKey()
+                pendingSecretDeletion = .geminiAPIKey
             } label: {
                 Label("Delete Gemini Key", systemImage: "trash")
             }
@@ -721,7 +735,7 @@ extension SettingsAIFeatureView {
             .disabled(settingsViewModel.groqAPIKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
             Button(role: .destructive) {
-                settingsViewModel.deleteGroqAPIKey()
+                pendingSecretDeletion = .groqAPIKey
             } label: {
                 Label("Delete Groq Key", systemImage: "trash")
             }
@@ -843,7 +857,7 @@ extension SettingsAIFeatureView {
             .disabled(settingsViewModel.openRouterAPIKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
             Button(role: .destructive) {
-                settingsViewModel.deleteOpenRouterAPIKey()
+                pendingSecretDeletion = .openRouterAPIKey
             } label: {
                 Label("Delete OpenRouter Key", systemImage: "trash")
             }

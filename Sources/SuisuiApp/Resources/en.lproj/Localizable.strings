@@ -2404,3 +2404,34 @@
 
 "Close" = "Close";
 "Today reminder draft status is unavailable. Reload to try again." = "Today reminder draft status is unavailable. Reload to try again.";
+
+/* Destructive action confirmations (Secretary, Pending Actions). */
+"and %d more" = "and %d more";
+"Archive this session?" = "Archive this session?";
+"Archived sessions can't be resumed from the Secretary. Tasks, Projects, and pending actions it already created are kept." = "Archived sessions can't be resumed from the Secretary. Tasks, Projects, and pending actions it already created are kept.";
+"Asks for confirmation before archiving this session." = "Asks for confirmation before archiving this session.";
+"Discard this draft?" = "Discard this draft?";
+"This clears the text you typed. Tasks and Projects are not changed." = "This clears the text you typed. Tasks and Projects are not changed.";
+"Discard Draft" = "Discard Draft";
+"Approve %d reschedule suggestions?" = "Approve %d reschedule suggestions?";
+"Each suggestion is approved one by one. Nothing runs until each item passes the execution gate." = "Each suggestion is approved one by one. Nothing runs until each item passes the execution gate.";
+"Reject %d selected action?" = "Reject %d selected action?";
+"Reject %d selected actions?" = "Reject %d selected actions?";
+"Rejected actions are marked rejected and will not run. Items that can no longer be rejected are left unchanged." = "Rejected actions are marked rejected and will not run. Items that can no longer be rejected are left unchanged.";
+"Reject this action?" = "Reject this action?";
+"It is marked rejected and will not run." = "It is marked rejected and will not run.";
+/* Confirmation cancel hints, stored secret and smart list deletes. */
+"Closes this confirmation without archiving the session." = "Closes this confirmation without archiving the session.";
+"Closes this confirmation and keeps the draft." = "Closes this confirmation and keeps the draft.";
+"Closes this confirmation without rejecting the action." = "Closes this confirmation without rejecting the action.";
+"Closes this confirmation without rejecting the selected actions." = "Closes this confirmation without rejecting the selected actions.";
+"Closes this confirmation without approving any reschedules." = "Closes this confirmation without approving any reschedules.";
+"Delete the saved OpenAI API key?" = "Delete the saved OpenAI API key?";
+"Delete the saved Claude API key?" = "Delete the saved Claude API key?";
+"Delete the saved Gemini API key?" = "Delete the saved Gemini API key?";
+"Delete the saved Groq API key?" = "Delete the saved Groq API key?";
+"Delete the saved OpenRouter API key?" = "Delete the saved OpenRouter API key?";
+"Delete this MCP Keychain secret?" = "Delete this MCP Keychain secret?";
+"Suisui can't recover this value after it is deleted. To use it again, enter it again." = "Suisui can't recover this value after it is deleted. To use it again, enter it again.";
+"Delete this smart list?" = "Delete this smart list?";
+"This removes the smart list “%@”. Tasks are not changed." = "This removes the smart list “%@”. Tasks are not changed.";
