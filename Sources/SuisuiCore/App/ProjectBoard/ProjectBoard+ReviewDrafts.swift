@@ -427,14 +427,17 @@ extension ProjectBoardViewModel {
         calendar: Calendar = .current
     ) -> Bool {
         // Schedule keeps the user in place after queueing, so the outcome (or the
-        // failure reason) must be readable from Schedule itself.
+        // failure reason) must be readable from Schedule itself. Forget the
+        // previously tracked item first: otherwise a failed new request would be
+        // overwritten by that older item's state on the next queue refresh.
+        scheduleCalendarApplyQueueItemID = nil
         guard let itemID = queueScheduleDraftCalendarApply(
             sourceTranscript: sourceTranscript,
             on: referenceDate,
             calendar: calendar
         ) else {
             scheduleCalendarApplyStatus = .queueFailed(
-                reason: errorMessage ?? String(localized: "Calendar apply could not be queued.")
+                reason: errorMessage ?? String(localized: "Couldn't send the Calendar changes for approval.")
             )
             return false
         }
