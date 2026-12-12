@@ -6,7 +6,7 @@ struct OnboardingWelcomeView: View {
     private let permissionSnapshotProvider: @Sendable () -> PermissionSnapshot
     private let sampleProjectAction: OnboardingSampleProjectAction?
     private let requestCurrentLocationAuthorization: @MainActor () -> Void
-    let onCaptureToInbox: (String) -> Bool
+    let onCaptureToSecretary: (String) -> Bool
     let onOpenCalendarSettings: () -> Void
     let onTrySuisui: (OnboardingSampleProjectEnsureResult) -> Void
     let onFinish: () -> Void
@@ -30,7 +30,7 @@ struct OnboardingWelcomeView: View {
         permissionSnapshotProvider: @escaping @Sendable () -> PermissionSnapshot,
         sampleProjectAction: OnboardingSampleProjectAction? = OnboardingSampleProjectFactory.makeAction(),
         requestCurrentLocationAuthorization: @escaping @MainActor () -> Void = {},
-        onCaptureToInbox: @escaping (String) -> Bool = { _ in false },
+        onCaptureToSecretary: @escaping (String) -> Bool = { _ in false },
         onOpenCalendarSettings: @escaping () -> Void = {},
         onTrySuisui: @escaping (OnboardingSampleProjectEnsureResult) -> Void,
         onFinish: @escaping () -> Void
@@ -39,7 +39,7 @@ struct OnboardingWelcomeView: View {
         self.permissionSnapshotProvider = permissionSnapshotProvider
         self.sampleProjectAction = sampleProjectAction
         self.requestCurrentLocationAuthorization = requestCurrentLocationAuthorization
-        self.onCaptureToInbox = onCaptureToInbox
+        self.onCaptureToSecretary = onCaptureToSecretary
         self.onOpenCalendarSettings = onOpenCalendarSettings
         self.onTrySuisui = onTrySuisui
         self.onFinish = onFinish
@@ -98,11 +98,11 @@ struct OnboardingWelcomeView: View {
             firstCaptureSection
 
             HStack(spacing: SuisuiSpacing.sm) {
-                onboardingFlowPill(systemImage: "tray.fill", title: "Capture")
+                onboardingFlowPill(systemImage: "person.crop.circle", title: "Secretary")
                 flowArrow
-                onboardingFlowPill(systemImage: "sun.max.fill", title: "Today")
+                onboardingFlowPill(systemImage: "calendar", title: "Schedule")
                 flowArrow
-                onboardingFlowPill(systemImage: "checkmark.seal", title: "Complete")
+                onboardingFlowPill(systemImage: "checklist", title: "Work")
             }
             .padding(.top, SuisuiSpacing.sm)
             .accessibilityElement(children: .combine)
@@ -125,17 +125,17 @@ struct OnboardingWelcomeView: View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
             Text("Start with one capture")
                 .font(.headline)
-            Text("Capture a task, then triage it in Inbox.")
+            Text("Tell Secretary one thing to handle. You review before anything changes.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             TextField("What should Suisui remember?", text: $firstCaptureTitle)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("onboarding-first-capture-input")
-            Button("Save to Inbox", action: saveFirstCapture)
+            Button("Send to Secretary", action: sendFirstCaptureToSecretary)
                 .buttonStyle(.borderedProminent)
                 .disabled(firstCaptureTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityIdentifier("onboarding-first-capture-save")
-                .accessibilityHint("Saves this local capture and opens Inbox for triage.")
+                .accessibilityIdentifier("onboarding-first-capture-send")
+                .accessibilityHint("Opens Secretary with this text ready to send for review.")
             if let firstCaptureErrorMessage {
                 Text(verbatim: firstCaptureErrorMessage)
                     .font(.caption)
@@ -287,14 +287,14 @@ struct OnboardingWelcomeView: View {
                 }
             } label: {
                 Label(
-                    displayedPlanningState.isReady ? "Open Voice Quick Capture" : "Finish Setup Later",
+                    displayedPlanningState.isReady ? "Open Secretary" : "Finish Setup Later",
                     systemImage: displayedPlanningState.isReady ? "mic.circle" : "arrow.right.circle"
                 )
             }
-            .accessibilityIdentifier("onboarding-open-voice-command")
+            .accessibilityIdentifier("onboarding-open-secretary")
             .accessibilityHint(
                 displayedPlanningState.isReady
-                    ? "Finishes setup and opens Voice Quick Capture."
+                    ? "Finishes setup and opens Secretary."
                     : "Closes setup. You can run setup again from Settings."
             )
 
@@ -602,14 +602,14 @@ struct OnboardingWelcomeView: View {
         action()
     }
 
-    private func saveFirstCapture() {
+    private func sendFirstCaptureToSecretary() {
         let title = firstCaptureTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else {
             return
         }
         saveTodayPreferencesThen {
-            guard onCaptureToInbox(title) else {
-                firstCaptureErrorMessage = localizedDisplay("Could not save this capture to Inbox.")
+            guard onCaptureToSecretary(title) else {
+                firstCaptureErrorMessage = localizedDisplay("Could not hand this capture to Secretary.")
                 return
             }
             firstCaptureErrorMessage = nil

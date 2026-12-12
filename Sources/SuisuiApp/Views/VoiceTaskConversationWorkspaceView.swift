@@ -334,7 +334,10 @@ private struct VoiceTaskConversationComposer: View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
             if isRecording || isTranscribing {
                 HStack(spacing: SuisuiSpacing.sm) {
-                    VoiceConversationInputLevelMeter(meter: viewModel.inputLevelMeter)
+                    VoiceInputLevelMeter(
+                        meter: viewModel.inputLevelMeter,
+                        accessibilityIdentifier: "voice-conversation-input-level-meter"
+                    )
                     Label(
                         isRecording ? "Recording" : "Transcribing",
                         systemImage: isRecording ? "mic.fill" : "waveform"
@@ -345,6 +348,25 @@ private struct VoiceTaskConversationComposer: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("voice-conversation-recording-status")
+            }
+
+            if viewModel.isConversationReadoutPlaying {
+                Button {
+                    viewModel.stopConversationReadout()
+                } label: {
+                    Label("Stop speaking", systemImage: "stop.circle")
+                }
+                .accessibilityHint("Stops the short voice response without changing the reviewed proposal.")
+                .accessibilityIdentifier("voice-conversation-stop-readout")
+            }
+
+            if let error = viewModel.conversationReadoutError {
+                Label(
+                    localizedDisplay("Audio unavailable: %@", error),
+                    systemImage: "speaker.slash"
+                )
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("voice-conversation-readout-error")
             }
 
             TextField(
@@ -361,6 +383,9 @@ private struct VoiceTaskConversationComposer: View {
                         if viewModel.clarificationQuestion == nil {
                             viewModel.updateDraftText(value)
                         } else {
+                            if viewModel.phase == .recording || viewModel.phase == .transcribing {
+                                viewModel.cancelCurrentVoiceInput()
+                            }
                             clarificationAnswer = value
                         }
                     }
@@ -389,6 +414,8 @@ private struct VoiceTaskConversationComposer: View {
                 Button("Cancel") {
                     if viewModel.clarificationQuestion != nil {
                         viewModel.cancelClarification()
+                    } else {
+                        viewModel.cancelCurrentVoiceInput()
                     }
                     clarificationAnswer = ""
                     viewModel.updateDraftText("")
@@ -438,41 +465,6 @@ private struct VoiceTaskConversationComposer: View {
     private func recordingOutputURL() -> URL {
         FileManager.default.temporaryDirectory
             .appendingPathComponent("suisui-conversation-\(UUID().uuidString).m4a")
-    }
-}
-
-private struct VoiceConversationInputLevelMeter: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ObservedObject var meter: MicrophoneInputLevelMeter
-
-    private static let barThresholds: [Double] = [0.05, 0.2, 0.4, 0.6, 0.8]
-
-    var body: some View {
-        Group {
-            if reduceMotion {
-                Text("Recording")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tint)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(SuisuiSurface.groupedContent, in: Capsule())
-            } else {
-                HStack(alignment: .bottom, spacing: 3) {
-                    ForEach(Array(Self.barThresholds.enumerated()), id: \.offset) { index, threshold in
-                        Capsule()
-                            .fill(meter.inputLevel >= threshold ? AnyShapeStyle(.tint) : SuisuiSurface.groupedContent)
-                            .frame(width: 4, height: 8 + CGFloat(index) * 3)
-                    }
-                }
-                .animation(
-                    SuisuiMotion.animation(duration: SuisuiMotion.quick, reduceMotion: reduceMotion),
-                    value: meter.inputLevel
-                )
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Microphone input level")
-        .accessibilityIdentifier("voice-conversation-input-level-meter")
     }
 }
 

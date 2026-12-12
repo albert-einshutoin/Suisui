@@ -17,10 +17,6 @@ BUNDLE_IDENTIFIER="${BUNDLE_IDENTIFIER:?BUNDLE_IDENTIFIER is required}"
 APP_BUNDLE="$ROOT_DIR/dist/$APP_NAME.app"
 APP_BINARY="$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 AX_HELPERS="${AX_HELPERS:-$ROOT_DIR/script/ui_accessibility_smoke_helpers.sh}"
-AX_CONTROL_STATE_HELPER="${AX_CONTROL_STATE_HELPER:-$ROOT_DIR/script/ui_evidence_ax_control_state.swift}"
-AX_TEXT_INPUT_HELPER="${AX_TEXT_INPUT_HELPER:-$ROOT_DIR/script/ui_evidence_ax_text_input.swift}"
-AX_TEXT_MARKER_HELPER="${AX_TEXT_MARKER_HELPER:-$ROOT_DIR/script/ui_evidence_ax_text_marker.swift}"
-AX_PRESS_ELEMENT_HELPER="${AX_PRESS_ELEMENT_HELPER:-$ROOT_DIR/script/ui_evidence_ax_press_element.swift}"
 TIMEOUT_SECONDS="${SUISUI_RUNTIME_VOICE_REVIEW_TIMEOUT_SECONDS:-35}"
 AX_ATTEMPT_SECONDS="${SUISUI_RUNTIME_VOICE_REVIEW_AX_ATTEMPT_SECONDS:-5}"
 KEEP_DATABASE="${SUISUI_RUNTIME_VOICE_REVIEW_KEEP_DATABASE:-0}"
@@ -109,7 +105,6 @@ on run argv
     set matchingProcesses to application processes whose unix id is appPID
     if (count of matchingProcesses) is 0 then error "pid-owned process missing"
     set targetProcess to item 1 of matchingProcesses
-    set foundMatchingControl to false
     tell targetProcess
       set frontmost to true
       repeat with windowIndex from 1 to count of windows
@@ -130,10 +125,7 @@ APPLESCRIPT
 wait_for_voice_window() {
   ax_wait_for_pid_owned_window "$APP_NAME" "$app_pid" "" \
     "$TIMEOUT_SECONDS" "" "$APP_BINARY"
-  # The normal product route is Voice Quick Capture. The image-only tab marker
-  # is not exposed consistently by AppKit AX, while the capture zone owns the
-  # stable interactive subtree used by the runtime smoke.
-  ax_wait_for_ax_identifier "$APP_NAME" "voice-command-capture-zone" \
+  ax_wait_for_ax_identifier "$APP_NAME" "voice-command-root" \
     "$TIMEOUT_SECONDS" "$ROOT_DIR" "$tmp_dir/voice-ready.probe" "" "$app_pid"
 }
 
@@ -171,6 +163,12 @@ APPLESCRIPT
 launch_app_for_voice_review() {
   local locale="$1"
   local width="$2"
+  local apple_languages apple_locale
+  case "$locale" in
+    english) apple_languages='(en)'; apple_locale=en_US ;;
+    japanese) apple_languages='(ja)'; apple_locale=ja_JP ;;
+    *) echo "BLOCKER: unsupported Voice runtime locale: $locale" >&2; return 2 ;;
+  esac
   terminate_app
   database_path="$tmp_dir/Suisui-runtime-voice-review-$locale.sqlite"
   settings_suite_name="$BUNDLE_IDENTIFIER.runtime-voice-review.$locale.$(/usr/bin/uuidgen | tr '[:upper:]' '[:lower:]')"
@@ -180,7 +178,8 @@ launch_app_for_voice_review() {
     SUISUI_APP_SETTINGS_SUITE_NAME="$settings_suite_name" \
     SUISUI_OPEN_VOICE_COMMAND_ON_LAUNCH=1 \
     SUISUI_LANGUAGE_PREFERENCE="$locale" \
-    "$APP_BINARY" -ApplePersistenceIgnoreState YES &
+    "$APP_BINARY" -ApplePersistenceIgnoreState YES \
+      -AppleLanguages "$apple_languages" -AppleLocale "$apple_locale" &
   app_launch_pid=$!
   app_launch_identity="$(ax_wait_for_owned_process_identity "$app_launch_pid" "$APP_BINARY" 3)" || {
     echo "BLOCKER: Voice launch identity could not be established" >&2
@@ -207,10 +206,16 @@ setTextAreaContaining() {
 
   while true; do
     ax_process_matches_identity "$app_pid" "$APP_BINARY" "$app_identity" || return 1
-    if /usr/bin/swift "$AX_TEXT_INPUT_HELPER" "$app_pid" "$fragment" "$text_value"; then
+    local attempt_output="$tmp_dir/set-text.$$.out"
+    "$tmp_dir/ax-text-input" "$app_pid" "$fragment" "$text_value" >"$attempt_output" 2>&1 &
+    local osascript_pid=$!
+    if wait_for_osascript_attempt "$osascript_pid"; then
+      cat "$attempt_output"
+      rm -f "$attempt_output"
       sleep 1
       return 0
     fi
+    rm -f "$attempt_output"
     ax_process_matches_identity "$app_pid" "$APP_BINARY" "$app_identity" || return 1
     if [[ "$SECONDS" -ge "$deadline" ]]; then
       echo "BLOCKER: failed to set AX text area: $fragment" >&2
@@ -225,9 +230,16 @@ pressControlContaining() {
   local deadline=$((SECONDS + TIMEOUT_SECONDS))
   while true; do
     ax_process_matches_identity "$app_pid" "$APP_BINARY" "$app_identity" || return 1
-    if /usr/bin/swift "$AX_PRESS_ELEMENT_HELPER" "$app_pid" "$fragment" >/dev/null 2>&1; then
+    local attempt_output="$tmp_dir/press-control.$$.out"
+    "$tmp_dir/ax-press-element" "$app_pid" "$fragment" >"$attempt_output" 2>&1 &
+    local osascript_pid=$!
+    if wait_for_osascript_attempt "$osascript_pid"; then
+      cat "$attempt_output"
+      rm -f "$attempt_output"
       return 0
     fi
+    cat "$attempt_output" >&2
+    rm -f "$attempt_output"
     ax_process_matches_identity "$app_pid" "$APP_BINARY" "$app_identity" || return 1
     if [[ "$SECONDS" -ge "$deadline" ]]; then
       echo "BLOCKER: failed to press control in AX tree: $fragment" >&2
@@ -243,9 +255,51 @@ waitForControlEnabledState() {
   local deadline=$((SECONDS + TIMEOUT_SECONDS))
   while true; do
     ax_process_matches_identity "$app_pid" "$APP_BINARY" "$app_identity" || return 1
-    if /usr/bin/swift "$AX_CONTROL_STATE_HELPER" "$app_pid" "$fragment" "$expected_enabled" >/dev/null 2>&1; then
+    local attempt_output="$tmp_dir/control-state.$$.out"
+    /usr/bin/osascript - "$app_pid" "$fragment" "$expected_enabled" <<'APPLESCRIPT' >"$attempt_output" 2>&1 &
+on run argv
+  set appPID to (item 1 of argv) as integer
+  set fragment to item 2 of argv
+  set expectedEnabled to item 3 of argv
+  tell application "System Events"
+    set matchingProcesses to application processes whose unix id is appPID
+    if (count of matchingProcesses) is 0 then error "pid-owned process missing"
+    set targetProcess to item 1 of matchingProcesses
+    tell targetProcess
+      repeat with windowIndex from 1 to count of windows
+        set currentWindow to window windowIndex
+        set axItems to entire contents of currentWindow
+        repeat with axItem in axItems
+          set itemRole to ""
+          try
+            set itemRole to role of axItem as text
+          end try
+          if itemRole is "AXButton" then
+            set itemIdentifier to ""
+            try
+              set itemIdentifier to value of attribute "AXIdentifier" of axItem as text
+            end try
+            if itemIdentifier contains fragment then
+              set isEnabled to enabled of axItem as boolean
+              if (expectedEnabled is "true" and isEnabled) or (expectedEnabled is "false" and not isEnabled) then
+                return "matched"
+              end if
+              error "control enabled state did not match"
+            end if
+          end if
+        end repeat
+      end repeat
+    end tell
+  end tell
+  error "control signal not found: " & fragment
+end run
+APPLESCRIPT
+    local osascript_pid=$!
+    if wait_for_osascript_attempt "$osascript_pid"; then
+      rm -f "$attempt_output"
       return 0
     fi
+    rm -f "$attempt_output"
     ax_process_matches_identity "$app_pid" "$APP_BINARY" "$app_identity" || return 1
     if [[ "$SECONDS" -ge "$deadline" ]]; then
       echo "BLOCKER: control '$fragment' did not reach enabled=$expected_enabled" >&2
@@ -260,11 +314,16 @@ waitForTextContaining() {
   local deadline=$((SECONDS + TIMEOUT_SECONDS))
   while true; do
     ax_process_matches_identity "$app_pid" "$APP_BINARY" "$app_identity" || return 1
-    if /usr/bin/swift "$AX_TEXT_MARKER_HELPER" "$app_pid" "$fragment" >/dev/null 2>&1; then
+    local attempt_output="$tmp_dir/wait-text.$$.out"
+    "$tmp_dir/ax-marker" "$APP_NAME" "voice-command-root" "$fragment" "$app_pid" >"$attempt_output" 2>&1 &
+    local osascript_pid=$!
+    if wait_for_osascript_attempt "$osascript_pid"; then
+      rm -f "$attempt_output"
       return 0
     fi
     ax_process_matches_identity "$app_pid" "$APP_BINARY" "$app_identity" || return 1
     if [[ "$SECONDS" -ge "$deadline" ]]; then
+      cat "$attempt_output" >&2
       echo "BLOCKER: Voice Command window did not expose text: $fragment" >&2
       return 1
     fi
@@ -317,9 +376,23 @@ APPLESCRIPT
 run_voice_readiness_matrix() {
   local locale="$1"
   local width="$2"
+  local record_label
+  local hands_free_label
+  local provider_label
+  local privacy_label
 
   case "$locale" in
-    english|japanese)
+    english)
+      record_label="Record once"
+      hands_free_label="Hands-free mode"
+      provider_label="Speech provider: OpenAI Transcribe"
+      privacy_label="Audio is processed by the selected speech-to-text provider only while Hands-free mode is listening."
+      ;;
+    japanese)
+      record_label="1回録音"
+      hands_free_label="ハンズフリーモード"
+      provider_label="音声認識プロバイダー: OpenAI Transcribe"
+      privacy_label="音声はハンズフリーモードで待ち受けている間だけ、選択中の音声認識プロバイダーで処理されます。"
       ;;
     *)
       echo "BLOCKER: unsupported Voice runtime locale: $locale" >&2
@@ -329,12 +402,10 @@ run_voice_readiness_matrix() {
 
   launch_app_for_voice_review "$locale" "$width"
   waitForVoiceWindowSize "$width"
-  # Localized prose is covered by source-level localization checks. Runtime
-  # readiness follows the stable AX identifiers so duplicate SwiftUI text
-  # representations cannot make an otherwise usable route fail closed.
-  waitForTextContaining "voice-command-capture-zone"
-  waitForTextContaining "voice-agent-panel"
-  waitForTextContaining "voice-hands-free-provider-privacy"
+  waitForTextContaining "$record_label"
+  waitForTextContaining "$hands_free_label"
+  waitForTextContaining "$provider_label"
+  waitForTextContaining "$privacy_label"
   setTextAreaContaining "voice-command-input" "   "
   waitForControlEnabledState "voice-command-generate-plan" "false"
   setTextAreaContaining "voice-command-input" "Create a task called Runtime Voice Review Smoke."
@@ -405,6 +476,10 @@ SQL
 }
 
 printf "== Runtime voice review smoke ==\n"
+swiftc "$ROOT_DIR/script/ui_evidence_ax_scroll_to.swift" -o "$tmp_dir/ax-scroll-to"
+swiftc "$ROOT_DIR/script/ui_evidence_ax_press_element.swift" -o "$tmp_dir/ax-press-element"
+swiftc "$ROOT_DIR/script/ui_evidence_ax_text_input.swift" -o "$tmp_dir/ax-text-input"
+swiftc "$ROOT_DIR/script/ui_evidence_ax_marker_check.swift" -o "$tmp_dir/ax-marker"
 ./script/build_and_run.sh --build-only
 
 if [[ ! -d "$APP_BUNDLE" ]]; then
@@ -426,18 +501,20 @@ if [[ -z "$planning_initial_project_count" ]]; then
 fi
 printf "OK: Generate Plan stayed disabled for whitespace and enabled for a valid draft\n"
 pressControlContaining "voice-command-generate-plan"
-waitForTextContaining "The AI provider rejected the configured API key."
-
-wait_for_sql_value "1" "planning audit started" "SELECT count(*) FROM audit_logs WHERE category='planning' AND action='generate_plan' AND status='started';"
-wait_for_sql_value "1" "planning audit failed" "SELECT count(*) FROM audit_logs WHERE category='planning' AND action='generate_plan' AND status='failed' AND metadata_json LIKE '%The AI provider rejected the configured API key.%';"
-verify_sql_value "0" "planning audit succeeded" "SELECT count(*) FROM audit_logs WHERE category='planning' AND action='generate_plan' AND status='succeeded';"
+wait_for_sql_value "1" "local triage proposal awaiting Review" "SELECT count(*) FROM assistant_queue_items WHERE state='waitingReview' AND payload_kind='action_plan' AND approval_json IS NULL;"
+verify_sql_value "0" "frontier calls for deterministic input" "SELECT count(*) FROM audit_logs WHERE category='planning' AND action='generate_plan';"
 verify_sql_value "0" "task writes before approval" "SELECT count(*) FROM tasks;"
-verify_sql_value "$planning_initial_project_count" "project count unchanged after rejected planning" "SELECT count(*) FROM projects;"
+verify_sql_value "$planning_initial_project_count" "project count unchanged before approval" "SELECT count(*) FROM projects;"
 verify_sql_value "0" "review execution before approval" "SELECT count(*) FROM audit_logs WHERE category='review' OR action LIKE 'execution.%';"
+"$tmp_dir/ax-scroll-to" "$APP_NAME" "voice-assistant-queue-reject" "$app_pid"
+pressControlContaining "voice-assistant-queue-reject"
+wait_for_sql_value "1" "local proposal rejected" "SELECT count(*) FROM assistant_queue_items WHERE state='rejected' AND payload_kind='action_plan';"
+verify_sql_value "0" "task writes after Reject" "SELECT count(*) FROM tasks;"
 
-printf "OK: runtime voice review smoke verified fail-closed planning audit and no pre-approval writes\n"
+printf "OK: runtime voice review smoke verified Local Triage to Review and no pre-approval writes\n"
 
 seed_daily_planning_task
+"$tmp_dir/ax-scroll-to" "$APP_NAME" "voice-command-input" "$app_pid"
 setTextAreaContaining "voice-command-input" "Open Today Review and start the recommended task"
 pressControlContaining "voice-command-generate-plan"
 wait_for_sql_value \
@@ -469,11 +546,11 @@ verify_sql_value \
   "daily planning review execution before approval" \
   "SELECT count(*) FROM audit_logs WHERE category='review' OR action LIKE 'execution.%';"
 verify_sql_value \
-  "1" \
+  "0" \
   "planning audit did not start again for local Daily Planning handoff" \
   "SELECT count(*) FROM audit_logs WHERE category='planning' AND action='generate_plan' AND status='started';"
 verify_sql_value \
-  "1" \
+  "0" \
   "planning audit failure count unchanged after local Daily Planning handoff" \
   "SELECT count(*) FROM audit_logs WHERE category='planning' AND action='generate_plan' AND status='failed';"
 verify_sql_value \
@@ -512,7 +589,7 @@ verify_sql_value \
   "move-to-today review execution before approval" \
   "SELECT count(*) FROM audit_logs WHERE category='review' OR action LIKE 'execution.%';"
 verify_sql_value \
-  "1" \
+  "0" \
   "planning audit did not start again for move-to-today local Daily Planning handoff" \
   "SELECT count(*) FROM audit_logs WHERE category='planning' AND action='generate_plan' AND status='started';"
 
@@ -550,7 +627,7 @@ verify_sql_value \
   "defer review execution before approval" \
   "SELECT count(*) FROM audit_logs WHERE category='review' OR action LIKE 'execution.%';"
 verify_sql_value \
-  "1" \
+  "0" \
   "planning audit did not start again for defer local Daily Planning handoff" \
   "SELECT count(*) FROM audit_logs WHERE category='planning' AND action='generate_plan' AND status='started';"
 
@@ -589,7 +666,7 @@ verify_sql_value \
   "split review execution before approval" \
   "SELECT count(*) FROM audit_logs WHERE category='review' OR action LIKE 'execution.%';"
 verify_sql_value \
-  "1" \
+  "0" \
   "planning audit did not start again for split local Daily Planning handoff" \
   "SELECT count(*) FROM audit_logs WHERE category='planning' AND action='generate_plan' AND status='started';"
 

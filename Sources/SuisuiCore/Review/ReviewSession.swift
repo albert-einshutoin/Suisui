@@ -217,6 +217,13 @@ public struct ReviewSession: Equatable, Sendable {
         items.filter(\.isEnabled)
     }
 
+    public var requiresReconciliation: Bool {
+        items.contains { item in
+            guard case .string(let state)? = item.result?.output["journalState"] else { return false }
+            return ["prepared", "started", "unknown"].contains(state)
+        }
+    }
+
     public var requiresApproval: Bool {
         items.contains { $0.isEnabled && $0.editedAction.riskLevel >= .write }
     }
@@ -229,11 +236,11 @@ public struct ReviewSession: Equatable, Sendable {
     }
 
     public var canApprove: Bool {
-        approvalState == .pending
+        approvalState == .pending && !requiresReconciliation
     }
 
     public var canExecute: Bool {
-        guard !enabledItems.isEmpty else {
+        guard !requiresReconciliation, !enabledItems.isEmpty else {
             return false
         }
 
@@ -268,6 +275,7 @@ public struct ReviewSession: Equatable, Sendable {
     }
 
     public mutating func setActionEnabled(id: String, _ isEnabled: Bool) {
+        guard !requiresReconciliation else { return }
         guard let index = items.firstIndex(where: { $0.id == id }) else {
             return
         }
@@ -277,6 +285,7 @@ public struct ReviewSession: Equatable, Sendable {
     }
 
     public mutating func editActionArguments(id: String, arguments: [String: JSONValue]) {
+        guard !requiresReconciliation else { return }
         guard let index = items.firstIndex(where: { $0.id == id }) else {
             return
         }
@@ -290,6 +299,7 @@ public struct ReviewSession: Equatable, Sendable {
     }
 
     public mutating func updateStringArgument(id: String, key: String, value: String) {
+        guard !requiresReconciliation else { return }
         guard let index = items.firstIndex(where: { $0.id == id }) else {
             return
         }
@@ -303,6 +313,7 @@ public struct ReviewSession: Equatable, Sendable {
     }
 
     public mutating func resetAction(id: String) {
+        guard !requiresReconciliation else { return }
         guard let index = items.firstIndex(where: { $0.id == id }) else {
             return
         }
@@ -321,6 +332,9 @@ public struct ReviewSession: Equatable, Sendable {
         validity: TimeInterval = 300,
         nonce: UUID = UUID()
     ) throws -> ApprovedExecution {
+        guard !requiresReconciliation else {
+            throw ReviewSessionError.approvalBlocked("Execution outcome is unknown. Reconcile it before retrying.")
+        }
         switch approvalState {
         case .pending:
             guard validity > 0 else {
@@ -559,6 +573,9 @@ private extension String {
         case "projectid": "Project"
         case "taskid": "Task"
         case "calendarid": "Calendar"
+        case "calendaridentifier": "Calendar"
+        case "proposalid": "Proposal"
+        case "timezoneidentifier": "Timezone"
         case "remindername", "listname": "List"
         case "path", "filepath": "File"
         case "directory", "directorypath": "Folder"
@@ -576,7 +593,7 @@ private extension String {
         case "dueat", "duedate", "due", "startat", "starttime", "endat",
              "endtime", "scheduledat", "completedat", "remindat":
             .timestamp
-        case "projectid", "taskid", "calendarid", "eventid", "id":
+        case "projectid", "taskid", "calendarid", "calendaridentifier", "proposalid", "eventid", "id":
             .identifier
         case "title", "name", "summary", "detail", "details", "notes", "body",
              "content", "message", "subject":
@@ -595,7 +612,7 @@ private extension String {
             1
         // Internal row ids answer "which record" but never "what will happen",
         // so they sort behind every human-meaningful field.
-        case "projectid", "taskid", "calendarid", "eventid", "id":
+        case "projectid", "taskid", "calendarid", "calendaridentifier", "proposalid", "eventid", "id":
             3
         default:
             2

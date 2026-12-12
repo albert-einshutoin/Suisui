@@ -538,19 +538,14 @@ final class TaskAutoExecutionPolicyTests: XCTestCase {
 
         let request = try TaskAutoExecutionPlanningRequestBuilder().makePlanningRequest(
             decision: decision,
-            settings: .init(
-                isEnabled: true,
-                mode: .reviewOnly,
-                cadence: .daily,
-                maxTasksPerRun: 4,
-                dailyLLMCallLimit: 6,
-                lookaheadHours: 72,
-                urgentReviewCooldownMinutes: 30
-            ),
+            settings: JSONDecoder().decode(TaskAutoExecutionSettings.self, from: Data(#"{"isEnabled":true,"mode":"autoCreateLowRisk","cadence":"daily","maxTasksPerRun":4,"dailyLLMCallLimit":6,"lookaheadHours":72,"urgentReviewCooldownMinutes":30}"#.utf8)),
             referenceDate: referenceDate,
             timeZoneIdentifier: "UTC"
         )
 
+        XCTAssertTrue(request.userInput.contains("Automation mode: reviewOnly"))
+        XCTAssertTrue(request.userInput.contains(#""mode" : "reviewOnly""#))
+        XCTAssertFalse(request.userInput.contains("autoCreateLowRisk"))
         XCTAssertTrue(request.userInput.contains("cadence: daily"))
         XCTAssertTrue(request.userInput.contains("maxTasksPerRun: 4"))
         XCTAssertTrue(request.userInput.contains("dailyLLMCallLimit: 6"))
@@ -1091,6 +1086,50 @@ final class TaskAutoExecutionPolicyTests: XCTestCase {
         XCTAssertEqual(settings.urgentReviewCooldownMinutes, 60)
         XCTAssertEqual(settings.normalized.urgentReviewCooldownMinutes, 60)
         XCTAssertTrue(settings.validationIssues().isEmpty)
+    }
+
+    // MARK: - Retired autoCreateLowRisk mode (#629)
+
+    func testTaskAutoExecutionSettingsDecodeRetiredAutoCreateModeAsReviewOnly() throws {
+        let settings = TaskAutoExecutionSettings(
+            isEnabled: true,
+            mode: .reviewOnly,
+            cadence: .daily,
+            maxTasksPerRun: 4,
+            dailyLLMCallLimit: 8,
+            lookaheadHours: 24,
+            urgentReviewCooldownMinutes: 30
+        )
+
+        let data = try JSONEncoder().encode(settings)
+        let legacyJSON = try XCTUnwrap(String(data: data, encoding: .utf8))
+            .replacingOccurrences(of: "reviewOnly", with: "autoCreateLowRisk")
+        let decoded = try JSONDecoder().decode(TaskAutoExecutionSettings.self, from: Data(legacyJSON.utf8))
+
+        XCTAssertEqual(decoded, settings)
+        XCTAssertEqual(decoded.mode, .reviewOnly)
+        let saved = try XCTUnwrap(String(data: JSONEncoder().encode(decoded), encoding: .utf8))
+        XCTAssertFalse(saved.contains("autoCreateLowRisk"))
+        XCTAssertTrue(saved.contains("reviewOnly"))
+    }
+
+    func testTaskAutoExecutionSettingsDecodePayloadWithoutModeKeyAsReviewOnly() throws {
+        let legacyJSON = """
+        {"isEnabled":true,"cadence":"manual","maxTasksPerRun":3,"dailyLLMCallLimit":6,"lookaheadHours":48}
+        """
+        let decoded = try JSONDecoder().decode(TaskAutoExecutionSettings.self, from: Data(legacyJSON.utf8))
+
+        XCTAssertEqual(decoded.mode, .reviewOnly)
+        XCTAssertEqual(decoded.urgentReviewCooldownMinutes, 60)
+    }
+
+    func testTaskAutoExecutionModeRejectsUnknownRawValue() {
+        XCTAssertThrowsError(try JSONDecoder().decode(TaskAutoExecutionMode.self, from: Data(#""unknownMode""#.utf8)))
+    }
+
+    func testTaskAutoExecutionModeExposesReviewOnlyLabelAndSingleCase() {
+        XCTAssertEqual(TaskAutoExecutionMode.reviewOnly.label, "Review before execution")
+        XCTAssertEqual(TaskAutoExecutionMode.allCases, [.reviewOnly])
     }
 
     func testTaskAutomationFrequencyControlDocumentsManualScheduledBoundary() throws {
