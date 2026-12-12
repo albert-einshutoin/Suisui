@@ -2430,6 +2430,8 @@
 "Calendar is being updated with the approved changes." = "Calendar is being updated with the approved changes.";
 "Review the new blocks in your Calendar." = "Review the new blocks in your Calendar.";
 "Calendar was not changed. To try again, edit the draft and send it for approval." = "Calendar was not changed. To try again, edit the draft and send it for approval.";
+"Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again." = "Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again.";
+"Calendar may already have some of these blocks. Check Calendar before you approve it in Work > Pending Actions." = "Calendar may already have some of these blocks. Check Calendar before you approve it in Work > Pending Actions.";
 "Calendar was not changed. You can still approve it later in Work > Pending Actions." = "Calendar was not changed. You can still approve it later in Work > Pending Actions.";
 "Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry." = "Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry.";
 "Calendar was not changed. Fix the issue above, then try again." = "Calendar was not changed. Fix the issue above, then try again.";

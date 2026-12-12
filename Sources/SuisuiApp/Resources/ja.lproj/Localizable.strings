@@ -2430,6 +2430,8 @@
 "Calendar is being updated with the approved changes." = "承認された内容でカレンダーを更新しています。";
 "Review the new blocks in your Calendar." = "カレンダーで追加された予定を確認してください。";
 "Calendar was not changed. To try again, edit the draft and send it for approval." = "カレンダーは変更されていません。やり直すには、下書きを編集してから承認に回してください。";
+"Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again." = "カレンダーにはこの予定の一部がすでに追加されている可能性があります。下書きを編集して再送する前に、カレンダーを確認してください。";
+"Calendar may already have some of these blocks. Check Calendar before you approve it in Work > Pending Actions." = "カレンダーにはこの予定の一部がすでに追加されている可能性があります。仕事 > 保留中のアクションで承認する前に、カレンダーを確認してください。";
 "Calendar was not changed. You can still approve it later in Work > Pending Actions." = "カレンダーは変更されていません。あとから仕事 > 保留中のアクションで承認できます。";
 "Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry." = "カレンダーが一部だけ更新されている可能性があります。再試行する前に、仕事 > 保留中のアクションで変更内容を確認してください。";
 "Calendar was not changed. Fix the issue above, then try again." = "カレンダーは変更されていません。上の問題を解決してから、もう一度お試しください。";

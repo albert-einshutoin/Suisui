@@ -439,6 +439,7 @@ extension ProjectBoardViewModel {
             scheduleCalendarApplyStatus = .queueFailed(
                 reason: errorMessage ?? String(localized: "Couldn't send the Calendar changes for approval.")
             )
+            scheduleCalendarApplyMayHaveEarlierWrites = false
             return false
         }
         scheduleCalendarApplyQueueItemID = itemID
@@ -455,9 +456,35 @@ extension ProjectBoardViewModel {
         guard let item = try? assistantQueueStore.get(id: itemID) else {
             scheduleCalendarApplyQueueItemID = nil
             scheduleCalendarApplyStatus = nil
+            scheduleCalendarApplyMayHaveEarlierWrites = false
             return
         }
         scheduleCalendarApplyStatus = Self.scheduleCalendarApplyStatus(for: item)
+        scheduleCalendarApplyMayHaveEarlierWrites = scheduleCalendarApplyItemHasEarlierRun(item)
+    }
+
+    /// Actions run in order without rollback, so any earlier run may have
+    /// written blocks. blockingReason survives rejecting a failed or blocked
+    /// run, but Retry clears it; the run's receipt is the evidence that remains.
+    /// If receipts can't be read, assume a run happened rather than promise
+    /// that Calendar is unchanged.
+    private func scheduleCalendarApplyItemHasEarlierRun(_ item: AssistantQueueItem) -> Bool {
+        if item.blockingReason != nil {
+            return true
+        }
+        guard let executionReceiptStore else {
+            return false
+        }
+        do {
+            return try !executionReceiptStore.list(
+                referenceKind: .assistantQueue,
+                referenceID: item.id,
+                visibleSurface: .assistantQueue,
+                limit: 1
+            ).isEmpty
+        } catch {
+            return true
+        }
     }
 
     static func scheduleCalendarApplyStatus(for item: AssistantQueueItem) -> ScheduleCalendarApplyStatus {

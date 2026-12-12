@@ -362,7 +362,10 @@ struct ScheduleWorkflowView: View {
             scheduleWorkflowControls
             // Shown in every mode so the queued proposal outcome stays on Schedule.
             if let status = viewModel.scheduleCalendarApplyStatus {
-                ScheduleCalendarApplyStatusCard(status: status)
+                ScheduleCalendarApplyStatusCard(
+                    status: status,
+                    mayHaveEarlierWrites: viewModel.scheduleCalendarApplyMayHaveEarlierWrites
+                )
             }
         }
         .padding(10)
@@ -2797,6 +2800,7 @@ private struct ScheduleDraftApprovalControls: View {
 
 private struct ScheduleCalendarApplyStatusCard: View {
     let status: ScheduleCalendarApplyStatus
+    let mayHaveEarlierWrites: Bool
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -2828,7 +2832,9 @@ private struct ScheduleCalendarApplyStatusCard: View {
         switch status {
         case .failed, .needsAttention, .queueFailed:
             true
-        case .waitingReview, .approved, .running, .applied, .rejected, .deferred:
+        case .waitingReview, .rejected, .deferred:
+            mayHaveEarlierWrites
+        case .approved, .running, .applied:
             false
         }
     }
@@ -2837,7 +2843,8 @@ private struct ScheduleCalendarApplyStatusCard: View {
         switch status {
         case .applied: "checkmark.circle"
         case .failed, .needsAttention, .queueFailed: "exclamationmark.triangle"
-        case .waitingReview, .approved, .running, .rejected, .deferred: "lock.shield"
+        case .waitingReview, .rejected, .deferred: isProblem ? "exclamationmark.triangle" : "lock.shield"
+        case .approved, .running: "lock.shield"
         }
     }
 
@@ -2865,7 +2872,10 @@ private struct ScheduleCalendarApplyStatusCard: View {
     }
 
     private var nextStep: String {
-        switch status {
+        if mayHaveEarlierWrites, let earlierRunNextStep {
+            return earlierRunNextStep
+        }
+        return switch status {
         case .waitingReview:
             String(localized: "Calendar is unchanged until you approve it in Work > Pending Actions.")
         case .approved:
@@ -2887,6 +2897,20 @@ private struct ScheduleCalendarApplyStatusCard: View {
             String(localized: "Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry.")
         case .queueFailed:
             String(localized: "Calendar was not changed. Fix the issue above, then try again.")
+        }
+    }
+
+    /// An earlier run (failed, blocked, or retried) may already have written
+    /// blocks, and neither Retry nor Reject undoes them. These states must not
+    /// say Calendar is unchanged, or resending could create duplicates.
+    private var earlierRunNextStep: String? {
+        switch status {
+        case .waitingReview, .deferred:
+            String(localized: "Calendar may already have some of these blocks. Check Calendar before you approve it in Work > Pending Actions.")
+        case .rejected:
+            String(localized: "Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again.")
+        case .approved, .running, .applied, .failed, .needsAttention, .queueFailed:
+            nil
         }
     }
 }
