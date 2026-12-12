@@ -641,17 +641,12 @@ private struct AssistantQueueRow: View {
         }
     }
 
-    /// The pre-confirmation Reject effect. It uses the revision captured when
-    /// Reject was chosen, so a row that changed while the confirmation was open
-    /// fails the store's revision gate instead of rejecting unseen content.
     private func confirmReject() {
-        guard let mutationRevision = pendingRejectRevision else {
-            return
-        }
+        guard let revision = pendingRejectRevision else { return }
         pendingRejectRevision = nil
         _ = viewModel.rejectAssistantQueueItem(
             id: row.id,
-            expectedMutationRevision: mutationRevision
+            expectedMutationRevision: revision
         )
     }
 

@@ -1402,9 +1402,11 @@ final class AppExperienceSourceTests: XCTestCase {
                 range: rejectCase.upperBound..<secondarySource.endIndex
             )
         )
+        // Reject is two-step: the destructive menu item only records the
+        // revision being rejected, and confirmReject() performs the mutation.
         let rejectHandler = try XCTUnwrap(
             secondarySource.range(
-                of: "viewModel.rejectAssistantQueueItem(",
+                of: "pendingRejectRevision = row.mutationRevision",
                 range: destructiveButton.upperBound..<secondarySource.endIndex
             )
         )
@@ -1417,6 +1419,19 @@ final class AppExperienceSourceTests: XCTestCase {
         )
         XCTAssertFalse(
             secondarySource[rejectHandler.upperBound...].contains("case .")
+        )
+        let confirmReject = try XCTUnwrap(
+            secondarySource.range(of: "private func confirmReject()")
+        )
+        let rejectMutation = try XCTUnwrap(
+            secondarySource.range(
+                of: "viewModel.rejectAssistantQueueItem(",
+                range: confirmReject.upperBound..<secondarySource.endIndex
+            )
+        )
+        XCTAssertTrue(
+            secondarySource[rejectMutation.upperBound...]
+                .contains("expectedMutationRevision: revision")
         )
         for identifier in [
             "assistant-queue-run-\\(row.id)",

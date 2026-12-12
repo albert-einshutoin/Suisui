@@ -84,15 +84,13 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
                             confirmAction: confirmReject,
                             cancelAction: { pendingRejectRevision = nil }
         """))
-        let confirm = try slice(row, from: "private func confirmReject()", to: "private var approveButton")
+        let confirm = try slice(source, from: "private func confirmReject()", to: "private var approveButton")
         XCTAssertTrue(confirm.contains("""
-                guard let mutationRevision = pendingRejectRevision else {
-                    return
-                }
+                guard let revision = pendingRejectRevision else { return }
                 pendingRejectRevision = nil
                 _ = viewModel.rejectAssistantQueueItem(
                     id: row.id,
-                    expectedMutationRevision: mutationRevision
+                    expectedMutationRevision: revision
                 )
         """))
     }
