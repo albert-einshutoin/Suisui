@@ -5277,6 +5277,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-calendar-apply-status\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-calendar-apply-status-reason\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-calendar-apply-status-next-step\")"))
+        try assertScheduleCalendarApplyApprovedStateDoesNotAskForApprovalAgain(workflowSource)
         XCTAssertTrue(workflowSource.contains("viewModel.addUnscheduledTaskToScheduleDraft("))
         XCTAssertTrue(workflowSource.contains("scheduleReadModel.unscheduledTasks"))
         XCTAssertTrue(workflowSource.contains("viewModel.enqueueScheduleReminderDraft("))
@@ -8886,6 +8887,55 @@ final class AppExperienceSourceTests: XCTestCase {
     private func readPackageFile(_ relativePath: String) throws -> String {
         let url = packageRoot().appendingPathComponent(relativePath)
         return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    /// Returns the text between `start` and the first `end` after it.
+    private func sourceSection(_ source: String, from start: String, to end: String) throws -> String {
+        let startRange = try XCTUnwrap(source.range(of: start), "missing \(start)")
+        let endRange = try XCTUnwrap(
+            source.range(of: end, range: startRange.upperBound..<source.endIndex),
+            "missing \(end) after \(start)"
+        )
+        return String(source[startRange.lowerBound..<endRange.lowerBound])
+    }
+
+    private func assertScheduleCalendarApplyApprovedStateDoesNotAskForApprovalAgain(
+        _ workflowSource: String
+    ) throws {
+        let card = try sourceSection(
+            workflowSource,
+            from: "private struct ScheduleCalendarApplyStatusCard: View",
+            to: "private struct ScheduleSuggestionsPanel"
+        )
+        let title = try sourceSection(card, from: "private var title: String", to: "private var reason")
+        let nextStep = try sourceSection(card, from: "private var nextStep: String", to: "\n    }\n}")
+        let approvedTitle = try sourceSection(title, from: "case .approved:", to: "case .running:")
+        let waitingTitle = try sourceSection(title, from: "case .waitingReview:", to: "case .approved:")
+        let approvedNextStep = try sourceSection(nextStep, from: "case .approved:", to: "case .running:")
+        let waitingNextStep = try sourceSection(nextStep, from: "case .waitingReview:", to: "case .approved:")
+
+        // Approved has its own heading and next action; it must not share the
+        // waiting-for-approval branch or prompt the user to approve again.
+        XCTAssertTrue(approvedTitle.contains("String(localized: \"Calendar changes are approved.\")"))
+        XCTAssertTrue(waitingTitle.contains("String(localized: \"Calendar changes are waiting for your approval.\")"))
+        XCTAssertTrue(approvedNextStep.contains(
+            "String(localized: \"No further approval is needed. The changes are added to Calendar when this item runs.\")"
+        ))
+        XCTAssertFalse(approvedNextStep.lowercased().contains("until you approve"))
+        XCTAssertFalse(approvedNextStep.contains("Pending Actions"))
+        XCTAssertTrue(waitingNextStep.contains("until you approve it in Work > Pending Actions."))
+        XCTAssertFalse(nextStep.contains("case .waitingReview, .approved:"))
+        XCTAssertFalse(title.contains("case .waitingReview, .approved:"))
+
+        let englishStrings = try readPackageFile("Sources/SuisuiApp/Resources/en.lproj/Localizable.strings")
+        let japaneseStrings = try readPackageFile("Sources/SuisuiApp/Resources/ja.lproj/Localizable.strings")
+        for key in [
+            "Calendar changes are approved.",
+            "No further approval is needed. The changes are added to Calendar when this item runs."
+        ] {
+            XCTAssertEqual(localizableDefinitionCount(for: key, in: englishStrings), 1, key)
+            XCTAssertEqual(localizableDefinitionCount(for: key, in: japaneseStrings), 1, key)
+        }
     }
 
     private func localizableDefinitionCount(for key: String, in source: String) -> Int {
