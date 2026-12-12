@@ -283,14 +283,18 @@ private struct ProjectBoardWindowRootView: View {
                     // The first capture becomes the opening Secretary turn so the
                     // user continues in the conversation; nothing is saved or sent
                     // for review until they press Send in Secretary.
-                    guard SecretaryConversationSeed.shared.stage(title) else {
+                    // The capture is bound to this open request, so only the
+                    // window that applies it can prefill Secretary with it.
+                    let requestID = UUID()
+                    guard SecretaryConversationSeed.shared.stage(title, requestID: requestID) else {
                         return false
                     }
                     guard sceneCoordinator.requestOpen(
+                        id: requestID,
                         targetSceneID: sceneID,
                         route: .voiceCommand
                     ) != nil else {
-                        _ = SecretaryConversationSeed.shared.take()
+                        SecretaryConversationSeed.shared.discard(requestID: requestID)
                         return false
                     }
                     hasDismissedOnboarding = true

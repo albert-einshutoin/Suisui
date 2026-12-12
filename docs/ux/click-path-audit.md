@@ -28,7 +28,7 @@
 | Settings | macOS app menuの `Settings...`、`Command+,`、macOS Settings scene | 先頭のStatus OverviewでAI Provider、MCP、Sync、Privacyを確認でき、続くSettings Overview Pro Value rowでSync/MCPの有料価値とFree/local-only/fail-closed境界が分かる。ThemeはSettings内のAppearance tabに集約する。 |
 | Work destinations | Work内の `Today` / `Inbox` / `Projects` / `Smart Lists` / `Completed` / `Pending Actions` | 旧workflowを既存store・executor・receipt経路のまま再利用し、一次ナビゲーションだけを集約する。 |
 | Project Detail | sidebarの個別project row | 1Projectの実行管理としてOverview / Board / List、Task、Artifact、Timeline、Milestone、Local Suggestionsを扱う。 |
-| Onboarding | fresh launchのfirst-run sheet | 最初のCaptureを `Send to Secretary` でSecretary会話の入力欄へ渡す（送信と承認はユーザー操作）か、サンプルProjectをTodayで試せる。完了ボタンもSecretary会話を開く。AIとCalendarは任意設定で、Skipも可能。 |
+| Onboarding | fresh launchのfirst-run sheet | 最初のCaptureを `Open as Draft in Secretary` でSecretary会話の入力欄へ渡す（送信と承認はユーザー操作）か、サンプルProjectをTodayで試せる。完了ボタンもSecretary会話を開く。AIとCalendarは任意設定で、Skipも可能。 |
 
 ## Phase 14 access-flow map (2026-07-03)
 
@@ -43,7 +43,7 @@ Phase 14 product review maps each major user goal as `app launch -> entry point 
 | Completed recovery/follow-up | app launch -> `Work` -> `Completed` -> completed task row -> `Follow Up` / `Reopen` | Reachable through the Work hub; row/action behavior is unchanged. | Issue #616 |
 | Settings Google Calendar destination | app launch -> `Settings...` / `Command+,` -> `Sync` -> Google Calendar save flow -> `Save Calendar` -> `Check Readiness` | Source identifiers existed, but runtime AX proof was unstable until the save-flow group and settings smoke were hardened. | #208 / PR #218 |
 | Secretary planning or capture | app launch -> `Secretary` -> record or type -> `Save to Inbox` / `Generate Plan` -> Work Inbox or Pending Actions review | Reachable; the surface name is consolidated while the existing capture and review handoff remains. | Issue #616 |
-| Onboarding first capture | first-run sheet -> type first capture -> `Send to Secretary` -> Secretary conversation composer (prefilled) -> `Send for review` | Reachable. Onboarding closes and the capture becomes the opening Secretary turn; nothing is saved or queued until the user sends it. `Open Secretary` on the finish step opens the same conversation. | #616 / PR #623 |
+| Onboarding first capture | first-run sheet -> type first capture -> `Open as Draft in Secretary` -> Secretary conversation composer (prefilled) -> `Send for review` | Reachable. Onboarding closes and the capture becomes the opening Secretary turn; nothing is saved or queued until the user sends it. `Open Secretary` on the finish step opens the same conversation. | #616 / PR #623 |
 | Launch readiness proof | developer/release -> `./script/build_and_run.sh --verify` -> Project Board visible-window proof | Required for release evidence, but default timeout could false-block cold SwiftUI launch. | #212 / PR #214 |
 
 Historical Phase 14 evidence remains linked to the preserved workflow owners: #208 / PR #218, #209 / PR #217, #210 / PR #215, #211 / PR #216, and #212 / PR #214. Issue #616 changes their primary entry surfaces without changing the approval and mutation boundaries.

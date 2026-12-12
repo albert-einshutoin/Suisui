@@ -647,7 +647,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
                     languagePreference: $languagePreference
                 )
             } else if isShowingEmbeddedVoice {
-                VoiceCaptureWorkspaceHost()
+                VoiceCaptureWorkspaceHost(firstCapture: .constant(nil))
             } else if let project {
                 projectColumn(project)
             } else {

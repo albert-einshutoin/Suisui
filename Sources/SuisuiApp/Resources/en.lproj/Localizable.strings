@@ -79,11 +79,11 @@
 "Daily Planning" = "Daily Planning";
 "Review actions" = "Review actions";
 "Save to Inbox" = "Save to Inbox";
-"Start with one capture" = "Start with one capture";
-"Send to Secretary" = "Send to Secretary";
+"Start with one request" = "Start with one request";
+"Open as Draft in Secretary" = "Open as Draft in Secretary";
 "Tell Secretary one thing to handle. You review before anything changes." = "Tell Secretary one thing to handle. You review before anything changes.";
-"Opens Secretary with this text ready to send for review." = "Opens Secretary with this text ready to send for review.";
-"Could not hand this capture to Secretary." = "Could not hand this capture to Secretary.";
+"Opens Secretary with this text as a draft. Nothing is sent until you choose Send for review." = "Opens Secretary with this text as a draft. Nothing is sent until you choose Send for review.";
+"Couldn't open this in Secretary. Try again." = "Couldn't open this in Secretary. Try again.";
 "What should Suisui remember?" = "What should Suisui remember?";
 "Review Calendar (Optional)" = "Review Calendar (Optional)";
 "Opens Settings to review optional Calendar access." = "Opens Settings to review optional Calendar access.";
