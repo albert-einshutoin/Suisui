@@ -101,6 +101,67 @@ final class MCPInspectorEvidenceTests: XCTestCase {
         XCTAssertTrue(result.output.contains("Invalid SUISUI_MCP_SOURCE_REF"), result.output)
     }
 
+    func testMCPSourceContentSurvivesSquashMergeAndTracksContentChanges() throws {
+        let repository = packageRoot()
+            .appendingPathComponent(".build/test-mcp-squash-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: repository) }
+        for relativePath in ["script/mcp_source_provenance.sh", "ci/trusted-bin/git"] {
+            let destination = repository.appendingPathComponent(relativePath)
+            try FileManager.default.createDirectory(
+                at: destination.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try FileManager.default.copyItem(at: packageRoot().appendingPathComponent(relativePath), to: destination)
+        }
+        let composition = "Sources/SuisuiApp/Composition/Factory.swift"
+        try FileManager.default.createDirectory(
+            at: repository.appendingPathComponent(composition).deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+
+        let script = """
+        set -euo pipefail
+        g() { /usr/bin/git -c user.name=t -c user.email=nobody -c init.defaultBranch=main "$@"; }
+        g init -q .
+        printf 'base\\n' > \(composition)
+        g add -A && g commit -qm base
+        g switch -qc feature
+        printf 'feature\\n' > \(composition)
+        g commit -qam feature
+        g switch -q main
+        printf 'docs\\n' > README.md
+        g add README.md && g commit -qm unrelated
+        g merge -q --squash feature && g commit -qm squash
+        source script/mcp_source_provenance.sh
+        printf 'feature-commit=%s\\n' "$(mcp_evidence_source_commit_for_ref "$PWD" feature)"
+        printf 'main-commit=%s\\n' "$(mcp_evidence_source_commit_for_ref "$PWD" main)"
+        printf 'feature-content=%s\\n' "$(mcp_evidence_source_content_for_ref "$PWD" feature)"
+        printf 'main-content=%s\\n' "$(mcp_evidence_source_content_for_ref "$PWD" main)"
+        printf 'edited\\n' > \(composition)
+        g commit -qam edit
+        printf 'edited-content=%s\\n' "$(mcp_evidence_source_content_for_ref "$PWD" main)"
+        """
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["bash", "-c", script]
+        process.currentDirectoryURL = repository
+        let captured = try ProcessCapturedOutput.run(process)
+        let output = String(data: captured.standardOutput + captured.standardError, encoding: .utf8) ?? ""
+        XCTAssertEqual(captured.exitCode, 0, output)
+
+        var values: [String: String] = [:]
+        for line in output.split(separator: "\n") {
+            let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
+            if parts.count == 2 { values[parts[0]] = parts[1] }
+        }
+        let featureContent = try XCTUnwrap(values["feature-content"], output)
+        // The squash commit cannot be named by evidence generated on the PR branch.
+        XCTAssertNotEqual(values["feature-commit"], values["main-commit"], output)
+        XCTAssertEqual(featureContent.count, 40, output)
+        XCTAssertEqual(values["main-content"], featureContent, output)
+        XCTAssertNotEqual(values["edited-content"], featureContent, output)
+    }
+
     func testMCPFixtureServerCoversSuccessAndFailureModesOutsideRuntimeSources() throws {
         let fixture = try readPackageFile("fixtures/mcp/stdio-fixture-server.mjs")
         let smokeClient = try readPackageFile("fixtures/mcp/stdio-smoke-client.mjs")
@@ -130,6 +191,7 @@ final class MCPInspectorEvidenceTests: XCTestCase {
         XCTAssertTrue(evidence.contains("tools/list"))
         XCTAssertTrue(evidence.contains("tools/call"))
         XCTAssertTrue(evidence.contains("- Source commit: `"))
+        XCTAssertTrue(evidence.contains("- Source content: `"))
         XCTAssertTrue(evidence.contains("malformed-json"))
         XCTAssertTrue(evidence.contains("mismatched-id"))
         XCTAssertTrue(evidence.contains("invalid-schema"))
@@ -138,7 +200,7 @@ final class MCPInspectorEvidenceTests: XCTestCase {
         XCTAssertFalse(evidence.contains("TBD"))
     }
 
-    func testReleaseReadinessAgreesWithGeneratedInspectorEvidenceSourceCommit() throws {
+    func testReleaseReadinessAgreesWithGeneratedInspectorEvidenceSourceContent() throws {
         let trackedEvidence = try readPackageFile("docs/release/evidence/mcp-inspector.md")
         let releaseReadiness = try readPackageFile("script/release_readiness_report.sh")
         let temporaryDirectory = packageRoot()
@@ -161,10 +223,15 @@ final class MCPInspectorEvidenceTests: XCTestCase {
         XCTAssertTrue(releaseReadiness.contains("-u SUISUI_MCP_INSPECTOR_BIN"))
         XCTAssertTrue(releaseReadiness.contains("-u SUISUI_MCP_NPX_BIN"))
         XCTAssertTrue(releaseReadiness.contains(#"expected_mcp_source_commit="$(mcp_evidence_source_commit)""#))
+        XCTAssertTrue(releaseReadiness.contains(#"expected_mcp_source_content="$(mcp_evidence_source_content)""#))
+        XCTAssertTrue(releaseReadiness.contains("MCP Inspector evidence source content does not match current MCP source content"))
+        XCTAssertTrue(releaseReadiness.contains("MCP compliance verifier output source content does not match current MCP source content"))
 
         let generatedEvidence = try String(contentsOf: generatedEvidenceURL, encoding: .utf8)
+        XCTAssertTrue(generatedEvidence.contains("- Source commit: `"))
+        XCTAssertTrue(trackedEvidence.contains("- Source commit: `"))
         let generatedSourceLine = generatedEvidence.split(separator: "\n")
-            .first { $0.hasPrefix("- Source commit: `") }
+            .first { $0.hasPrefix("- Source content: `") }
             .map(String.init)
         let sourceLine = try XCTUnwrap(generatedSourceLine)
         XCTAssertTrue(

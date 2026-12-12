@@ -79,3 +79,29 @@ mcp_evidence_source_commit_for_ref() {
     mcp_git -C "$root_dir" rev-parse --short "$content_source_ref"
   fi
 }
+
+mcp_evidence_source_content_for_ref() {
+  local root_dir="$1"
+  local source_ref="$2"
+  local listing
+
+  if ! mcp_git -C "$root_dir" rev-parse --verify "${source_ref}^{commit}" >/dev/null 2>&1; then
+    printf "Invalid SUISUI_MCP_SOURCE_REF: %s\n" "$source_ref" >&2
+    return 1
+  fi
+
+  # Evidence is bound to the exact MCP source content, not to a commit id.
+  # Squash merges create a commit that no pre-merge evidence can name, but the
+  # recursive tree listing (mode, object id, and path of every tracked MCP file)
+  # is identical whenever the merged content is identical. Any added, removed,
+  # renamed, mode-changed, or edited MCP file changes this digest and requires
+  # fresh evidence.
+  if ! listing="$(
+    mcp_git -C "$root_dir" ls-tree -r --full-tree "$source_ref" -- \
+      "${MCP_SOURCE_PATHS[@]}"
+  )" || [[ -z "$listing" ]]; then
+    printf "Unable to list MCP source content at %s\n" "$source_ref" >&2
+    return 1
+  fi
+  printf "%s\n" "$listing" | mcp_git -C "$root_dir" hash-object --stdin
+}
