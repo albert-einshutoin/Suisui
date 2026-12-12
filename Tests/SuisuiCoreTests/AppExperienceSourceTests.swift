@@ -8931,7 +8931,12 @@ final class AppExperienceSourceTests: XCTestCase {
         // keeps its queue ID until it changes; a deferred item is still
         // approvable; a failed run executes actions without rollback, so it
         // must never claim Calendar was left unchanged.
-        let rejectedNextStep = try sourceSection(nextStep, from: "case .rejected:", to: "case .deferred:")
+        let rejectedNextStep = try sourceSection(nextStep, from: "case .rejected:", to: "case .rejectedAfterUncertainRun:")
+        let uncertainRejectedNextStep = try sourceSection(
+            nextStep,
+            from: "case .rejectedAfterUncertainRun:",
+            to: "case .deferred:"
+        )
         let deferredNextStep = try sourceSection(nextStep, from: "case .deferred:", to: "case .failed, .needsAttention:")
         let failedNextStep = try sourceSection(nextStep, from: "case .failed, .needsAttention:", to: "case .queueFailed:")
         XCTAssertTrue(rejectedNextStep.contains(
@@ -8944,6 +8949,9 @@ final class AppExperienceSourceTests: XCTestCase {
             "String(localized: \"Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry.\")"
         ))
         XCTAssertFalse(failedNextStep.contains("not changed"))
+        // Rejecting a blocked (uncertain) run does not undo Calendar writes.
+        XCTAssertTrue(uncertainRejectedNextStep.contains("String(localized: \"Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again.\")"))
+        XCTAssertFalse(uncertainRejectedNextStep.contains("not changed"))
 
         let englishStrings = try readPackageFile("Sources/SuisuiApp/Resources/en.lproj/Localizable.strings")
         let japaneseStrings = try readPackageFile("Sources/SuisuiApp/Resources/ja.lproj/Localizable.strings")
@@ -8952,7 +8960,8 @@ final class AppExperienceSourceTests: XCTestCase {
             "No further approval is needed. The changes are added to Calendar when this item runs.",
             "Calendar was not changed. To try again, edit the draft and send it for approval.",
             "Calendar was not changed. You can still approve it later in Work > Pending Actions.",
-            "Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry."
+            "Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry.",
+            "Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again."
         ] {
             XCTAssertEqual(localizableDefinitionCount(for: key, in: englishStrings), 1, key)
             XCTAssertEqual(localizableDefinitionCount(for: key, in: japaneseStrings), 1, key)

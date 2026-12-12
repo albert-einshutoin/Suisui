@@ -2826,7 +2826,7 @@ private struct ScheduleCalendarApplyStatusCard: View {
 
     private var isProblem: Bool {
         switch status {
-        case .failed, .needsAttention, .queueFailed:
+        case .failed, .needsAttention, .rejectedAfterUncertainRun, .queueFailed:
             true
         case .waitingReview, .approved, .running, .applied, .rejected, .deferred:
             false
@@ -2836,7 +2836,7 @@ private struct ScheduleCalendarApplyStatusCard: View {
     private var systemImage: String {
         switch status {
         case .applied: "checkmark.circle"
-        case .failed, .needsAttention, .queueFailed: "exclamationmark.triangle"
+        case .failed, .needsAttention, .rejectedAfterUncertainRun, .queueFailed: "exclamationmark.triangle"
         case .waitingReview, .approved, .running, .rejected, .deferred: "lock.shield"
         }
     }
@@ -2847,7 +2847,7 @@ private struct ScheduleCalendarApplyStatusCard: View {
         case .approved: String(localized: "Calendar changes are approved.")
         case .running: String(localized: "Adding the changes to Calendar.")
         case .applied: String(localized: "Schedule draft was added to Calendar.")
-        case .rejected: String(localized: "Calendar changes were rejected.")
+        case .rejected, .rejectedAfterUncertainRun: String(localized: "Calendar changes were rejected.")
         case .deferred: String(localized: "Calendar changes are on hold.")
         case .failed: String(localized: "Calendar apply failed.")
         case .needsAttention: String(localized: "Calendar changes need your attention.")
@@ -2857,7 +2857,8 @@ private struct ScheduleCalendarApplyStatusCard: View {
 
     private var reason: String? {
         switch status {
-        case .failed(let reason), .needsAttention(let reason), .queueFailed(let reason):
+        case .failed(let reason), .needsAttention(let reason), .rejectedAfterUncertainRun(let reason),
+             .queueFailed(let reason):
             reason
         case .waitingReview, .approved, .running, .applied, .rejected, .deferred:
             nil
@@ -2879,6 +2880,10 @@ private struct ScheduleCalendarApplyStatusCard: View {
             // The queue ID comes from the draft contents, so resending the
             // same draft returns the rejected item; only an edited draft queues anew.
             String(localized: "Calendar was not changed. To try again, edit the draft and send it for approval.")
+        case .rejectedAfterUncertainRun:
+            // The earlier run may have written blocks and rejecting does not undo
+            // them, so resending without checking could create duplicates.
+            String(localized: "Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again.")
         case .deferred:
             String(localized: "Calendar was not changed. You can still approve it later in Work > Pending Actions.")
         case .failed, .needsAttention:
