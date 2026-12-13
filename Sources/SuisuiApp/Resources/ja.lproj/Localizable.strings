@@ -79,6 +79,14 @@
 "Daily Planning" = "日次計画";
 "Review actions" = "確認アクション";
 "Save to Inbox" = "Inboxに保存";
+"Start with one request" = "まずは1つ頼んでみましょう";
+"Open as Draft in Secretary" = "Secretaryで下書きとして開く";
+"Tell Secretary one thing to handle. You review before anything changes." = "Secretaryに頼みたいことを1つ伝えてください。変更の前に必ず確認できます。";
+"Opens Secretary with this text as a draft. Nothing is sent until you choose Send for review." = "この内容を下書きとしてSecretaryで開きます。「レビューへ送る」を押すまで何も送信されません。";
+"Couldn't open this in Secretary. Try again." = "Secretaryで開けませんでした。もう一度お試しください。";
+"What should Suisui remember?" = "Suisuiに何を覚えさせますか?";
+"Review Calendar (Optional)" = "カレンダーを確認（任意）";
+"Opens Settings to review optional Calendar access." = "任意のカレンダーアクセスを確認する設定を開きます。";
 "Saved to Inbox" = "Inboxに保存しました";
 "Open Inbox" = "Inboxを開く";
 "GitHub Issues" = "GitHub Issues";

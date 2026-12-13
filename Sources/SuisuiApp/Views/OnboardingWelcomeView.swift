@@ -6,6 +6,8 @@ struct OnboardingWelcomeView: View {
     private let permissionSnapshotProvider: @Sendable () -> PermissionSnapshot
     private let sampleProjectAction: OnboardingSampleProjectAction?
     private let requestCurrentLocationAuthorization: @MainActor () -> Void
+    let onCaptureToSecretary: (String) -> Bool
+    let onOpenCalendarSettings: () -> Void
     let onTrySuisui: (OnboardingSampleProjectEnsureResult) -> Void
     let onFinish: () -> Void
 
@@ -15,6 +17,8 @@ struct OnboardingWelcomeView: View {
     @State private var isCreatingSampleProject = false
     @State private var sampleProjectErrorMessage: String?
     @State private var todayPreferences: OnboardingTodayPreferences
+    @State private var firstCaptureTitle = ""
+    @State private var firstCaptureErrorMessage: String?
     @State private var todayPreferencesSaveError: String?
     @State private var manualLatitudeText: String
     @State private var manualLongitudeText: String
@@ -26,6 +30,8 @@ struct OnboardingWelcomeView: View {
         permissionSnapshotProvider: @escaping @Sendable () -> PermissionSnapshot,
         sampleProjectAction: OnboardingSampleProjectAction? = OnboardingSampleProjectFactory.makeAction(),
         requestCurrentLocationAuthorization: @escaping @MainActor () -> Void = {},
+        onCaptureToSecretary: @escaping (String) -> Bool = { _ in false },
+        onOpenCalendarSettings: @escaping () -> Void = {},
         onTrySuisui: @escaping (OnboardingSampleProjectEnsureResult) -> Void,
         onFinish: @escaping () -> Void
     ) {
@@ -33,6 +39,8 @@ struct OnboardingWelcomeView: View {
         self.permissionSnapshotProvider = permissionSnapshotProvider
         self.sampleProjectAction = sampleProjectAction
         self.requestCurrentLocationAuthorization = requestCurrentLocationAuthorization
+        self.onCaptureToSecretary = onCaptureToSecretary
+        self.onOpenCalendarSettings = onOpenCalendarSettings
         self.onTrySuisui = onTrySuisui
         self.onFinish = onFinish
         _permissionSnapshot = State(initialValue: permissionSnapshot)
@@ -66,7 +74,16 @@ struct OnboardingWelcomeView: View {
     private var stepContent: some View {
         switch flow.step {
         case .welcome:
-            welcomeStep
+            // With the first-capture card and the Today form, this step is taller
+            // than the space above the footer at the 520×460 pt minimum window.
+            // Only this step scrolls, so the footer stays put. The minimum height
+            // keeps the centred layout when the window is tall enough.
+            GeometryReader { proxy in
+                ScrollView(.vertical) {
+                    welcomeStep
+                        .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                }
+            }
         case .aiProvider:
             aiProviderStep
         case .finish:
@@ -86,6 +103,8 @@ struct OnboardingWelcomeView: View {
             Text("Talk to Suisui. Review the draft, then move your work forward.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
+
+            firstCaptureSection
 
             HStack(spacing: SuisuiSpacing.sm) {
                 onboardingFlowPill(systemImage: "person.crop.circle", title: "Secretary")
@@ -109,6 +128,33 @@ struct OnboardingWelcomeView: View {
                 todayPreferencesForm
             }
         }
+    }
+
+    private var firstCaptureSection: some View {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+            Text("Start with one request")
+                .font(.headline)
+            Text("Tell Secretary one thing to handle. You review before anything changes.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            TextField("What should Suisui remember?", text: $firstCaptureTitle)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("onboarding-first-capture-input")
+            Button("Open as Draft in Secretary", action: sendFirstCaptureToSecretary)
+                .buttonStyle(.borderedProminent)
+                .disabled(firstCaptureTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityIdentifier("onboarding-first-capture-send")
+                .accessibilityHint("Opens Secretary with this text as a draft. Nothing is sent until you choose Send for review.")
+            if let firstCaptureErrorMessage {
+                Text(verbatim: firstCaptureErrorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("onboarding-first-capture-error")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .soloCard()
+        .accessibilityIdentifier("onboarding-first-capture")
     }
 
     private var todayPreferencesForm: some View {
@@ -260,6 +306,11 @@ struct OnboardingWelcomeView: View {
                     ? "Finishes setup and opens Secretary."
                     : "Closes setup. You can run setup again from Settings."
             )
+
+            Button("Review Calendar (Optional)", action: openCalendarSettings)
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("onboarding-open-calendar-settings")
+                .accessibilityHint("Opens Settings to review optional Calendar access.")
         }
     }
 
@@ -558,6 +609,26 @@ struct OnboardingWelcomeView: View {
         }
         todayPreferencesSaveError = nil
         action()
+    }
+
+    private func sendFirstCaptureToSecretary() {
+        let title = firstCaptureTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else {
+            return
+        }
+        saveTodayPreferencesThen {
+            guard onCaptureToSecretary(title) else {
+                firstCaptureErrorMessage = localizedDisplay("Couldn't open this in Secretary. Try again.")
+                return
+            }
+            firstCaptureErrorMessage = nil
+            completeOnboarding()
+        }
+    }
+
+    private func openCalendarSettings() {
+        completeOnboarding()
+        onOpenCalendarSettings()
     }
 
     private func completeOnboarding() {

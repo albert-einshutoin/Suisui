@@ -128,6 +128,8 @@ struct ProjectBoardView: View {
     @State private var savedSmartLists: [SmartList] = []
     @State private var isPresentingSmartListEditor = false
     @State private var transientBoardRoute: BoardRoute?
+    /// Onboarding first capture claimed by this window's applied open request.
+    @State private var secretaryFirstCapture: String?
     @State private var requestsInboxQuickAddFocus = false
     @State private var catchUpFocusRevision = 0
     @State private var consumedCatchUpFocusRevision = 0
@@ -783,7 +785,7 @@ struct ProjectBoardView: View {
     }
 
     private var embeddedVoiceWorkspace: some View {
-        VoiceCaptureWorkspaceHost()
+        VoiceCaptureWorkspaceHost(firstCapture: $secretaryFirstCapture)
     }
 
     private func openVoiceCommandFromBoardContext() {
@@ -1403,7 +1405,9 @@ struct ProjectBoardView: View {
         case .review(.assistantQueue):
             consumePendingVoiceDailyPlanningReviewRequestIfNeeded(id: request.id)
             consumePendingAssistantQueueRequestIfNeeded(id: request.id)
-        case .primary, .project, .smartList, .review, .settings, .voiceCommand:
+        case .voiceCommand:
+            consumeSecretaryFirstCaptureIfNeeded(id: request.id)
+        case .primary, .project, .smartList, .review, .settings:
             break
         }
         // Acknowledge only after route state and any feature payload are
@@ -1444,6 +1448,13 @@ struct ProjectBoardView: View {
             return
         }
         handleVoiceInboxTriageRequest(request: request)
+    }
+
+    private func consumeSecretaryFirstCaptureIfNeeded(id: UUID) {
+        guard let capture = SecretaryConversationSeed.shared.take(requestID: id) else {
+            return
+        }
+        secretaryFirstCapture = capture
     }
 
     private func consumePendingAssistantQueueRequestIfNeeded(id: UUID) {

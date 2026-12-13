@@ -3,6 +3,56 @@ import SuisuiCore
 import XCTest
 
 final class AppExperienceSourceTests: XCTestCase {
+    func testMVP0OnboardingFirstCaptureGoesIntoSecretaryConversation() throws {
+        let onboardingSource = try readPackageFile("Sources/SuisuiApp/Views/OnboardingWelcomeView.swift")
+        let voiceSource = try readPackageFile("Sources/SuisuiApp/Views/VoiceCaptureView.swift")
+        let boardSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardView.swift")
+        // Only the app shell wiring: VoiceCaptureView keeps its evidence-only Quick Capture label.
+        let appSource = try readPackageFile("Sources/SuisuiApp/SuisuiApp.swift")
+        let english = try readPackageFile("Sources/SuisuiApp/Resources/en.lproj/Localizable.strings")
+        let japanese = try readPackageFile("Sources/SuisuiApp/Resources/ja.lproj/Localizable.strings")
+
+        // First capture is handed to the Secretary conversation composer, not Inbox triage.
+        XCTAssertTrue(onboardingSource.contains("onboarding-first-capture"))
+        XCTAssertTrue(onboardingSource.contains("onboarding-first-capture-send"))
+        XCTAssertTrue(onboardingSource.contains("guard onCaptureToSecretary(title) else"))
+        XCTAssertFalse(onboardingSource.contains("onCaptureToInbox"))
+        XCTAssertFalse(onboardingSource.contains("Saves this local capture and opens Inbox for triage."))
+        try assertOnboardingCaptureCallbackOnlyOpensSecretaryDraft(appSource)
+        try assertSecretaryFirstCaptureIsClaimedByTheApplyingWindow(boardSource)
+        try assertSecretaryPrefillsFirstCaptureWithoutSending(voiceSource)
+
+        // The finish button opens the Secretary conversation, never Voice Quick Capture.
+        XCTAssertTrue(onboardingSource.contains("displayedPlanningState.isReady ? \"Open Secretary\" : \"Finish Setup Later\""))
+        XCTAssertTrue(onboardingSource.contains(".accessibilityIdentifier(\"onboarding-open-secretary\")"))
+        XCTAssertTrue(onboardingSource.contains("openInActiveSceneOrRequestNew(route: .voiceCommand)"))
+        XCTAssertFalse(onboardingSource.contains("Voice Quick Capture"))
+        XCTAssertFalse(appSource.contains("Voice Quick Capture"))
+        XCTAssertTrue(onboardingSource.contains("onboarding-open-calendar-settings"))
+        let calendarCallback = try sourceSection(
+            appSource,
+            from: "onOpenCalendarSettings: {",
+            to: "onTrySuisui: {"
+        )
+        XCTAssertTrue(calendarCallback.contains("targetSceneID: sceneID"))
+        XCTAssertTrue(calendarCallback.contains("route: .settings"))
+
+        for key in [
+            "\"Start with one request\"",
+            "\"Open as Draft in Secretary\"",
+            "\"Tell Secretary one thing to handle. You review before anything changes.\"",
+            "\"Opens Secretary with this text as a draft. Nothing is sent until you choose Send for review.\"",
+            "\"Couldn't open this in Secretary. Try again.\"",
+        ] {
+            XCTAssertTrue(english.contains(key), "Missing English key: \(key)")
+            XCTAssertTrue(japanese.contains(key), "Missing Japanese key: \(key)")
+        }
+        // The button only opens a draft; its label must not suggest it sends anything.
+        XCTAssertTrue(onboardingSource.contains("Button(\"Open as Draft in Secretary\", action: sendFirstCaptureToSecretary)"))
+        XCTAssertFalse(japanese.contains("確認に送るのはあなたです"))
+        XCTAssertFalse(japanese.contains("まず1件キャプチャする"))
+    }
+
     func testOnboardingLessonCatalogUsesJapaneseSourceKeys() throws {
         let english = try readPackageFile("Sources/SuisuiApp/Resources/en.lproj/Localizable.strings")
         let japanese = try readPackageFile("Sources/SuisuiApp/Resources/ja.lproj/Localizable.strings")
@@ -889,7 +939,7 @@ final class AppExperienceSourceTests: XCTestCase {
         let source = try readAppShellSource()
 
         XCTAssertTrue(source.contains("WindowGroup(\"Suisui\", id: \"project-board\")"))
-        XCTAssertTrue(source.contains("VoiceCaptureWorkspaceHost()"))
+        XCTAssertTrue(source.contains("VoiceCaptureWorkspaceHost(firstCapture: .constant(nil))"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"voice-capture-loading\")"))
         XCTAssertTrue(source.contains("SuisuiSettingsWorkspace("))
         XCTAssertFalse(source.contains("SettingsWindowRootView("))
@@ -8895,6 +8945,34 @@ final class AppExperienceSourceTests: XCTestCase {
     }
 
     /// Returns the text between `start` and the first `end` after it.
+    /// The welcome step stacks the first-capture card and the Today form; at the
+    /// 520×460 pt minimum window it is taller than the space above the footer, so
+    /// only that step scrolls while the footer stays pinned below it.
+    func testOnboardingWelcomeStepScrollsAtTheMinimumWindowWithThePinnedFooter() throws {
+        let source = try readPackageFile("Sources/SuisuiApp/Views/OnboardingWelcomeView.swift")
+        XCTAssertTrue(source.contains(".frame(minWidth: 520, idealWidth: 560, minHeight: 460, idealHeight: 500)"))
+
+        let body = try sourceSection(source, from: "var body: some View {", to: "private var stepContent")
+        XCTAssertFalse(body.contains("ScrollView"), "the footer must stay outside the scroll area")
+        let dividerRange = try XCTUnwrap(body.range(of: "Divider()"))
+        let footerRange = try XCTUnwrap(body.range(of: "footer\n"))
+        XCTAssertLessThan(dividerRange.lowerBound, footerRange.lowerBound)
+
+        let welcomeCase = try sourceSection(source, from: "case .welcome:", to: "case .aiProvider:")
+        let scrollRange = try XCTUnwrap(
+            welcomeCase.range(of: "ScrollView(.vertical)"),
+            "the welcome step must scroll vertically when it does not fit"
+        )
+        let stepRange = try XCTUnwrap(welcomeCase.range(of: "welcomeStep"))
+        XCTAssertLessThan(scrollRange.lowerBound, stepRange.lowerBound)
+        // Keeps the centred layout when the window is tall enough.
+        XCTAssertTrue(welcomeCase.contains("GeometryReader"))
+        XCTAssertTrue(welcomeCase.contains("minHeight: proxy.size.height"))
+
+        let otherSteps = try sourceSection(source, from: "case .aiProvider:", to: "private var welcomeStep")
+        XCTAssertFalse(otherSteps.contains("ScrollView"), "only the welcome step changes")
+    }
+
     private func sourceSection(_ source: String, from start: String, to end: String) throws -> String {
         let startRange = try XCTUnwrap(source.range(of: start), "missing \(start)")
         let endRange = try XCTUnwrap(
@@ -8902,6 +8980,83 @@ final class AppExperienceSourceTests: XCTestCase {
             "missing \(end) after \(start)"
         )
         return String(source[startRange.lowerBound..<endRange.lowerBound])
+    }
+
+    /// Scoped to the onboarding callback so mis-wiring or an auto-send inside it fails.
+    private func assertOnboardingCaptureCallbackOnlyOpensSecretaryDraft(_ appSource: String) throws {
+        let callback = try sourceSection(
+            appSource,
+            from: "onCaptureToSecretary: { title in",
+            to: "onOpenCalendarSettings: {"
+        )
+        let openRequest = try sourceSection(
+            callback,
+            from: "sceneCoordinator.requestOpen(",
+            to: ") != nil else {"
+        )
+        XCTAssertTrue(openRequest.contains("id: requestID,"))
+        XCTAssertTrue(openRequest.contains("targetSceneID: sceneID,"))
+        XCTAssertTrue(openRequest.contains("route: .voiceCommand"))
+
+        let requestIDRange = try XCTUnwrap(callback.range(of: "let requestID = UUID()"))
+        let stageRange = try XCTUnwrap(
+            callback.range(of: "SecretaryConversationSeed.shared.stage(title, requestID: requestID)")
+        )
+        let openRange = try XCTUnwrap(callback.range(of: "sceneCoordinator.requestOpen("))
+        XCTAssertLessThan(requestIDRange.lowerBound, stageRange.lowerBound)
+        XCTAssertLessThan(stageRange.lowerBound, openRange.lowerBound)
+
+        let rejectedOpen = try sourceSection(callback, from: ") != nil else {", to: "return false")
+        XCTAssertTrue(rejectedOpen.contains("SecretaryConversationSeed.shared.discard(requestID: requestID)"))
+
+        // Handing off is a prefill only: no plan generation, Inbox write, or
+        // board model call may happen before the user presses Send for review.
+        for forbidden in ["generatePlan", "createInboxTask", "viewModel.", "Task {", ".primary(.inbox)", ".take("] {
+            XCTAssertFalse(callback.contains(forbidden), "Onboarding capture callback must not contain \(forbidden)")
+        }
+    }
+
+    private func assertSecretaryFirstCaptureIsClaimedByTheApplyingWindow(_ boardSource: String) throws {
+        let apply = try sourceSection(
+            boardSource,
+            from: "private func applySceneOpenRequest(_ request: ProjectBoardOpenRequest) {",
+            to: "sceneCoordinator.acknowledgeApplied(requestID: request.id)"
+        )
+        XCTAssertTrue(apply.contains("case .voiceCommand:\n            consumeSecretaryFirstCaptureIfNeeded(id: request.id)"))
+        let claim = try sourceSection(
+            boardSource,
+            from: "private func consumeSecretaryFirstCaptureIfNeeded(id: UUID) {",
+            to: "\n    }\n"
+        )
+        XCTAssertTrue(claim.contains("SecretaryConversationSeed.shared.take(requestID: id)"))
+        XCTAssertTrue(claim.contains("secretaryFirstCapture = capture"))
+        XCTAssertTrue(boardSource.contains("VoiceCaptureWorkspaceHost(firstCapture: $secretaryFirstCapture)"))
+    }
+
+    private func assertSecretaryPrefillsFirstCaptureWithoutSending(_ voiceSource: String) throws {
+        // Only the window that applied the request receives the capture.
+        XCTAssertFalse(voiceSource.contains("SecretaryConversationSeed"))
+        let prefill = try sourceSection(
+            voiceSource,
+            from: "private func prefillFirstCaptureIfNeeded() {",
+            to: "\n    }\n"
+        )
+        XCTAssertTrue(prefill.contains("guard hasRestoredConversation, let capture = firstCapture else"))
+        XCTAssertTrue(prefill.contains("firstCapture = nil"))
+        XCTAssertTrue(prefill.contains("viewModel.updateDraftText(capture)"))
+        for forbidden in ["generatePlan", "submitClarificationAnswer", "Task {"] {
+            XCTAssertFalse(prefill.contains(forbidden), "First capture prefill must not contain \(forbidden)")
+        }
+
+        // Prefill after restore so a restored conversation cannot overwrite it.
+        let restoreTask = try sourceSection(
+            voiceSource,
+            from: "await viewModel.restoreConversationIfNeeded()",
+            to: ".onChange(of: firstCapture)"
+        )
+        let restoredRange = try XCTUnwrap(restoreTask.range(of: "hasRestoredConversation = true"))
+        let prefillRange = try XCTUnwrap(restoreTask.range(of: "prefillFirstCaptureIfNeeded()"))
+        XCTAssertLessThan(restoredRange.lowerBound, prefillRange.lowerBound)
     }
 
     private func assertScheduleCalendarApplyApprovedStateDoesNotAskForApprovalAgain(
