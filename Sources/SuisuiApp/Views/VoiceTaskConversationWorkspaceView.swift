@@ -198,8 +198,32 @@ private struct VoiceTaskConversationWorkspaceHeader: View {
     let onPauseSession: () -> Void
     let onResumeSession: () -> Void
     let onArchiveSession: () -> Void
+    @State private var isConfirmingArchive = false
 
     var body: some View {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+            sessionRow
+            if isConfirmingArchive && presentation.sessionState != .archived {
+                InlineActionConfirmation(
+                    title: localizedDisplay("Archive this session?"),
+                    message: localizedDisplay(
+                        "Archived sessions can't be resumed from the Secretary. Tasks, Projects, and pending actions it already created are kept."
+                    ),
+                    confirmTitle: localizedDisplay("Archive session"),
+                    confirmSystemImage: "archivebox",
+                    cancelHint: localizedDisplay("Closes this confirmation without archiving the session."),
+                    accessibilityIdentifier: "voice-conversation-archive-confirmation",
+                    confirmAction: {
+                        isConfirmingArchive = false
+                        onArchiveSession()
+                    },
+                    cancelAction: { isConfirmingArchive = false }
+                )
+            }
+        }
+    }
+
+    private var sessionRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: SuisuiSpacing.sm) {
             Label(presentation.scope.sessionTitle, systemImage: presentation.sessionState.systemImage)
                 .font(.headline)
@@ -225,11 +249,10 @@ private struct VoiceTaskConversationWorkspaceHeader: View {
                     Button("Pause session", action: onPauseSession)
                 }
                 if presentation.sessionState != .archived {
-                    Button(
-                        "Archive session",
-                        role: .destructive,
-                        action: onArchiveSession
-                    )
+                    Button("Archive session", role: .destructive) {
+                        isConfirmingArchive = true
+                    }
+                    .accessibilityHint("Asks for confirmation before archiving this session.")
                 }
             } label: {
                 Label("Session actions", systemImage: "ellipsis.circle")
@@ -319,6 +342,16 @@ private struct VoiceTaskConversationClarification: View {
 private struct VoiceTaskConversationComposer: View {
     @ObservedObject var viewModel: VoiceCaptureViewModel
     @State private var clarificationAnswer = ""
+    @State private var isConfirmingDiscard = false
+
+    private var cancelBehavior: VoiceComposerCancelBehavior {
+        VoiceComposerCancelBehavior(
+            phase: viewModel.phase,
+            hasClarification: viewModel.clarificationQuestion != nil,
+            draftText: viewModel.draft.text,
+            clarificationAnswer: clarificationAnswer
+        )
+    }
 
     private var isRecording: Bool {
         if case .recording = viewModel.phase { return true }
@@ -412,14 +445,17 @@ private struct VoiceTaskConversationComposer: View {
                 .accessibilityLabel(isRecording ? "Stop recording" : "Record voice task")
 
                 Button("Cancel") {
-                    if viewModel.clarificationQuestion != nil {
-                        viewModel.cancelClarification()
-                    } else {
-                        viewModel.cancelCurrentVoiceInput()
+                    switch cancelBehavior {
+                    case .confirmDiscard:
+                        isConfirmingDiscard = true
+                    case .immediate:
+                        cancelComposerInput()
+                    case .unavailable:
+                        break
                     }
-                    clarificationAnswer = ""
-                    viewModel.updateDraftText("")
                 }
+                .disabled(cancelBehavior == .unavailable || isConfirmingDiscard)
+                .accessibilityIdentifier("voice-conversation-cancel")
                 Spacer()
                 Button {
                     Task {
@@ -456,10 +492,46 @@ private struct VoiceTaskConversationComposer: View {
                         : "voice-conversation-submit-clarification"
                 )
             }
+
+            if isConfirmingDiscard {
+                InlineActionConfirmation(
+                    title: localizedDisplay("Discard this draft?"),
+                    message: localizedDisplay(
+                        "This clears the text you typed. Tasks and Projects are not changed."
+                    ),
+                    confirmTitle: localizedDisplay("Discard Draft"),
+                    confirmSystemImage: "trash",
+                    cancelHint: localizedDisplay("Closes this confirmation and keeps the draft."),
+                    accessibilityIdentifier: "voice-conversation-discard-confirmation",
+                    confirmAction: {
+                        isConfirmingDiscard = false
+                        cancelComposerInput()
+                    },
+                    cancelAction: { isConfirmingDiscard = false }
+                )
+            }
         }
         .soloCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("voice-conversation-composer")
+        .onChange(of: cancelBehavior) { _, behavior in
+            // Nothing typed is left to lose (e.g. the text was cleared or
+            // sent), so a stale confirmation must not linger.
+            if behavior != .confirmDiscard {
+                isConfirmingDiscard = false
+            }
+        }
+    }
+
+    /// The composer's original Cancel effect; the confirmation only gates it.
+    private func cancelComposerInput() {
+        if viewModel.clarificationQuestion != nil {
+            viewModel.cancelClarification()
+        } else {
+            viewModel.cancelCurrentVoiceInput()
+        }
+        clarificationAnswer = ""
+        viewModel.updateDraftText("")
     }
 
     private func recordingOutputURL() -> URL {

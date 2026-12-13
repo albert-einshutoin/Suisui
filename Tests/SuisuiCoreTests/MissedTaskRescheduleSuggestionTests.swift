@@ -395,6 +395,129 @@ final class MissedTaskRescheduleSuggestionTests: XCTestCase {
     }
 
     @MainActor
+    func testPinnedApproveSkipsSuggestionsThatArrivedAfterTheConfirmationOpened() throws {
+        let fixture = try makeApproveAllFixture(suggestionTaskIDs: [1, 2])
+        let pinned = fixture.viewModel.pinnedOpenRescheduleSuggestions
+        XCTAssertEqual(pinned.ids, fixture.viewModel.openRescheduleSuggestionIDs)
+        XCTAssertEqual(pinned.count, 2)
+
+        // A third suggestion is enqueued while the confirmation is open.
+        let late = try XCTUnwrap(fixture.store.save(
+            MissedTaskRescheduleSuggestionPlanner.makeSuggestionItem(
+                taskID: 3,
+                taskTitle: "Task 3",
+                reasons: [.overdue],
+                day: "2026-07-07",
+                rescheduledDueAt: "2026-07-08T18:00:00Z"
+            )
+        ))
+        fixture.viewModel.load()
+        XCTAssertEqual(fixture.viewModel.openRescheduleSuggestionIDs.count, 3)
+
+        let approvedCount = fixture.viewModel.approveRescheduleSuggestions(pinned: pinned)
+
+        XCTAssertEqual(approvedCount, 2)
+        for suggestionID in pinned.ids {
+            XCTAssertEqual(try fixture.store.get(id: suggestionID).state, .approved)
+        }
+        XCTAssertEqual(try fixture.store.get(id: late.id).state, .waitingReview)
+        XCTAssertEqual(fixture.viewModel.openRescheduleSuggestionIDs, [late.id])
+    }
+
+    @MainActor
+    func testPinnedApproveFailsClosedWhenThePinnedHeadWasSnoozedWhileConfirming() throws {
+        let fixture = try makeApproveAllFixture(suggestionTaskIDs: [1, 2])
+        let pinned = fixture.viewModel.pinnedOpenRescheduleSuggestions
+        let head = try XCTUnwrap(pinned.ids.first)
+
+        // Snoozing hides the head from the default view while the dialog is open.
+        XCTAssertTrue(fixture.viewModel.deferAssistantQueueItem(
+            id: head,
+            expectedMutationRevision: try XCTUnwrap(pinned.expectedRevisions[head])
+        ))
+        XCTAssertFalse(fixture.viewModel.openRescheduleSuggestionIDs.contains(head))
+
+        let approvedCount = fixture.viewModel.approveRescheduleSuggestions(pinned: pinned)
+
+        XCTAssertEqual(approvedCount, 0)
+        XCTAssertEqual(try fixture.store.get(id: head).state, .deferred)
+        XCTAssertEqual(try fixture.store.get(id: pinned.ids[1]).state, .waitingReview)
+        XCTAssertEqual(fixture.viewModel.errorMessage, AssistantQueueMutationFailure.staleUserMessage)
+        XCTAssertNil(fixture.viewModel.integrationStatusMessage)
+    }
+
+    @MainActor
+    func testPinnedApproveFailsClosedWhenThePinnedHeadChangedWhileConfirming() throws {
+        let fixture = try makeApproveAllFixture(suggestionTaskIDs: [1, 2])
+        let pinned = fixture.viewModel.pinnedOpenRescheduleSuggestions
+        let head = try XCTUnwrap(pinned.ids.first)
+
+        var edited = try fixture.store.get(id: head)
+        edited.interpretationSummary = "Edited elsewhere"
+        _ = try fixture.store.save(edited)
+        XCTAssertNotEqual(try fixture.store.get(id: head).mutationRevision, pinned.expectedRevisions[head])
+        fixture.viewModel.load()
+
+        let approvedCount = fixture.viewModel.approveRescheduleSuggestions(pinned: pinned)
+
+        XCTAssertEqual(approvedCount, 0)
+        for suggestionID in pinned.ids {
+            XCTAssertEqual(try fixture.store.get(id: suggestionID).state, .waitingReview)
+        }
+        XCTAssertEqual(fixture.viewModel.errorMessage, AssistantQueueMutationFailure.staleUserMessage)
+        XCTAssertNil(fixture.viewModel.integrationStatusMessage)
+    }
+
+    @MainActor
+    func testPinnedApproveReportsStaleInsteadOfASilentZeroWhenEveryPinnedRowLeftReview() throws {
+        let fixture = try makeApproveAllFixture(suggestionTaskIDs: [1, 2])
+        let pinned = fixture.viewModel.pinnedOpenRescheduleSuggestions
+        for id in pinned.ids {
+            XCTAssertTrue(fixture.viewModel.deferAssistantQueueItem(
+                id: id,
+                expectedMutationRevision: try XCTUnwrap(pinned.expectedRevisions[id])
+            ))
+        }
+
+        XCTAssertEqual(fixture.viewModel.approveRescheduleSuggestions(pinned: pinned), 0)
+        XCTAssertEqual(fixture.viewModel.errorMessage, AssistantQueueMutationFailure.staleUserMessage)
+        XCTAssertNil(fixture.viewModel.integrationStatusMessage)
+    }
+
+    @MainActor
+    func testPinnedApproveFailsClosedWhenAFilterHidThePinnedRowsWhileConfirming() throws {
+        let fixture = try makeApproveAllFixture(suggestionTaskIDs: [1, 2])
+        let pinned = fixture.viewModel.pinnedOpenRescheduleSuggestions
+        XCTAssertEqual(pinned.count, 2)
+
+        // Store state and revisions are untouched; only the display filter moved.
+        fixture.viewModel.setAssistantQueueViewFilter(.approved)
+        XCTAssertTrue(fixture.viewModel.openRescheduleSuggestionIDs.isEmpty)
+
+        XCTAssertEqual(fixture.viewModel.approveRescheduleSuggestions(pinned: pinned), 0)
+        for id in pinned.ids {
+            XCTAssertEqual(try fixture.store.get(id: id).state, .waitingReview)
+        }
+        XCTAssertEqual(fixture.viewModel.errorMessage, AssistantQueueMutationFailure.staleUserMessage)
+        XCTAssertNil(fixture.viewModel.integrationStatusMessage)
+    }
+
+    @MainActor
+    func testPinnedApproveSucceedsOnceTheFilterShowsThePinnedRowsAgain() throws {
+        let fixture = try makeApproveAllFixture(suggestionTaskIDs: [1, 2])
+        let pinned = fixture.viewModel.pinnedOpenRescheduleSuggestions
+        let original = fixture.viewModel.assistantQueueViewFilter
+
+        fixture.viewModel.setAssistantQueueViewFilter(.approved)
+        fixture.viewModel.setAssistantQueueViewFilter(original)
+
+        XCTAssertEqual(fixture.viewModel.approveRescheduleSuggestions(pinned: pinned), 2)
+        for id in pinned.ids {
+            XCTAssertEqual(try fixture.store.get(id: id).state, .approved)
+        }
+    }
+
+    @MainActor
     func testOpenRescheduleSuggestionIDsIgnoreNonRescheduleAndNonWaitingItems() throws {
         let fixture = try makeApproveAllFixture(suggestionTaskIDs: [1, 2])
         var resolved = MissedTaskRescheduleSuggestionPlanner.makeSuggestionItem(

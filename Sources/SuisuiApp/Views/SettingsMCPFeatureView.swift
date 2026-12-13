@@ -7,6 +7,8 @@ import SwiftUI
 struct SettingsMCPFeatureView: View {
     @ObservedObject var settingsViewModel: AppSettingsViewModel
     let context: SettingsMCPDependencies
+    /// Keychain secret awaiting delete confirmation; the delete is not undoable.
+    @State private var pendingSecretDeletion: StoredSecretDeletion?
 
     @ViewBuilder
     var body: some View {
@@ -109,7 +111,7 @@ struct SettingsMCPFeatureView: View {
                                 )
 
                                 Button(role: .destructive) {
-                                    settingsViewModel.deleteKeychainSecret()
+                                    pendingSecretDeletion = .mcpKeychainSecret
                                 } label: {
                                     Label("Delete Secret", systemImage: "trash")
                                 }
@@ -234,6 +236,10 @@ struct SettingsMCPFeatureView: View {
                 }
                 .formStyle(.grouped)
             }
+        }
+        .storedSecretDeletionConfirmation($pendingSecretDeletion) { secret in
+            guard secret == .mcpKeychainSecret else { return }
+            settingsViewModel.deleteKeychainSecret()
         }
     }
 }
