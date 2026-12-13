@@ -6953,6 +6953,67 @@ final class AppExperienceSourceTests: XCTestCase {
         )
     }
 
+    func testCoreValueLoopRuntimeSmokeUsesNormalRoutesAndRedactedEvidence() throws {
+        let coreLoop = try readPackageFile("script/check_runtime_core_value_loop_smoke.sh")
+        let secretarySmoke = try readPackageFile("script/check_runtime_secretary_conversation_review_smoke.sh")
+        let scheduleSmoke = try readPackageFile("script/check_runtime_schedule_cockpit_smoke.sh")
+
+        for stage in ["Capture", "Interpret", "Review", "Approve", "Move", "Evidence"] {
+            XCTAssertTrue(coreLoop.contains("\"\(stage)\": \"$"))
+        }
+        XCTAssertTrue(coreLoop.contains("./script/check_runtime_inbox_triage_smoke.sh"))
+        XCTAssertTrue(coreLoop.contains("run_stage interpret env SUISUI_RUNTIME_SECRETARY_REVIEW_TIMEOUT_SECONDS=\"$SECRETARY_TIMEOUT_SECONDS\" ./script/check_runtime_secretary_conversation_review_smoke.sh"))
+        XCTAssertTrue(coreLoop.contains("run_stage review env SUISUI_RUNTIME_SCHEDULE_COCKPIT_TIMEOUT_SECONDS=\"$SCHEDULE_TIMEOUT_SECONDS\" ./script/check_runtime_schedule_cockpit_smoke.sh"))
+        XCTAssertTrue(coreLoop.contains("run_stage approve swift test --filter 'ProjectBoardStoreTests/testScheduleQueuedCalendarApplyWritesCalendarOnlyAfterPendingActionsApproval'"))
+        XCTAssertTrue(coreLoop.contains("testScheduleApplyPersistsExecutionReceiptForCreatedCalendarEvents"))
+        XCTAssertTrue(coreLoop.contains("testApprovedItemEditReturnsToWaitingReviewAndClearsApproval"))
+        XCTAssertTrue(coreLoop.contains("route\": \"normal-product\""))
+        XCTAssertTrue(coreLoop.contains("externalWrites\": 0"))
+        XCTAssertTrue(coreLoop.contains("rawTranscriptStored\": false"))
+        XCTAssertTrue(coreLoop.contains("requires a clean source worktree"))
+        XCTAssertFalse(coreLoop.contains("check_runtime_voice_task_continuity_smoke.sh"))
+        XCTAssertFalse(coreLoop.contains("check_runtime_voice_review_smoke.sh"))
+        XCTAssertFalse(coreLoop.contains("SUISUI_VISUAL_EVIDENCE_VOICE_SURFACE"))
+
+        // Interpret drives the normal Secretary conversation, not Quick Capture.
+        XCTAssertTrue(secretarySmoke.contains("SUISUI_OPEN_VOICE_COMMAND_ON_LAUNCH=1"))
+        XCTAssertTrue(secretarySmoke.contains("env -u SUISUI_VISUAL_EVIDENCE_REFERENCE_INSTANT"))
+        XCTAssertTrue(secretarySmoke.contains("-u SUISUI_VISUAL_EVIDENCE_VOICE_SURFACE"))
+        XCTAssertTrue(secretarySmoke.contains("ax_wait_for_ax_identifier \"$APP_NAME\" \"voice-conversation-composer\""))
+        XCTAssertTrue(secretarySmoke.contains("\"$tmp_dir/ax-text-input\" \"$app_pid\" \"voice-conversation-input\" \"$1\""))
+        XCTAssertTrue(secretarySmoke.contains("\"$tmp_dir/ax-control-state\" \"$app_pid\" \"voice-conversation-send-review\" \"$1\""))
+        XCTAssertTrue(secretarySmoke.contains("\"$tmp_dir/ax-press-element\" \"$app_pid\" \"voice-conversation-send-review\""))
+        XCTAssertTrue(secretarySmoke.contains("waitForSendReviewEnabled false"))
+        XCTAssertTrue(secretarySmoke.contains("waitForSendReviewEnabled true"))
+        XCTAssertTrue(secretarySmoke.contains("swiftc \"$ROOT_DIR/script/ui_evidence_ax_control_state.swift\""))
+        XCTAssertTrue(secretarySmoke.contains("ax_wait_for_owned_app_pid"))
+        XCTAssertTrue(secretarySmoke.contains("ax_wait_for_owned_process_identity"))
+        XCTAssertTrue(secretarySmoke.contains("ax_process_matches_identity"))
+        XCTAssertTrue(secretarySmoke.contains("ax_terminate_owned_process"))
+        XCTAssertTrue(secretarySmoke.contains("state='waitingReview' AND payload_kind='action_plan' AND approval_json IS NULL"))
+        XCTAssertTrue(secretarySmoke.contains("\"task writes before approval\" \"SELECT count(*) FROM tasks;\""))
+        XCTAssertTrue(secretarySmoke.contains("action LIKE 'execution.%'"))
+        XCTAssertFalse(secretarySmoke.contains("voice-command-input"))
+        XCTAssertFalse(secretarySmoke.contains("voice-command-generate-plan"))
+        XCTAssertFalse(secretarySmoke.contains("pkill -x"))
+
+        // Review stays on Schedule and stops before approval.
+        XCTAssertTrue(scheduleSmoke.contains("waitForAXElementContaining \"schedule-calendar-apply-status-next-step\""))
+        XCTAssertTrue(scheduleSmoke.contains("state='waitingReview' AND approval_json IS NULL"))
+
+        // Approve is a separate Pending Actions step and the only Calendar write.
+        let storeTests = try readPackageFile("Tests/SuisuiCoreTests/ProjectBoardStoreTests.swift")
+        let approvalTestStart = try XCTUnwrap(storeTests.range(
+            of: "func testScheduleQueuedCalendarApplyWritesCalendarOnlyAfterPendingActionsApproval()"
+        ))
+        let approvalTest = String(storeTests[approvalTestStart.lowerBound...].prefix(4_000))
+        XCTAssertTrue(approvalTest.contains("XCTAssertTrue(try calendarClient.listEvents().isEmpty)"))
+        XCTAssertTrue(approvalTest.contains("viewModel.approveAndRunAssistantQueueItem("))
+        XCTAssertTrue(approvalTest.contains("XCTAssertEqual(try calendarClient.listEvents().count, 1)"))
+        let pendingActionsView = try readPackageFile("Sources/SuisuiApp/Views/ProjectWorkflowAssistantQueueView.swift")
+        XCTAssertTrue(pendingActionsView.contains("viewModel.approveAndRunAssistantQueueItem("))
+    }
+
     func testOptionalMeasurementKeepsEstablishedPrivacyControlsFirstAndUsesCaptureClock() throws {
         let source = try readPackageFile("Sources/SuisuiApp/Views/SettingsPrivacyFeatureView.swift")
         let privacy = try XCTUnwrap(source.range(of: "Section(\"Privacy\")"))

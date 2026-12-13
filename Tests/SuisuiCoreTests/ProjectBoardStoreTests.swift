@@ -6370,6 +6370,70 @@ final class ProjectBoardStoreTests: XCTestCase {
         XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, .applied)
     }
 
+    /// Core Value Loop review → approval (#617): the Schedule queue result stays
+    /// waitingReview with no Calendar write, and only the separate Pending
+    /// Actions approval (`approveAndRunAssistantQueueItem`) writes the event and
+    /// its receipt.
+    @MainActor
+    func testScheduleQueuedCalendarApplyWritesCalendarOnlyAfterPendingActionsApproval() throws {
+        var calendar = utcCalendar()
+        calendar.firstWeekday = 2
+        let referenceDate = try isoDate("2026-06-30T09:10:00Z")
+        let bundle = try makeStoreBundle()
+        let assistantQueueStore = SQLiteAssistantQueueStore(connection: bundle.connection)
+        let calendarClient = InMemoryCalendarClient()
+        let receiptStore = VolatileExecutionReceiptStore()
+        let coordinator = AssistantQueueExecutionCoordinator(
+            queueStore: assistantQueueStore,
+            executor: ActionExecutor(registry: try ToolRegistry(tools: [
+                CalendarTool(name: .calendarCreateWorkBlock, client: calendarClient)
+            ])),
+            executionReceiptStore: receiptStore,
+            runIDProvider: { "run-core-loop-schedule-approval" },
+            now: { Date(timeIntervalSince1970: 700) }
+        )
+        let viewModel = ProjectBoardViewModel(
+            store: bundle.board,
+            assistantQueueStore: assistantQueueStore,
+            assistantQueueExecutionCoordinator: coordinator,
+            executionReceiptStore: receiptStore,
+            scheduleCalendarClient: calendarClient
+        )
+        viewModel.load()
+        let project = try XCTUnwrap(viewModel.createProject(title: "Core Loop Schedule"))
+        _ = try XCTUnwrap(viewModel.createTask(
+            title: "Approve then place block",
+            projectID: project.id,
+            status: .planned,
+            priority: .high,
+            dueAt: "2026-06-30"
+        ))
+        _ = viewModel.prepareScheduleDraft(on: referenceDate, calendar: calendar)
+
+        // Review: queueing keeps the result on Schedule; nothing is written yet.
+        XCTAssertTrue(viewModel.enqueueScheduleDraftCalendarApply(on: referenceDate, calendar: calendar))
+        XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, .waitingReview)
+        let row = try XCTUnwrap(viewModel.assistantQueueSnapshot.rows.first)
+        XCTAssertEqual(row.state, .waitingReview)
+        XCTAssertNil(try assistantQueueStore.get(id: row.id).approval)
+        XCTAssertTrue(try calendarClient.listEvents().isEmpty)
+        XCTAssertTrue(receiptStore.receipts.isEmpty)
+
+        // Approval is a separate Pending Actions step; only then is Calendar written.
+        XCTAssertTrue(viewModel.approveAndRunAssistantQueueItem(
+            id: row.id,
+            expectedMutationRevision: try XCTUnwrap(row.mutationRevision)
+        ))
+        XCTAssertEqual(try assistantQueueStore.get(id: row.id).state, .done)
+        XCTAssertEqual(try calendarClient.listEvents().count, 1)
+        XCTAssertEqual(viewModel.scheduleCalendarApplyStatus, .applied)
+        let receipt = try XCTUnwrap(receiptStore.receipts.last)
+        XCTAssertEqual(receipt.status, .succeeded)
+        XCTAssertEqual(receipt.assistantQueueItemID, row.id)
+        XCTAssertEqual(receipt.primaryToolName, ActionTool.calendarCreateWorkBlock.rawValue)
+        XCTAssertTrue(receipt.references.contains { $0.kind == .calendarEvent })
+    }
+
     @MainActor
     func testRejectingABlockedCalendarApplyKeepsTheUncertainRunWarning() throws {
         var calendar = utcCalendar()
