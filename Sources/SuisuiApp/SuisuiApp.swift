@@ -279,6 +279,36 @@ private struct ProjectBoardWindowRootView: View {
                 permissionSnapshot: .empty,
                 permissionSnapshotProvider: AppRuntimeFactory.makeIntegrationPermissionSnapshotSendable,
                 requestCurrentLocationAuthorization: AppRuntimeFactory.requestTodayWeatherLocationAuthorization,
+                onCaptureToSecretary: { title in
+                    // The first capture becomes the opening Secretary turn so the
+                    // user continues in the conversation; nothing is saved or sent
+                    // for review until they press Send in Secretary.
+                    // The capture is bound to this open request, so only the
+                    // window that applies it can prefill Secretary with it.
+                    let requestID = UUID()
+                    guard SecretaryConversationSeed.shared.stage(title, requestID: requestID) else {
+                        return false
+                    }
+                    guard sceneCoordinator.requestOpen(
+                        id: requestID,
+                        targetSceneID: sceneID,
+                        route: .voiceCommand
+                    ) != nil else {
+                        SecretaryConversationSeed.shared.discard(requestID: requestID)
+                        return false
+                    }
+                    hasDismissedOnboarding = true
+                    isOnboardingPresented = false
+                    return true
+                },
+                onOpenCalendarSettings: {
+                    hasDismissedOnboarding = true
+                    isOnboardingPresented = false
+                    _ = sceneCoordinator.requestOpen(
+                        targetSceneID: sceneID,
+                        route: .settings
+                    )
+                },
                 onTrySuisui: { outcome in
                     hasDismissedOnboarding = true
                     isOnboardingPresented = false

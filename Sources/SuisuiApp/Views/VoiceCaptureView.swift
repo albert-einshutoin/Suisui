@@ -145,9 +145,22 @@ struct VoiceCaptureView: View {
     @Environment(\.cockpitAuthoritativeContentWidth) private var authoritativeContentWidth
     @StateObject private var viewModel: VoiceCaptureViewModel
     @State private var clarificationAnswer = ""
+    @State private var hasRestoredConversation = false
+    @Binding private var firstCapture: String?
 
-    init(viewModel: VoiceCaptureViewModel) {
+    init(viewModel: VoiceCaptureViewModel, firstCapture: Binding<String?>) {
         _viewModel = StateObject(wrappedValue: viewModel)
+        _firstCapture = firstCapture
+    }
+
+    /// Prefills the onboarding first capture once, after restore so a restored
+    /// conversation cannot overwrite it. Sending it for review stays a user action.
+    private func prefillFirstCaptureIfNeeded() {
+        guard hasRestoredConversation, let capture = firstCapture else {
+            return
+        }
+        firstCapture = nil
+        viewModel.updateDraftText(capture)
     }
 
     private var presentsListeningEvidenceDesk: Bool {
@@ -231,6 +244,11 @@ struct VoiceCaptureView: View {
         }
         .task {
             await viewModel.restoreConversationIfNeeded()
+            hasRestoredConversation = true
+            prefillFirstCaptureIfNeeded()
+        }
+        .onChange(of: firstCapture) { _, _ in
+            prefillFirstCaptureIfNeeded()
         }
         .onDisappear {
             viewModel.releaseTemporaryRecordingResources()
@@ -2110,12 +2128,13 @@ enum SuisuiInAppVoiceNavigation {
 }
 
 struct VoiceCaptureWorkspaceHost: View {
+    @Binding var firstCapture: String?
     @State private var viewModel: VoiceCaptureViewModel?
 
     var body: some View {
         Group {
             if let viewModel {
-                VoiceCaptureView(viewModel: viewModel)
+                VoiceCaptureView(viewModel: viewModel, firstCapture: $firstCapture)
             } else {
                 ProgressView("Opening Voice Quick Capture")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

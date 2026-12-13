@@ -3,6 +3,56 @@ import SuisuiCore
 import XCTest
 
 final class AppExperienceSourceTests: XCTestCase {
+    func testMVP0OnboardingFirstCaptureGoesIntoSecretaryConversation() throws {
+        let onboardingSource = try readPackageFile("Sources/SuisuiApp/Views/OnboardingWelcomeView.swift")
+        let voiceSource = try readPackageFile("Sources/SuisuiApp/Views/VoiceCaptureView.swift")
+        let boardSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardView.swift")
+        // Only the app shell wiring: VoiceCaptureView keeps its evidence-only Quick Capture label.
+        let appSource = try readPackageFile("Sources/SuisuiApp/SuisuiApp.swift")
+        let english = try readPackageFile("Sources/SuisuiApp/Resources/en.lproj/Localizable.strings")
+        let japanese = try readPackageFile("Sources/SuisuiApp/Resources/ja.lproj/Localizable.strings")
+
+        // First capture is handed to the Secretary conversation composer, not Inbox triage.
+        XCTAssertTrue(onboardingSource.contains("onboarding-first-capture"))
+        XCTAssertTrue(onboardingSource.contains("onboarding-first-capture-send"))
+        XCTAssertTrue(onboardingSource.contains("guard onCaptureToSecretary(title) else"))
+        XCTAssertFalse(onboardingSource.contains("onCaptureToInbox"))
+        XCTAssertFalse(onboardingSource.contains("Saves this local capture and opens Inbox for triage."))
+        try assertOnboardingCaptureCallbackOnlyOpensSecretaryDraft(appSource)
+        try assertSecretaryFirstCaptureIsClaimedByTheApplyingWindow(boardSource)
+        try assertSecretaryPrefillsFirstCaptureWithoutSending(voiceSource)
+
+        // The finish button opens the Secretary conversation, never Voice Quick Capture.
+        XCTAssertTrue(onboardingSource.contains("displayedPlanningState.isReady ? \"Open Secretary\" : \"Finish Setup Later\""))
+        XCTAssertTrue(onboardingSource.contains(".accessibilityIdentifier(\"onboarding-open-secretary\")"))
+        XCTAssertTrue(onboardingSource.contains("openInActiveSceneOrRequestNew(route: .voiceCommand)"))
+        XCTAssertFalse(onboardingSource.contains("Voice Quick Capture"))
+        XCTAssertFalse(appSource.contains("Voice Quick Capture"))
+        XCTAssertTrue(onboardingSource.contains("onboarding-open-calendar-settings"))
+        let calendarCallback = try sourceSection(
+            appSource,
+            from: "onOpenCalendarSettings: {",
+            to: "onTrySuisui: {"
+        )
+        XCTAssertTrue(calendarCallback.contains("targetSceneID: sceneID"))
+        XCTAssertTrue(calendarCallback.contains("route: .settings"))
+
+        for key in [
+            "\"Start with one request\"",
+            "\"Open as Draft in Secretary\"",
+            "\"Tell Secretary one thing to handle. You review before anything changes.\"",
+            "\"Opens Secretary with this text as a draft. Nothing is sent until you choose Send for review.\"",
+            "\"Couldn't open this in Secretary. Try again.\"",
+        ] {
+            XCTAssertTrue(english.contains(key), "Missing English key: \(key)")
+            XCTAssertTrue(japanese.contains(key), "Missing Japanese key: \(key)")
+        }
+        // The button only opens a draft; its label must not suggest it sends anything.
+        XCTAssertTrue(onboardingSource.contains("Button(\"Open as Draft in Secretary\", action: sendFirstCaptureToSecretary)"))
+        XCTAssertFalse(japanese.contains("確認に送るのはあなたです"))
+        XCTAssertFalse(japanese.contains("まず1件キャプチャする"))
+    }
+
     func testOnboardingLessonCatalogUsesJapaneseSourceKeys() throws {
         let english = try readPackageFile("Sources/SuisuiApp/Resources/en.lproj/Localizable.strings")
         let japanese = try readPackageFile("Sources/SuisuiApp/Resources/ja.lproj/Localizable.strings")
@@ -889,7 +939,7 @@ final class AppExperienceSourceTests: XCTestCase {
         let source = try readAppShellSource()
 
         XCTAssertTrue(source.contains("WindowGroup(\"Suisui\", id: \"project-board\")"))
-        XCTAssertTrue(source.contains("VoiceCaptureWorkspaceHost()"))
+        XCTAssertTrue(source.contains("VoiceCaptureWorkspaceHost(firstCapture: .constant(nil))"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"voice-capture-loading\")"))
         XCTAssertTrue(source.contains("SuisuiSettingsWorkspace("))
         XCTAssertFalse(source.contains("SettingsWindowRootView("))
@@ -5277,6 +5327,8 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(boardSource.contains("sidebar-destination-schedule"))
         XCTAssertTrue(boardSource.contains("case .review(.schedule):"))
         XCTAssertTrue(boardSource.contains("ScheduleWorkflowView(viewModel: viewModel)"))
+        // Queueing Calendar apply keeps the user on Schedule; no route callback to Pending Actions.
+        XCTAssertFalse(boardSource.contains("onOpenPendingActions"))
         XCTAssertTrue(persistenceSource.contains("case schedule"))
         XCTAssertTrue(workflowSource.contains("ScheduleWorkflowView"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-workflow\")"))
@@ -5284,6 +5336,14 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-apply-calendar\")"))
         XCTAssertTrue(workflowSource.contains("ScheduleDraftApprovalControls("))
         XCTAssertTrue(workflowSource.contains("viewModel.enqueueScheduleDraftCalendarApply(on: workloadReferenceDate)"))
+        XCTAssertFalse(workflowSource.contains("onOpenPendingActions"))
+        XCTAssertFalse(workflowSource.contains("guard viewModel.enqueueScheduleDraftCalendarApply"))
+        XCTAssertTrue(workflowSource.contains("_ = viewModel.enqueueScheduleDraftCalendarApply(on: workloadReferenceDate)"))
+        XCTAssertTrue(workflowSource.contains("private struct ScheduleCalendarApplyStatusCard: View"))
+        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-calendar-apply-status\")"))
+        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-calendar-apply-status-reason\")"))
+        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-calendar-apply-status-next-step\")"))
+        try assertScheduleCalendarApplyApprovedStateDoesNotAskForApprovalAgain(workflowSource)
         XCTAssertTrue(workflowSource.contains("viewModel.addUnscheduledTaskToScheduleDraft("))
         XCTAssertTrue(workflowSource.contains("scheduleReadModel.unscheduledTasks"))
         XCTAssertTrue(workflowSource.contains("viewModel.enqueueScheduleReminderDraft("))
@@ -5296,6 +5356,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(workflowSource.contains("Queue reminder draft for %@"))
         XCTAssertTrue(workflowSource.contains(".accessibilityLabel(String(format: String(localized: \"Add %@ to Draft\"), task.title))"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-queue-approval-note\")"))
+        XCTAssertTrue(workflowSource.contains("Pending Actions before any external Calendar write."))
         let scheduleWorkflowStart = try XCTUnwrap(workflowSource.range(of: "struct ScheduleWorkflowView"))
         let scheduleWorkflowEnd = try XCTUnwrap(workflowSource.range(of: "struct DoneWorkflowView"))
         let scheduleWorkflowSource = String(workflowSource[scheduleWorkflowStart.lowerBound..<scheduleWorkflowEnd.lowerBound])
@@ -5308,6 +5369,16 @@ final class AppExperienceSourceTests: XCTestCase {
         let generateButtonStart = try XCTUnwrap(scheduleWorkflowSource.range(of: "private var generateDraftButton"))
         let workflowAreaSource = String(scheduleWorkflowSource[workflowAreaStart.lowerBound..<generateButtonStart.lowerBound])
         XCTAssertTrue(workflowAreaSource.contains("ScheduleDraftApprovalControls("))
+        // The apply outcome lives in the mode-independent workflow area, not only the Week rail.
+        XCTAssertTrue(workflowAreaSource.contains("if let status = viewModel.scheduleCalendarApplyStatus"))
+        XCTAssertTrue(workflowAreaSource.contains("""
+            ScheduleCalendarApplyStatusCard(
+                                status: status,
+                                mayHaveEarlierWrites: viewModel.scheduleCalendarApplyMayHaveEarlierWrites
+                            )
+            """))
+        let presentationSource = try readPackageFile("Sources/SuisuiCore/WorkManagement/ProjectBoardPresentationModels.swift")
+        XCTAssertTrue(presentationSource.contains("public enum ScheduleCalendarApplyStatus"))
         XCTAssertFalse(scheduleWorkflowSource.contains("applyScheduleDraftToCalendar"))
         XCTAssertTrue(modelSource.contains("public struct ScheduleDraft"))
         XCTAssertTrue(coreSource.contains("public func unscheduledScheduleTasks"))
@@ -6896,6 +6967,67 @@ final class AppExperienceSourceTests: XCTestCase {
             ).count - 1,
             4
         )
+    }
+
+    func testCoreValueLoopRuntimeSmokeUsesNormalRoutesAndRedactedEvidence() throws {
+        let coreLoop = try readPackageFile("script/check_runtime_core_value_loop_smoke.sh")
+        let secretarySmoke = try readPackageFile("script/check_runtime_secretary_conversation_review_smoke.sh")
+        let scheduleSmoke = try readPackageFile("script/check_runtime_schedule_cockpit_smoke.sh")
+
+        for stage in ["Capture", "Interpret", "Review", "Approve", "Move", "Evidence"] {
+            XCTAssertTrue(coreLoop.contains("\"\(stage)\": \"$"))
+        }
+        XCTAssertTrue(coreLoop.contains("./script/check_runtime_inbox_triage_smoke.sh"))
+        XCTAssertTrue(coreLoop.contains("run_stage interpret env SUISUI_RUNTIME_SECRETARY_REVIEW_TIMEOUT_SECONDS=\"$SECRETARY_TIMEOUT_SECONDS\" ./script/check_runtime_secretary_conversation_review_smoke.sh"))
+        XCTAssertTrue(coreLoop.contains("run_stage review env SUISUI_RUNTIME_SCHEDULE_COCKPIT_TIMEOUT_SECONDS=\"$SCHEDULE_TIMEOUT_SECONDS\" ./script/check_runtime_schedule_cockpit_smoke.sh"))
+        XCTAssertTrue(coreLoop.contains("run_stage approve swift test --filter 'ProjectBoardStoreTests/testScheduleQueuedCalendarApplyWritesCalendarOnlyAfterPendingActionsApproval'"))
+        XCTAssertTrue(coreLoop.contains("testScheduleApplyPersistsExecutionReceiptForCreatedCalendarEvents"))
+        XCTAssertTrue(coreLoop.contains("testApprovedItemEditReturnsToWaitingReviewAndClearsApproval"))
+        XCTAssertTrue(coreLoop.contains("route\": \"normal-product\""))
+        XCTAssertTrue(coreLoop.contains("externalWrites\": 0"))
+        XCTAssertTrue(coreLoop.contains("rawTranscriptStored\": false"))
+        XCTAssertTrue(coreLoop.contains("requires a clean source worktree"))
+        XCTAssertFalse(coreLoop.contains("check_runtime_voice_task_continuity_smoke.sh"))
+        XCTAssertFalse(coreLoop.contains("check_runtime_voice_review_smoke.sh"))
+        XCTAssertFalse(coreLoop.contains("SUISUI_VISUAL_EVIDENCE_VOICE_SURFACE"))
+
+        // Interpret drives the normal Secretary conversation, not Quick Capture.
+        XCTAssertTrue(secretarySmoke.contains("SUISUI_OPEN_VOICE_COMMAND_ON_LAUNCH=1"))
+        XCTAssertTrue(secretarySmoke.contains("env -u SUISUI_VISUAL_EVIDENCE_REFERENCE_INSTANT"))
+        XCTAssertTrue(secretarySmoke.contains("-u SUISUI_VISUAL_EVIDENCE_VOICE_SURFACE"))
+        XCTAssertTrue(secretarySmoke.contains("ax_wait_for_ax_identifier \"$APP_NAME\" \"voice-conversation-composer\""))
+        XCTAssertTrue(secretarySmoke.contains("\"$tmp_dir/ax-text-input\" \"$app_pid\" \"voice-conversation-input\" \"$1\""))
+        XCTAssertTrue(secretarySmoke.contains("\"$tmp_dir/ax-control-state\" \"$app_pid\" \"voice-conversation-send-review\" \"$1\""))
+        XCTAssertTrue(secretarySmoke.contains("\"$tmp_dir/ax-press-element\" \"$app_pid\" \"voice-conversation-send-review\""))
+        XCTAssertTrue(secretarySmoke.contains("waitForSendReviewEnabled false"))
+        XCTAssertTrue(secretarySmoke.contains("waitForSendReviewEnabled true"))
+        XCTAssertTrue(secretarySmoke.contains("swiftc \"$ROOT_DIR/script/ui_evidence_ax_control_state.swift\""))
+        XCTAssertTrue(secretarySmoke.contains("ax_wait_for_owned_app_pid"))
+        XCTAssertTrue(secretarySmoke.contains("ax_wait_for_owned_process_identity"))
+        XCTAssertTrue(secretarySmoke.contains("ax_process_matches_identity"))
+        XCTAssertTrue(secretarySmoke.contains("ax_terminate_owned_process"))
+        XCTAssertTrue(secretarySmoke.contains("state='waitingReview' AND payload_kind='action_plan' AND approval_json IS NULL"))
+        XCTAssertTrue(secretarySmoke.contains("\"task writes before approval\" \"SELECT count(*) FROM tasks;\""))
+        XCTAssertTrue(secretarySmoke.contains("action LIKE 'execution.%'"))
+        XCTAssertFalse(secretarySmoke.contains("voice-command-input"))
+        XCTAssertFalse(secretarySmoke.contains("voice-command-generate-plan"))
+        XCTAssertFalse(secretarySmoke.contains("pkill -x"))
+
+        // Review stays on Schedule and stops before approval.
+        XCTAssertTrue(scheduleSmoke.contains("waitForAXElementContaining \"schedule-calendar-apply-status-next-step\""))
+        XCTAssertTrue(scheduleSmoke.contains("state='waitingReview' AND approval_json IS NULL"))
+
+        // Approve is a separate Pending Actions step and the only Calendar write.
+        let storeTests = try readPackageFile("Tests/SuisuiCoreTests/ProjectBoardStoreTests.swift")
+        let approvalTestStart = try XCTUnwrap(storeTests.range(
+            of: "func testScheduleQueuedCalendarApplyWritesCalendarOnlyAfterPendingActionsApproval()"
+        ))
+        let approvalTest = String(storeTests[approvalTestStart.lowerBound...].prefix(4_000))
+        XCTAssertTrue(approvalTest.contains("XCTAssertTrue(try calendarClient.listEvents().isEmpty)"))
+        XCTAssertTrue(approvalTest.contains("viewModel.approveAndRunAssistantQueueItem("))
+        XCTAssertTrue(approvalTest.contains("XCTAssertEqual(try calendarClient.listEvents().count, 1)"))
+        let pendingActionsView = try readPackageFile("Sources/SuisuiApp/Views/ProjectWorkflowAssistantQueueView.swift")
+        XCTAssertTrue(pendingActionsView.contains("viewModel.approveAndRunAssistantQueueItem("))
     }
 
     func testOptionalMeasurementKeepsEstablishedPrivacyControlsFirstAndUsesCaptureClock() throws {
@@ -8887,6 +9019,196 @@ final class AppExperienceSourceTests: XCTestCase {
     private func readPackageFile(_ relativePath: String) throws -> String {
         let url = packageRoot().appendingPathComponent(relativePath)
         return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    /// Returns the text between `start` and the first `end` after it.
+    /// The welcome step stacks the first-capture card and the Today form; at the
+    /// 520×460 pt minimum window it is taller than the space above the footer, so
+    /// only that step scrolls while the footer stays pinned below it.
+    func testOnboardingWelcomeStepScrollsAtTheMinimumWindowWithThePinnedFooter() throws {
+        let source = try readPackageFile("Sources/SuisuiApp/Views/OnboardingWelcomeView.swift")
+        XCTAssertTrue(source.contains(".frame(minWidth: 520, idealWidth: 560, minHeight: 460, idealHeight: 500)"))
+
+        let body = try sourceSection(source, from: "var body: some View {", to: "private var stepContent")
+        XCTAssertFalse(body.contains("ScrollView"), "the footer must stay outside the scroll area")
+        let dividerRange = try XCTUnwrap(body.range(of: "Divider()"))
+        let footerRange = try XCTUnwrap(body.range(of: "footer\n"))
+        XCTAssertLessThan(dividerRange.lowerBound, footerRange.lowerBound)
+
+        let welcomeCase = try sourceSection(source, from: "case .welcome:", to: "case .aiProvider:")
+        let scrollRange = try XCTUnwrap(
+            welcomeCase.range(of: "ScrollView(.vertical)"),
+            "the welcome step must scroll vertically when it does not fit"
+        )
+        let stepRange = try XCTUnwrap(welcomeCase.range(of: "welcomeStep"))
+        XCTAssertLessThan(scrollRange.lowerBound, stepRange.lowerBound)
+        // Keeps the centred layout when the window is tall enough.
+        XCTAssertTrue(welcomeCase.contains("GeometryReader"))
+        XCTAssertTrue(welcomeCase.contains("minHeight: proxy.size.height"))
+
+        let otherSteps = try sourceSection(source, from: "case .aiProvider:", to: "private var welcomeStep")
+        XCTAssertFalse(otherSteps.contains("ScrollView"), "only the welcome step changes")
+    }
+
+    private func sourceSection(_ source: String, from start: String, to end: String) throws -> String {
+        let startRange = try XCTUnwrap(source.range(of: start), "missing \(start)")
+        let endRange = try XCTUnwrap(
+            source.range(of: end, range: startRange.upperBound..<source.endIndex),
+            "missing \(end) after \(start)"
+        )
+        return String(source[startRange.lowerBound..<endRange.lowerBound])
+    }
+
+    /// Scoped to the onboarding callback so mis-wiring or an auto-send inside it fails.
+    private func assertOnboardingCaptureCallbackOnlyOpensSecretaryDraft(_ appSource: String) throws {
+        let callback = try sourceSection(
+            appSource,
+            from: "onCaptureToSecretary: { title in",
+            to: "onOpenCalendarSettings: {"
+        )
+        let openRequest = try sourceSection(
+            callback,
+            from: "sceneCoordinator.requestOpen(",
+            to: ") != nil else {"
+        )
+        XCTAssertTrue(openRequest.contains("id: requestID,"))
+        XCTAssertTrue(openRequest.contains("targetSceneID: sceneID,"))
+        XCTAssertTrue(openRequest.contains("route: .voiceCommand"))
+
+        let requestIDRange = try XCTUnwrap(callback.range(of: "let requestID = UUID()"))
+        let stageRange = try XCTUnwrap(
+            callback.range(of: "SecretaryConversationSeed.shared.stage(title, requestID: requestID)")
+        )
+        let openRange = try XCTUnwrap(callback.range(of: "sceneCoordinator.requestOpen("))
+        XCTAssertLessThan(requestIDRange.lowerBound, stageRange.lowerBound)
+        XCTAssertLessThan(stageRange.lowerBound, openRange.lowerBound)
+
+        let rejectedOpen = try sourceSection(callback, from: ") != nil else {", to: "return false")
+        XCTAssertTrue(rejectedOpen.contains("SecretaryConversationSeed.shared.discard(requestID: requestID)"))
+
+        // Handing off is a prefill only: no plan generation, Inbox write, or
+        // board model call may happen before the user presses Send for review.
+        for forbidden in ["generatePlan", "createInboxTask", "viewModel.", "Task {", ".primary(.inbox)", ".take("] {
+            XCTAssertFalse(callback.contains(forbidden), "Onboarding capture callback must not contain \(forbidden)")
+        }
+    }
+
+    private func assertSecretaryFirstCaptureIsClaimedByTheApplyingWindow(_ boardSource: String) throws {
+        let apply = try sourceSection(
+            boardSource,
+            from: "private func applySceneOpenRequest(_ request: ProjectBoardOpenRequest) {",
+            to: "sceneCoordinator.acknowledgeApplied(requestID: request.id)"
+        )
+        XCTAssertTrue(apply.contains("case .voiceCommand:\n            consumeSecretaryFirstCaptureIfNeeded(id: request.id)"))
+        let claim = try sourceSection(
+            boardSource,
+            from: "private func consumeSecretaryFirstCaptureIfNeeded(id: UUID) {",
+            to: "\n    }\n"
+        )
+        XCTAssertTrue(claim.contains("SecretaryConversationSeed.shared.take(requestID: id)"))
+        XCTAssertTrue(claim.contains("secretaryFirstCapture = capture"))
+        XCTAssertTrue(boardSource.contains("VoiceCaptureWorkspaceHost(firstCapture: $secretaryFirstCapture)"))
+    }
+
+    private func assertSecretaryPrefillsFirstCaptureWithoutSending(_ voiceSource: String) throws {
+        // Only the window that applied the request receives the capture.
+        XCTAssertFalse(voiceSource.contains("SecretaryConversationSeed"))
+        let prefill = try sourceSection(
+            voiceSource,
+            from: "private func prefillFirstCaptureIfNeeded() {",
+            to: "\n    }\n"
+        )
+        XCTAssertTrue(prefill.contains("guard hasRestoredConversation, let capture = firstCapture else"))
+        XCTAssertTrue(prefill.contains("firstCapture = nil"))
+        XCTAssertTrue(prefill.contains("viewModel.updateDraftText(capture)"))
+        for forbidden in ["generatePlan", "submitClarificationAnswer", "Task {"] {
+            XCTAssertFalse(prefill.contains(forbidden), "First capture prefill must not contain \(forbidden)")
+        }
+
+        // Prefill after restore so a restored conversation cannot overwrite it.
+        let restoreTask = try sourceSection(
+            voiceSource,
+            from: "await viewModel.restoreConversationIfNeeded()",
+            to: ".onChange(of: firstCapture)"
+        )
+        let restoredRange = try XCTUnwrap(restoreTask.range(of: "hasRestoredConversation = true"))
+        let prefillRange = try XCTUnwrap(restoreTask.range(of: "prefillFirstCaptureIfNeeded()"))
+        XCTAssertLessThan(restoredRange.lowerBound, prefillRange.lowerBound)
+    }
+
+    private func assertScheduleCalendarApplyApprovedStateDoesNotAskForApprovalAgain(
+        _ workflowSource: String
+    ) throws {
+        let card = try sourceSection(
+            workflowSource,
+            from: "private struct ScheduleCalendarApplyStatusCard: View",
+            to: "private struct ScheduleSuggestionsPanel"
+        )
+        let title = try sourceSection(card, from: "private var title: String", to: "private var reason")
+        let nextStep = try sourceSection(card, from: "private var nextStep: String", to: "private var earlierRunNextStep")
+        let approvedTitle = try sourceSection(title, from: "case .approved:", to: "case .running:")
+        let waitingTitle = try sourceSection(title, from: "case .waitingReview:", to: "case .approved:")
+        let approvedNextStep = try sourceSection(nextStep, from: "case .approved:", to: "case .running:")
+        let waitingNextStep = try sourceSection(nextStep, from: "case .waitingReview:", to: "case .approved:")
+
+        // Approved has its own heading and next action; it must not share the
+        // waiting-for-approval branch or prompt the user to approve again.
+        XCTAssertTrue(approvedTitle.contains("String(localized: \"Calendar changes are approved.\")"))
+        XCTAssertTrue(waitingTitle.contains("String(localized: \"Calendar changes are waiting for your approval.\")"))
+        XCTAssertTrue(approvedNextStep.contains(
+            "String(localized: \"No further approval is needed. The changes are added to Calendar when this item runs.\")"
+        ))
+        XCTAssertFalse(approvedNextStep.lowercased().contains("until you approve"))
+        XCTAssertFalse(approvedNextStep.contains("Pending Actions"))
+        XCTAssertTrue(waitingNextStep.contains("until you approve it in Work > Pending Actions."))
+        XCTAssertFalse(nextStep.contains("case .waitingReview, .approved:"))
+        XCTAssertFalse(title.contains("case .waitingReview, .approved:"))
+
+        // Each next step must be something that can work. A rejected draft
+        // keeps its queue ID until it changes; a deferred item is still
+        // approvable; a failed run executes actions without rollback, so it
+        // must never claim Calendar was left unchanged.
+        let rejectedNextStep = try sourceSection(nextStep, from: "case .rejected:", to: "case .deferred:")
+        let deferredNextStep = try sourceSection(nextStep, from: "case .deferred:", to: "case .failed, .needsAttention:")
+        let failedNextStep = try sourceSection(nextStep, from: "case .failed, .needsAttention:", to: "case .queueFailed:")
+        XCTAssertTrue(rejectedNextStep.contains(
+            "String(localized: \"Calendar was not changed. To try again, edit the draft and send it for approval.\")"
+        ))
+        XCTAssertTrue(deferredNextStep.contains(
+            "String(localized: \"Calendar was not changed. You can still approve it later in Work > Pending Actions.\")"
+        ))
+        XCTAssertTrue(failedNextStep.contains(
+            "String(localized: \"Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry.\")"
+        ))
+        XCTAssertFalse(failedNextStep.contains("not changed"))
+
+        // After an earlier run (failed, blocked or retried), Retry and Reject do
+        // not undo Calendar writes, so these states must not say "not changed".
+        XCTAssertTrue(nextStep.contains("if mayHaveEarlierWrites, let earlierRunNextStep {"))
+        let earlierRunNextStep = try sourceSection(
+            card,
+            from: "private var earlierRunNextStep: String? {",
+            to: "\n    }\n}"
+        )
+        XCTAssertTrue(earlierRunNextStep.contains("case .waitingReview, .deferred:\n            String(localized: \"Calendar may already have some of these blocks. Check Calendar before you approve it in Work > Pending Actions.\")"))
+        XCTAssertTrue(earlierRunNextStep.contains("case .rejected:\n            String(localized: \"Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again.\")"))
+        XCTAssertFalse(earlierRunNextStep.contains("not changed"))
+        XCTAssertFalse(earlierRunNextStep.contains("unchanged"))
+
+        let englishStrings = try readPackageFile("Sources/SuisuiApp/Resources/en.lproj/Localizable.strings")
+        let japaneseStrings = try readPackageFile("Sources/SuisuiApp/Resources/ja.lproj/Localizable.strings")
+        for key in [
+            "Calendar changes are approved.",
+            "No further approval is needed. The changes are added to Calendar when this item runs.",
+            "Calendar was not changed. To try again, edit the draft and send it for approval.",
+            "Calendar was not changed. You can still approve it later in Work > Pending Actions.",
+            "Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry.",
+            "Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again.",
+            "Calendar may already have some of these blocks. Check Calendar before you approve it in Work > Pending Actions."
+        ] {
+            XCTAssertEqual(localizableDefinitionCount(for: key, in: englishStrings), 1, key)
+            XCTAssertEqual(localizableDefinitionCount(for: key, in: japaneseStrings), 1, key)
+        }
     }
 
     private func localizableDefinitionCount(for key: String, in source: String) -> Int {

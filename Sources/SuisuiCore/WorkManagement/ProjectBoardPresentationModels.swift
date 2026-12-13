@@ -8,6 +8,20 @@ public enum ScheduleApplyResult: Equatable, Sendable {
     case failed(String)
 }
 
+/// Outcome of the Schedule "Queue Calendar Apply" proposal, derived from the
+/// tracked Assistant Queue item so Schedule can show it without navigating away.
+public enum ScheduleCalendarApplyStatus: Equatable, Sendable {
+    case waitingReview
+    case approved
+    case running
+    case applied
+    case rejected
+    case deferred
+    case failed(reason: String)
+    case needsAttention(reason: String)
+    case queueFailed(reason: String)
+}
+
 public struct ProjectAssistantAnswer: Equatable, Sendable {
     public var projectID: Int64
     public var question: String
