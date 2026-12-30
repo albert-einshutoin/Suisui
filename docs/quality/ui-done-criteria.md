@@ -5,6 +5,20 @@ UI の完了は画面が表示されることではない。変更した user-vi
 source-only test、runtime、visual、手動確認は互いの代替ではない。
 `./script/check_security_regressions.sh` が失敗した状態も完了扱いにしない。
 
+## 開発時の撮影範囲
+
+- 画面の見た目を変えた開発時に、変更した画面の該当領域だけを一度撮る。
+  対象の画面、状態、言語、テーマ、変更内容と画像の保存先を検証記録に残す。
+  その領域に次の変更があるまで撮り直さない。別箇所の変更、再テスト、
+  マージ、監査記録の期限切れを撮り直しの理由にしない。
+- 全画面の一括撮影、ウインドウ全体を撮ってからの切り抜き、対象外の画面や
+  状態の撮影は行わない。対象を指定できない場合は撮影を止め、実行可能な
+  非撮影の検査を続ける。未検証の項目と理由を記録する。
+- 以下の表は各ゲートの証跡要件を示す。現行の `ui-visual`、`ui-runtime`、
+  `./ci/run-all.sh`、撮影用の `--doctor` は範囲外の撮影を含むため、
+  開発時にそのまま実行しない。過去の画像や部分画像で live AX 監査の合格を
+  代用せず、基準画像や監査時刻も書き換えない。
+
 ## 変更別の必須証跡
 
 | 変更範囲 | 必須の既存コマンドまたは証跡 | 完了条件 |
@@ -17,10 +31,8 @@ source-only test、runtime、visual、手動確認は互いの代替ではない
 | 起動、large board、検索、queue、同期など性能影響 | `./scripts/ci.sh ui-performance`、規模依存なら `./script/check_performance_stress_suite.sh` | `docs/quality/performance-budget.md` の既存 budget を超えない。budget を緩めて失敗を隠さない。 |
 | release candidate の操作感、VoiceOver の読み上げ、keyboard traversal | 実機の手動 VoiceOver pass と `docs/release/evidence/accessibility-voiceover.md`。記録には `./script/create_voiceover_evidence.sh --passed ... --confirm-manual-voiceover-pass` を使う。 | 実際の reviewer が pass を確認する。自動出力、過去の証跡、または screenshot だけで手動確認済みにしない。 |
 
-画面の追加・画面状態の大きな変更で release evidence を更新する場合は、先に
-`./script/capture_ui_evidence.sh --doctor` を通し、完全 capture と baseline の
-更新規約は `docs/quality/visual-baselines.md` に従う。通常の regression run は
-baseline を書き換えない。
+release evidence と baseline の要件は `docs/quality/visual-baselines.md` に従う。
+撮影範囲を守ったまま要件を満たせない場合は、証跡の更新を保留する。
 
 ## fail-closed と完全検証
 
@@ -34,8 +46,9 @@ baseline を書き換えない。
 - visual / VoiceOver の証跡が現在の source、locale、route、または release
   candidate に対して stale である。
 
-完全検証は次を実行する。GUI / Accessibility capability がない環境で UI lane を
-実行できない場合は、成功扱いにせず blocker として記録する。
+完全検証の入口は次のコマンド。撮影範囲の制約や GUI / Accessibility capability
+の不足で UI lane を実行できない場合は、非 UI の `./ci/run-full.sh` を実行し、
+UI lane は blocker として記録する。
 
 ```bash
 ./ci/run-all.sh
