@@ -494,12 +494,10 @@ assert_window_respects_minimum() {
 assert_utility_menu_items_reachable() {
   local automation_title="$1"
   local localized_automation_title="$2"
-  click_first_ax_identifier "project-board-integrations-menu"
   local state
   state="$(run_bounded_ax_tool "$OUTPUT_DIR/ax_press_element" "$app_pid" --menu-item-state \
     "$automation_title" "$localized_automation_title")" || return 1
   [[ "$state" == enabled ]] || { echo "BLOCKER: automation menu item was not enabled" >&2; return 1; }
-  dismiss_utilities_menu
   printf "OK: automation is reachable from native toolbar overflow\n"
 }
 
@@ -509,19 +507,6 @@ open_utilities_menu() {
 
 press_menu_identifier() {
   run_bounded_ax_tool "$OUTPUT_DIR/ax_press_element" "$app_pid" --menu-press "$1"
-}
-
-dismiss_utilities_menu() {
-  /usr/bin/osascript - "$app_pid" <<'APPLESCRIPT' >/dev/null
-on run argv
-  tell application "System Events"
-    tell (first process whose unix id is (item 1 of argv as integer))
-      set frontmost to true
-      key code 53
-    end tell
-  end tell
-end run
-APPLESCRIPT
 }
 
 wait_for_file_panel_and_cancel() {
@@ -553,17 +538,19 @@ exercise_file_utility() {
 }
 
 assert_google_calendar_utility_is_safely_disabled() {
-  open_utilities_menu
   local state
   state="$(run_bounded_ax_tool "$OUTPUT_DIR/ax_press_element" "$app_pid" --menu-item-state \
     "Google Calendar Sync" "Googleカレンダー同期")" || return 1
   [[ "$state" == disabled ]] || { echo "BLOCKER: Google Calendar utility unexpectedly enabled" >&2; return 1; }
-  dismiss_utilities_menu
   printf "OK: Google Calendar utility exposes the safe disabled readiness state\n"
 }
 
 exercise_automation_utility() {
   open_utilities_menu
+  # Escape can leave a native menu open. Check both states on the same
+  # popup that receives the action, without toggling it between probes.
+  assert_utility_menu_items_reachable "Review Task Automation" "タスク自動化を確認"
+  assert_google_calendar_utility_is_safely_disabled
   press_menu_identifier "project-board-task-auto-execution-review"
   wait_for_ax_identifier_present "task-inspector"
   click_first_ax_identifier "task-inspector-close"
@@ -778,7 +765,6 @@ exercise_terminal_utility() {
 exercise_toolbar_utilities() {
   exercise_file_utility "project-board-export-tasks" "Export Tasks"
   exercise_file_utility "project-board-import-tasks" "Import Tasks"
-  assert_google_calendar_utility_is_safely_disabled
   exercise_automation_utility
   exercise_terminal_utility
 }
@@ -1416,7 +1402,6 @@ wait_for_visible_windows
 assert_window_respects_minimum "$window_id"
 assert_action_buttons_are_trailing "minimum-width"
 capture_window "minimum-width"
-assert_utility_menu_items_reachable "Review Task Automation" "タスク自動化を確認"
 exercise_toolbar_utilities
 exercise_sidebar_entrypoints
 exercise_settings_utility
@@ -1429,7 +1414,6 @@ wait_for_visible_windows
 assert_window_respects_minimum "$window_id"
 assert_action_buttons_are_trailing "minimum-width-japanese"
 capture_window "minimum-width-japanese"
-assert_utility_menu_items_reachable "Review Task Automation" "タスク自動化を確認"
 exercise_toolbar_utilities
 exercise_sidebar_entrypoints
 exercise_settings_utility
