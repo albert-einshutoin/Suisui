@@ -94,7 +94,7 @@ public struct DeadlineNotificationActionHandler {
             proposed: dateProvider.now.addingTimeInterval(DeadlineNotificationInteraction.snoozeInterval),
             kind: .fixedTime,
             preferences: settings.notificationPreferences,
-            timeZone: TimeZone(identifier: settings.timeZoneIdentifier) ?? .current
+            timeZone: settings.deadlineCalendar.timeZone
         )
         let scheduledAt = DeadlineDateParser.string(from: notifyAt)
 

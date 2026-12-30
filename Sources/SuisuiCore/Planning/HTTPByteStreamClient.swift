@@ -42,3 +42,12 @@ public struct URLSessionHTTPByteStreamClient: HTTPByteStreamClient {
         return (stream, httpResponse)
     }
 }
+
+/// Extract one data line. Each provider owns its event schema and end-of-stream marker.
+enum ServerSentEventLine {
+    static func dataPayload(from line: String) -> String? {
+        guard line.hasPrefix("data:") else { return nil }
+        let payload = line.dropFirst("data:".count).trimmingCharacters(in: .whitespaces)
+        return payload.isEmpty ? nil : payload
+    }
+}

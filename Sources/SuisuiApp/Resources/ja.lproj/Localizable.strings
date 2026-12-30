@@ -577,6 +577,11 @@
 "Reminder due date must be ISO8601." = "リマインダー期限はISO8601である必要があります。";
 "Reminder permission is denied." = "リマインダー権限が拒否されています。";
 "Remove artifact link" = "成果物リンクを削除";
+"Check link history" = "リンクの登録履歴を確認";
+"Checks whether this file was linked 24 hours ago without reading its contents." = "ファイルの内容を読み取らず、24時間前にリンクが登録されていたか確認します。";
+"This link was already registered 24 hours ago." = "このリンクは24時間前にすでに登録されていました。";
+"This link was registered in the last 24 hours." = "このリンクは過去24時間以内に登録されました。";
+"Could not verify this link. Check the project folder permission and the linked file." = "リンクを確認できません。プロジェクトフォルダの許可とリンク先のファイルを確認してください。";
 "Remove artifact link without deleting the local file" = "ローカルファイルを削除せずに成果物リンクを削除";
 "Removes this local Suisui artifact link without deleting the file." = "ファイルを削除せず、このローカルSuisui成果物リンクを削除します。";
 "Reopen task" = "タスクを再開";

@@ -539,6 +539,23 @@ public final class SQLiteProjectBoardStore: ProjectBoardStore, @unchecked Sendab
         return makeBoardArtifact(record)
     }
 
+    // One read binds the selected link to its current project and local workspace grant.
+    // A task's inferred project does not confer access to its attachments.
+    func artifactLink(projectID: Int64, artifact: ProjectBoardArtifact) throws -> SQLiteMaterializedRow {
+        let rows = try connection.queryRows("""
+            SELECT p.workspace_path, p.workspace_bookmark, p.status, a.created_state, a.updated_at,
+                   strftime('%Y-%m-%dT%H:%M:%SZ', a.created_at) AS registered
+            FROM artifacts AS a JOIN projects AS p ON p.id = a.project_id
+            WHERE a.id = ? AND p.id = ? AND a.expected_path = ? AND a.task_id IS NULL
+              AND p.status IN ('active', 'completed') AND a.created_state IN ('expected', 'created')
+              AND p.workspace_bookmark IS NOT NULL AND p.workspace_path IS NOT NULL;
+            """, parameters: [.integer(artifact.id), .integer(projectID), .text(artifact.expectedPath)])
+        guard artifact.projectID == projectID, artifact.taskID == nil, let row = rows.first else {
+            throw ArtifactStoreError.notFound(artifact.id)
+        }
+        return row
+    }
+
     public func deleteProjectArtifact(id: Int64) throws {
         try artifactStore.delete(id: id)
     }

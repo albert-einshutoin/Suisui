@@ -7,29 +7,7 @@ extension ProjectBoardViewModel {
         calendar: Calendar,
         inputs: ProjectBoardDerivedReadModelInputs
     ) -> [ProjectBoardTask] {
-        guard let endOfToday = calendar.dateInterval(of: .day, for: referenceDate)?.end else {
-            return []
-        }
-
-        return inputs.visibleNonArchivedTasks
-            .filter { task in
-                LocalPlanningPolicy.dueDate(for: task.dueAt, calendar: calendar).map { $0 < endOfToday } == true
-            }
-            .sorted { lhs, rhs in
-                switch (LocalPlanningPolicy.dueDate(for: lhs.dueAt, calendar: calendar), LocalPlanningPolicy.dueDate(for: rhs.dueAt, calendar: calendar)) {
-                case let (lhsDate?, rhsDate?):
-                    if lhsDate == rhsDate {
-                        return lhs.id > rhs.id
-                    }
-                    return lhsDate < rhsDate
-                case (_?, nil):
-                    return true
-                case (nil, _?):
-                    return false
-                case (nil, nil):
-                    return lhs.id > rhs.id
-                }
-            }
+        LocalPlanningPolicy.todayTasks(from: inputs.visibleNonArchivedTasks, on: referenceDate, calendar: calendar)
     }
 
     public func unscheduledScheduleTasks() -> [ProjectBoardTask] {
@@ -392,7 +370,7 @@ extension ProjectBoardViewModel {
         calendar: Calendar = .current
     ) -> TodayWorkflowPlan {
         let tasks = todayTasks(on: referenceDate, calendar: calendar)
-        return todayPlan(from: tasks, on: referenceDate, calendar: calendar)
+        return LocalPlanningPolicy.todayPlan(from: tasks, on: referenceDate, calendar: calendar)
     }
 
     func todayPlan(
@@ -401,35 +379,7 @@ extension ProjectBoardViewModel {
         inputs: ProjectBoardDerivedReadModelInputs
     ) -> TodayWorkflowPlan {
         let tasks = todayTasks(on: referenceDate, calendar: calendar, inputs: inputs)
-        return todayPlan(from: tasks, on: referenceDate, calendar: calendar)
-    }
-
-    func todayPlan(
-        from tasks: [ProjectBoardTask],
-        on referenceDate: Date,
-        calendar: Calendar
-    ) -> TodayWorkflowPlan {
-        let dayInterval = calendar.dateInterval(of: .day, for: referenceDate)
-        let dayStart = dayInterval?.start ?? referenceDate
-        let overdueCount = tasks.filter { task in
-            LocalPlanningPolicy.dueDate(for: task.dueAt, calendar: calendar).map { $0 < dayStart } == true
-        }.count
-        let dueTodayCount = tasks.filter { task in
-            guard let dayInterval, let dueDate = LocalPlanningPolicy.dueDate(for: task.dueAt, calendar: calendar) else {
-                return false
-            }
-            return dueDate >= dayInterval.start && dueDate < dayInterval.end
-        }.count
-        let recommendedTask = LocalPlanningPolicy.recommendedTodayTask(from: tasks, on: referenceDate, calendar: calendar)
-
-        return TodayWorkflowPlan(
-            tasks: tasks,
-            overdueCount: overdueCount,
-            dueTodayCount: dueTodayCount,
-            recommendedTask: recommendedTask,
-            recommendationReason: LocalPlanningPolicy.recommendationReason(for: recommendedTask, on: referenceDate, calendar: calendar),
-            timeBlocks: LocalPlanningPolicy.timeBlocks(for: LocalPlanningPolicy.orderedTimeBlockTasks(tasks, recommendedTask: recommendedTask), startingAt: referenceDate, calendar: calendar)
-        )
+        return LocalPlanningPolicy.todayPlan(from: tasks, on: referenceDate, calendar: calendar)
     }
 
     public func todayWorkflowSnapshot(

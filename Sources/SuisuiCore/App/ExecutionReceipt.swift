@@ -63,6 +63,15 @@ public struct ExecutionReceiptModel: Codable, Equatable, Sendable {
         self.provider = provider
         self.name = name
     }
+
+    static func redacted(providerID: String, name: String) -> ExecutionReceiptModel {
+        let provider = AssistantQueueCostPreview.redactedMetadataText(providerID)
+        let model = AssistantQueueCostPreview.redactedMetadataText(name)
+        return ExecutionReceiptModel(
+            provider: provider.isEmpty ? "unknown" : provider,
+            name: model.isEmpty ? "unknown" : model
+        )
+    }
 }
 
 public struct ExecutionReceiptUsage: Codable, Equatable, Sendable {

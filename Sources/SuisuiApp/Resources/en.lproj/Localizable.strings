@@ -580,6 +580,11 @@
 "Reminder due date must be ISO8601." = "Reminder due date must be ISO8601.";
 "Reminder permission is denied." = "Reminder permission is denied.";
 "Remove artifact link" = "Remove artifact link";
+"Check link history" = "Check link history";
+"Checks whether this file was linked 24 hours ago without reading its contents." = "Checks whether this file was linked 24 hours ago without reading its contents.";
+"This link was already registered 24 hours ago." = "This link was already registered 24 hours ago.";
+"This link was registered in the last 24 hours." = "This link was registered in the last 24 hours.";
+"Could not verify this link. Check the project folder permission and the linked file." = "Could not verify this link. Check the project folder permission and the linked file.";
 "Remove artifact link without deleting the local file" = "Remove artifact link without deleting the local file";
 "Removes this local Suisui artifact link without deleting the file." = "Removes this local Suisui artifact link without deleting the file.";
 "Reopen task" = "Reopen task";

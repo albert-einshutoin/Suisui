@@ -129,7 +129,7 @@ extension ProjectBoardViewModel {
         calendar: Calendar,
         prefix: String
     ) -> String {
-        let dayKey = reminderDayKey(referenceDate: referenceDate, calendar: calendar)
+        let dayKey = WorkDates(calendar: calendar).dayKey(referenceDate)
         let contentDigest = reminderContentDigest(for: task)
         return "\(prefix):\(dayKey):\(contentDigest):task:\(task.id)"
     }
@@ -147,15 +147,6 @@ extension ProjectBoardViewModel {
             .map { String(format: "%02x", $0) }
             .joined()
         return String(digest.prefix(16))
-    }
-
-    private static func reminderDayKey(referenceDate: Date, calendar: Calendar) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: referenceDate)
     }
 
     static func todayReminderQueueReason(taskCount: Int) -> String {
@@ -274,7 +265,7 @@ extension ProjectBoardViewModel {
         referenceDate: Date,
         calendar: Calendar
     ) -> String {
-        let dayKey = scheduleDraftDayKey(referenceDate: referenceDate, calendar: calendar)
+        let dayKey = WorkDates(calendar: calendar).dayKey(referenceDate)
         let contentDigest = scheduleDraftContentDigest(candidates: candidates)
         let taskSegment = candidates.map { String($0.taskID) }.joined(separator: "-")
         let suffix = taskSegment.isEmpty ? "empty" : taskSegment
@@ -298,15 +289,6 @@ extension ProjectBoardViewModel {
             .map { String(format: "%02x", $0) }
             .joined()
         return String(digest.prefix(16))
-    }
-
-    static func scheduleDraftDayKey(referenceDate: Date, calendar: Calendar) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: referenceDate)
     }
 
     private static func scheduleDraftCalendarApplySummary(

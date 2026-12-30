@@ -41,7 +41,7 @@ public enum DailyPlanningActionDraftBuilder {
         }
 
         let redactor = ExecutionReceiptRedactor()
-        let dateKey = Self.dateKey(for: referenceDate, calendar: calendar)
+        let dateKey = WorkDates.draftKey(for: referenceDate, calendar: calendar)
         let draftID = "daily-planning:\(dateKey):\(kind.rawValue):task:\(task.id)"
         let taskTitle = Self.redactedTaskTitle(task.title, redactor: redactor)
         let sourceTranscript = Self.redactedSourceTranscript(review.sourceTranscript, redactor: redactor)
@@ -66,7 +66,7 @@ public enum DailyPlanningActionDraftBuilder {
                 riskLevel: .write
             )]
         case .deferRecommendedToTomorrow:
-            let tomorrowKey = Self.dateKey(
+            let tomorrowKey = WorkDates.draftKey(
                 for: Self.tomorrow(from: referenceDate, calendar: calendar),
                 calendar: calendar
             )
@@ -180,15 +180,5 @@ public enum DailyPlanningActionDraftBuilder {
     private static func tomorrow(from referenceDate: Date, calendar: Calendar) -> Date {
         let dayStart = calendar.startOfDay(for: referenceDate)
         return calendar.date(byAdding: .day, value: 1, to: dayStart) ?? referenceDate
-    }
-
-    private static func dateKey(for date: Date, calendar: Calendar) -> String {
-        let components = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(
-            format: "%04d-%02d-%02d",
-            components.year ?? 0,
-            components.month ?? 1,
-            components.day ?? 1
-        )
     }
 }

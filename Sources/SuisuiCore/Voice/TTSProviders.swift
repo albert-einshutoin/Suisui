@@ -324,8 +324,8 @@ public struct ProcessKokoroCommandRunner: KokoroCommandRunning {
         throw TTSProviderError.unavailable("Kokoro local speech synthesis is available only on macOS.")
         #else
         let process = Process()
-        let standardOutput = TTSProcessPipeCollector(maxBytes: 64 * 1024)
-        let standardError = TTSProcessPipeCollector(maxBytes: 64 * 1024)
+        let standardOutput = VoiceProcessPipeCollector(maxBytes: 64 * 1024)
+        let standardError = VoiceProcessPipeCollector(maxBytes: 64 * 1024)
 
         process.executableURL = invocation.executableURL
         process.arguments = invocation.arguments
@@ -367,48 +367,3 @@ public struct ProcessKokoroCommandRunner: KokoroCommandRunning {
         #endif
     }
 }
-
-#if !(os(iOS) || targetEnvironment(macCatalyst))
-private final class TTSProcessPipeCollector: @unchecked Sendable {
-    let pipe = Pipe()
-    private let maxBytes: Int
-    private let lock = NSLock()
-    private var data = Data()
-
-    init(maxBytes: Int) {
-        self.maxBytes = maxBytes
-        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            self?.append(handle.availableData)
-        }
-    }
-
-    func finish() -> String {
-        pipe.fileHandleForReading.readabilityHandler = nil
-        append(pipe.fileHandleForReading.readDataToEndOfFile())
-        return lock.withLock {
-            String(data: data, encoding: .utf8) ?? ""
-        }
-    }
-
-    private func append(_ chunk: Data) {
-        guard !chunk.isEmpty else {
-            return
-        }
-        lock.withLock {
-            let remainingBytes = maxBytes - data.count
-            guard remainingBytes > 0 else {
-                return
-            }
-            data.append(chunk.prefix(remainingBytes))
-        }
-    }
-}
-
-private extension NSLock {
-    func withLock<T>(_ operation: () throws -> T) rethrows -> T {
-        lock()
-        defer { unlock() }
-        return try operation()
-    }
-}
-#endif

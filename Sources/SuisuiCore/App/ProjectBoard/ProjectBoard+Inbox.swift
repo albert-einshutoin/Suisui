@@ -54,7 +54,7 @@ extension ProjectBoardViewModel {
 
     public var inboxProject: ProjectBoardProject? {
         snapshot.projects
-            .first { $0.title.caseInsensitiveCompare("Inbox") == .orderedSame && !$0.isArchived }
+            .first { LocalPlanningPolicy.isInboxProject($0) && !$0.isArchived }
     }
 
     public func inboxTriageCount(for filter: InboxTriageFilter) -> Int {
@@ -661,7 +661,7 @@ extension ProjectBoardViewModel {
 
     private static func inboxTaskIDs(in snapshot: ProjectBoardSnapshot) -> Set<Int64> {
         guard let inboxProject = snapshot.projects.first(where: {
-            $0.title.caseInsensitiveCompare("Inbox") == .orderedSame && !$0.isArchived
+            LocalPlanningPolicy.isInboxProject($0) && !$0.isArchived
         }) else {
             return []
         }

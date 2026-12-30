@@ -656,7 +656,7 @@ public actor DevelopmentRepositoryIndex {
             .union(.symbols)
         let words = query.components(separatedBy: separators)
         let terms = words.flatMap(cjkBigramsOrWord)
-        return SQLiteTaskStore.boundedSearchTokens(terms)
+        return LocalSearchQuery.boundedSearchTokens(terms)
     }
 
     private static func cjkBigramsOrWord(_ word: String) -> [String] {

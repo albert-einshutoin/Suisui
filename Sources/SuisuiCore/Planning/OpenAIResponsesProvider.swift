@@ -121,23 +121,14 @@ public struct OpenAIResponsesMetadataExtractor: Sendable {
     ) -> PlanningResponseMetadata {
         guard let response = try? JSONDecoder().decode(OpenAIResponsesResponseBody.self, from: data) else {
             return PlanningResponseMetadata(
-                model: redactedModel(providerID: providerID, name: fallbackModelName),
+                model: .redacted(providerID: providerID, name: fallbackModelName),
                 usage: .unknown
             )
         }
 
         return PlanningResponseMetadata(
-            model: redactedModel(providerID: providerID, name: response.model ?? fallbackModelName),
+            model: .redacted(providerID: providerID, name: response.model ?? fallbackModelName),
             usage: response.usage?.executionReceiptUsage ?? .unknown
-        )
-    }
-
-    private func redactedModel(providerID: String, name: String) -> ExecutionReceiptModel {
-        let provider = AssistantQueueCostPreview.redactedMetadataText(providerID)
-        let model = AssistantQueueCostPreview.redactedMetadataText(name)
-        return ExecutionReceiptModel(
-            provider: provider.isEmpty ? "unknown" : provider,
-            name: model.isEmpty ? "unknown" : model
         )
     }
 }
@@ -249,7 +240,7 @@ public struct OpenAIResponsesProvider: StreamingLLMProvider {
         var accumulated = ""
         do {
             for try await line in lines {
-                guard let payload = OpenAIResponsesSSEParser.dataPayload(from: line) else {
+                guard let payload = ServerSentEventLine.dataPayload(from: line) else {
                     continue
                 }
                 switch try OpenAIResponsesSSEParser.parse(payload) {
@@ -356,17 +347,6 @@ enum OpenAIResponsesSSEEvent: Equatable {
 }
 
 enum OpenAIResponsesSSEParser {
-    static func dataPayload(from line: String) -> String? {
-        guard line.hasPrefix("data:") else {
-            return nil
-        }
-        let payload = line.dropFirst("data:".count).trimmingCharacters(in: .whitespaces)
-        guard !payload.isEmpty else {
-            return nil
-        }
-        return payload
-    }
-
     static func parse(_ payload: String) throws -> OpenAIResponsesSSEEvent {
         guard let data = payload.data(using: .utf8),
               let envelope = try? JSONDecoder().decode(OpenAIResponsesSSEEnvelope.self, from: data) else {

@@ -973,6 +973,7 @@ private struct ProjectDetailOverview: View {
         )
         ProjectMilestoneSection(project: project, viewModel: viewModel)
         ProjectArtifactSection(project: project, viewModel: viewModel)
+            .id(project.id)
         ProjectTimelineSection(project: project)
     }
 }
@@ -1264,6 +1265,8 @@ private struct ProjectArtifactSection: View {
     let project: ProjectBoardProject
     @ObservedObject var viewModel: ProjectBoardViewModel
     @State private var artifactPath = ""
+    @State private var checking: ProjectBoardArtifact?
+    @State private var comparison: LocalizedStringKey?
 
     var body: some View {
         ProjectOverviewPanel(title: "Artifacts", systemImage: "doc.text") {
@@ -1300,10 +1303,47 @@ private struct ProjectArtifactSection: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
+                        if project.hasWorkspaceBookmark, !project.isArchived, artifact.taskID == nil {
+                            Button {
+                                checking = artifact
+                            } label: {
+                                Label("Check link history", systemImage: "clock.arrow.circlepath")
+                            }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                            .disabled(checking != nil)
+                            .help("Check link history")
+                            .accessibilityIdentifier("project-artifact-history-\(artifact.id)")
+                            .accessibilityLabel("Check link history")
+                            .accessibilityHint("Checks whether this file was linked 24 hours ago without reading its contents.")
+                        }
                         artifactRemoveButton(for: artifact)
                     }
                 }
             }
+        }
+        .onChange(of: project) {
+            checking = nil
+            comparison = nil
+        }
+        .task(id: checking) {
+            guard let artifact = checking else { return }
+            defer { if !Task.isCancelled { checking = nil } }
+            do {
+                let existed = try await viewModel.wasArtifactLinkedYesterday(projectID: project.id, artifact: artifact)
+                guard !Task.isCancelled, checking == artifact else { return }
+                comparison = existed ? "This link was already registered 24 hours ago." : "This link was registered in the last 24 hours."
+            } catch {
+                guard !Task.isCancelled, checking == artifact else { return }
+                comparison = "Could not verify this link. Check the project folder permission and the linked file."
+            }
+        }
+        .alert("Check link history", isPresented: Binding(
+            get: { comparison != nil }, set: { if !$0 { comparison = nil } }
+        )) {
+            Button("Close", role: .cancel) {}
+        } message: {
+            if let comparison { Text(comparison) }
         }
     }
 

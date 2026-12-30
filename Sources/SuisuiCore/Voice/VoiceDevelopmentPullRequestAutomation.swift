@@ -145,7 +145,7 @@ public struct VoiceDevelopmentPullRequestAutomationRequestBuilder: Sendable {
             source: .conversation,
             approvalState: .pendingApproval,
             sourceClientID: sanitizedMetadata(sourceClientID, maxLength: 160),
-            toolName: toolName(for: operation),
+            toolName: operation.reviewTool.rawValue,
             redactedArgumentSummary: reviewSummary(
                 operation: operation,
                 pullRequestURL: pullRequestURL,
@@ -187,26 +187,10 @@ public struct VoiceDevelopmentPullRequestAutomationRequestBuilder: Sendable {
         baseBranch: String,
         transcript: String
     ) -> String {
-        let operationLabel: String
-        switch operation {
-        case .reviewGate:
-            operationLabel = "review"
-        case .merge:
-            operationLabel = "merge"
-        }
         return sanitizedMetadata(
-            "Voice development PR \(operationLabel): \(pullRequestURL) head \(branchName) into \(baseBranch). Source: \(transcript)",
+            "Voice development PR \(operation.reviewID): \(pullRequestURL) head \(branchName) into \(baseBranch). Source: \(transcript)",
             maxLength: 1_200
         )
-    }
-
-    private func toolName(for operation: SyncDevelopmentPullRequestOperation) -> String {
-        switch operation {
-        case .reviewGate:
-            return ActionTool.developmentReviewPullRequestGate.rawValue
-        case .merge:
-            return ActionTool.developmentMergePullRequest.rawValue
-        }
     }
 
     private func sanitizedRequestID(_ rawID: String) -> String {

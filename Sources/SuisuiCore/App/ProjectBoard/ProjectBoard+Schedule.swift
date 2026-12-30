@@ -221,13 +221,14 @@ extension ProjectBoardViewModel {
             return true
         }
         let formatter = ISO8601DateFormatter()
-        let referenceDayKey = Self.scheduleDraftDayKey(referenceDate: referenceDate, calendar: calendar)
+        let dates = WorkDates(calendar: calendar)
+        let referenceDayKey = dates.dayKey(referenceDate)
         return draft.timeBlocks.allSatisfy { block in
             guard let rawStartAt = block.startAt,
                   let start = formatter.date(from: rawStartAt) else {
                 return false
             }
-            return Self.scheduleDraftDayKey(referenceDate: start, calendar: calendar) == referenceDayKey
+            return dates.dayKey(start) == referenceDayKey
         }
     }
 

@@ -203,13 +203,34 @@ func normalizedVisibleText(_ value: String) -> String {
     return scalars.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
 }
 
-func recognizedVisibleTextLines(in url: URL, recognitionLanguage: String) throws -> [String] {
+func recognizeScreenshot(in url: URL, recognitionLanguage: String) throws -> [String] {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.usesLanguageCorrection = false
     request.recognitionLanguages = [recognitionLanguage]
+    // Project titles and localized status labels can use different scripts on the same screen.
+    request.automaticallyDetectsLanguage = true
     try VNImageRequestHandler(url: url, options: [:]).perform([request])
     return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+}
+
+// A second Vision request in the same process can fail immediately in E5RT on macOS 27.
+// Isolate each screenshot. A failed worker or malformed output still blocks the check.
+func recognizedVisibleTextLines(in url: URL, recognitionLanguage: String) throws -> [String] {
+    let worker = Process()
+    guard let executable = Bundle.main.executableURL else { throw CocoaError(.executableNotLoadable) }
+    worker.executableURL = executable
+    worker.arguments = ["--recognize-visible-text", recognitionLanguage, url.path]
+    let pipe = Pipe()
+    worker.standardOutput = pipe
+    try worker.run()
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    worker.waitUntilExit()
+    guard worker.terminationReason == .exit, worker.terminationStatus == 0 else {
+        throw NSError(domain: "VisualRegression", code: 3,
+                      userInfo: [NSLocalizedDescriptionKey: "Vision worker failed (status \(worker.terminationStatus))"])
+    }
+    return try JSONDecoder().decode([String].self, from: data)
 }
 
 func visibleTextBlockers(for screen: Screen, theme: String, screenshotURL: URL, locale: String) -> [String] {
@@ -619,6 +640,18 @@ func main() throws {
     if !blockers.isEmpty { blockers.forEach { print($0) }; exit(1) }
     let mode = options.rasterOnly ? "raster-only" : "runtime-audited"
     print("OK: visual regression smoke passed (\(currentEntries.count) screenshots, mode: \(mode), manifest: \(options.manifestPath))")
+}
+
+if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--recognize-visible-text" {
+    do {
+        let lines = try recognizeScreenshot(in: URL(fileURLWithPath: CommandLine.arguments[3]),
+                                           recognitionLanguage: CommandLine.arguments[2])
+        try FileHandle.standardOutput.write(contentsOf: JSONEncoder().encode(lines))
+        exit(0)
+    } catch {
+        fputs("BLOCKER: \(error.localizedDescription)\n", stderr)
+        exit(1)
+    }
 }
 
 do { try main() } catch { blocker(error.localizedDescription); exit(1) }

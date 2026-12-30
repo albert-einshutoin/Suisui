@@ -168,7 +168,7 @@ public final class WorkspaceQuestionRetriever: @unchecked Sendable {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: punctuation)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return SQLiteTaskStore.boundedSearchTokens([literal])
+        return LocalSearchQuery.boundedSearchTokens([literal])
     }
 
     private static func matches(tokens: [String], in fields: [String]) -> Bool {

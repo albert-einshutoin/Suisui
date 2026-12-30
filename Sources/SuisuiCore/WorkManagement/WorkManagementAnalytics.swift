@@ -31,19 +31,14 @@ enum WorkManagementAnalyticsBuilder {
         let historyTasks = tasks.filter { task in task.completedAt != nil || task.status == .done }
         let dayInterval = calendar.dateInterval(of: .day, for: referenceDate)
         let rollingWeekStart = calendar.date(byAdding: .day, value: -6, to: dayInterval?.start ?? referenceDate) ?? referenceDate
-        let completedTodayCount = historyTasks.filter { task in
-            guard let dayInterval, let completedDate = completedDate(for: task) else {
-                return false
-            }
-            return completedDate >= dayInterval.start && completedDate < dayInterval.end
+        let dates = WorkDates.gregorian()
+        let history = historyTasks.map { (task: $0, date: dates.recorded($0.completedAt)) }
+        let completedDates = history.compactMap(\.date)
+        let completedTodayCount = completedDates.filter { date in
+            guard let dayInterval else { return false }
+            return date >= dayInterval.start && date < dayInterval.end
         }.count
-        let completedThisWeekCount = historyTasks.filter { task in
-            guard let completedDate = completedDate(for: task) else {
-                return false
-            }
-            return completedDate >= rollingWeekStart && completedDate <= referenceDate
-        }.count
-        let completedDates = historyTasks.compactMap(completedDate(for:))
+        let completedThisWeekCount = completedDates.filter { $0 >= rollingWeekStart && $0 <= referenceDate }.count
         let completedCountsByDayStart = completedDates.reduce(into: [Date: Int]()) { partialResult, completedDate in
             guard let dayStart = calendar.dateInterval(of: .day, for: completedDate)?.start else {
                 return
@@ -51,22 +46,14 @@ enum WorkManagementAnalyticsBuilder {
             partialResult[dayStart, default: 0] += 1
         }
         let completedDayStarts = Set(completedCountsByDayStart.keys)
-        let recentTasks = historyTasks
-            .sorted { lhs, rhs in
-                switch (completedDate(for: lhs), completedDate(for: rhs)) {
-                case let (lhsDate?, rhsDate?):
-                    if lhsDate == rhsDate {
-                        return lhs.id > rhs.id
-                    }
-                    return lhsDate > rhsDate
-                case (_?, nil):
-                    return true
-                case (nil, _?):
-                    return false
-                case (nil, nil):
-                    return lhs.id > rhs.id
-                }
+        let recentTasks = history.sorted { lhs, rhs in
+            switch (lhs.date, rhs.date) {
+            case let (left?, right?) where left != right: return left > right
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return lhs.task.id > rhs.task.id
             }
+        }
 
         return DoneAnalyticsSummary(
             completedTaskCount: historyTasks.count,
@@ -91,30 +78,9 @@ enum WorkManagementAnalyticsBuilder {
             ),
             bestWeekdaySummary: bestWeekdaySummary(from: completedDates, calendar: calendar),
             bestHourSummary: bestHourSummary(from: completedDates, calendar: calendar),
-            recentTasks: Array(recentTasks.prefix(12)),
+            recentTasks: recentTasks.prefix(12).map(\.task),
             localRuleInsight: "Done analytics uses local completed_at history; reopened tasks remain visible in completion history."
         )
-    }
-
-    static func completedDate(for task: ProjectBoardTask) -> Date? {
-        guard let rawCompletedAt = task.completedAt else {
-            return nil
-        }
-
-        if let date = ISO8601DateFormatter().date(from: rawCompletedAt) {
-            return date
-        }
-
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        if let date = formatter.date(from: rawCompletedAt) {
-            return date
-        }
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.date(from: rawCompletedAt)
     }
 
     private static func heatmapBuckets(
@@ -127,12 +93,13 @@ enum WorkManagementAnalyticsBuilder {
             return []
         }
 
+        let dates = WorkDates(calendar: calendar)
         return (0..<heatmapWindowDays).compactMap { offset in
             guard let day = calendar.date(byAdding: .day, value: offset, to: firstDay) else {
                 return nil
             }
             return DoneAnalyticsDayBucket(
-                dayKey: dayKey(for: day, calendar: calendar),
+                dayKey: dates.dayKey(day),
                 completedCount: completedCountsByDayStart[day, default: 0]
             )
         }
@@ -178,15 +145,6 @@ enum WorkManagementAnalyticsBuilder {
             timeOfDay: timeOfDay(for: bestHour.key),
             completedCount: bestHour.value
         )
-    }
-
-    private static func dayKey(for date: Date, calendar: Calendar) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
     }
 
     private static func timeOfDay(for hour: Int) -> DoneAnalyticsTimeOfDay {
@@ -276,46 +234,31 @@ enum WorkManagementAnalyticsBuilder {
         calendar: Calendar
     ) -> ProjectPortfolioSummary {
         let tasks = project.tasks
-        let openTasks = tasks.filter { $0.status != .done }
+        let dates = WorkDates.gregorian()
+        let openTasks = tasks.filter { $0.status != .done }.map { (task: $0, due: dates.due($0.dueAt)) }
         let doneTaskCount = tasks.count - openTasks.count
-        let blockedTaskCount = openTasks.filter { $0.status == .blocked }.count
+        let blockedTaskCount = openTasks.count { $0.task.status == .blocked }
         let dayStart = calendar.dateInterval(of: .day, for: referenceDate)?.start ?? referenceDate
-        let overdueTasks = openTasks.filter { task in
-            dueDate(for: task.dueAt).map { $0 < dayStart } == true
+        let overdueCount = openTasks.count { $0.due.map { $0 < dayStart } == true }
+
+        func earlier(_ lhs: (task: ProjectBoardTask, due: Date?), _ rhs: (task: ProjectBoardTask, due: Date?)) -> Bool {
+            let left = lhs.due ?? .distantFuture
+            let right = rhs.due ?? .distantFuture
+            return left == right ? lhs.task.id > rhs.task.id : left < right
         }
-        let nextDueTask = openTasks
-            .filter { dueDate(for: $0.dueAt) != nil }
-            .sorted { lhs, rhs in
-                let lhsDate = dueDate(for: lhs.dueAt) ?? .distantFuture
-                let rhsDate = dueDate(for: rhs.dueAt) ?? .distantFuture
-                if lhsDate == rhsDate {
-                    return lhs.id > rhs.id
-                }
-                return lhsDate < rhsDate
-            }
-            .first
-        let nextActionTask = openTasks
-            .sorted { lhs, rhs in
-                if lhs.status == .blocked && rhs.status != .blocked {
-                    return true
-                }
-                if lhs.status != .blocked && rhs.status == .blocked {
-                    return false
-                }
-                let lhsDate = dueDate(for: lhs.dueAt) ?? .distantFuture
-                let rhsDate = dueDate(for: rhs.dueAt) ?? .distantFuture
-                if lhsDate == rhsDate {
-                    return lhs.id > rhs.id
-                }
-                return lhsDate < rhsDate
-            }
-            .first
+
+        let nextDueTask = openTasks.lazy.filter { $0.due != nil }.min(by: earlier)?.task
+        let nextActionTask = openTasks.min { lhs, rhs in
+            let blocked = lhs.task.status == .blocked
+            if blocked != (rhs.task.status == .blocked) { return blocked }
+            return earlier(lhs, rhs)
+        }?.task
         let progress = tasks.isEmpty ? 0 : Double(doneTaskCount) / Double(tasks.count)
         let health = projectPortfolioHealth(
             project: project,
             openTaskCount: openTasks.count,
             blockedTaskCount: blockedTaskCount,
-            overdueTaskCount: overdueTasks.count,
+            overdueTaskCount: overdueCount,
             progress: progress
         )
 
@@ -327,7 +270,7 @@ enum WorkManagementAnalyticsBuilder {
             openTaskCount: openTasks.count,
             doneTaskCount: doneTaskCount,
             blockedTaskCount: blockedTaskCount,
-            overdueTaskCount: overdueTasks.count,
+            overdueTaskCount: overdueCount,
             nextDueAt: nextDueTask?.dueAt,
             recentTaskID: tasks.map(\.id).max(),
             nextActionTitle: nextActionTask?.title ?? "No open tasks",
@@ -335,7 +278,7 @@ enum WorkManagementAnalyticsBuilder {
             riskReason: projectPortfolioRiskReason(
                 health: health,
                 blockedTaskCount: blockedTaskCount,
-                overdueTaskCount: overdueTasks.count,
+                overdueTaskCount: overdueCount,
                 progress: progress
             ),
             // The portfolio view must be explainable and work offline; keep this
@@ -389,24 +332,6 @@ enum WorkManagementAnalyticsBuilder {
         case .atRisk:
             return "Local risk rule detected schedule pressure."
         }
-    }
-
-    private static func dueDate(for rawDueAt: String?) -> Date? {
-        guard let rawDueAt else {
-            return nil
-        }
-        if let date = ISO8601DateFormatter().date(from: rawDueAt) {
-            return date
-        }
-
-        let formatter = DateFormatter()
-        var parsingCalendar = Calendar(identifier: .gregorian)
-        parsingCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        formatter.calendar = parsingCalendar
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = parsingCalendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.date(from: rawDueAt)
     }
 }
 

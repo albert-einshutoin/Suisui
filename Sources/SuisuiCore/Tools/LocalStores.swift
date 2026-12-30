@@ -830,7 +830,7 @@ public final class SQLiteTaskStore: @unchecked Sendable {
             return []
         }
 
-        if Self.containsCJK(trimmed) {
+        if LocalSearchQuery.containsCJK(trimmed) {
             return try searchOpenTasksByContainsLocked(text: trimmed, limit: limit)
         }
 
@@ -845,7 +845,7 @@ public final class SQLiteTaskStore: @unchecked Sendable {
             ORDER BY tasks.id DESC
             LIMIT ?;
             """,
-            parameters: [.text("\"\(SQL.escapeFTS(trimmed))\""), .integer(Int64(limit))]
+            parameters: [.text("\"\(LocalSearchQuery.escapeFTS(trimmed))\""), .integer(Int64(limit))]
         ).map(TaskRecord.init(row:))
         // FTS tokenization drops punctuation (for example, `%` in `50%`).
         // Confirm the original literal against source fields before its rows
@@ -874,14 +874,14 @@ public final class SQLiteTaskStore: @unchecked Sendable {
         guard limit > 0 else {
             return []
         }
-        let boundedTokens = Self.boundedSearchTokens(tokens)
+        let boundedTokens = LocalSearchQuery.boundedSearchTokens(tokens)
         guard !boundedTokens.isEmpty else {
             return []
         }
 
         let ftsTerms = boundedTokens
-            .filter { !Self.containsCJK($0) }
-            .map { "\"\(SQL.escapeFTS($0))\"" }
+            .filter { !LocalSearchQuery.containsCJK($0) }
+            .map { "\"\(LocalSearchQuery.escapeFTS($0))\"" }
         var records: [TaskRecord] = []
         var seenIDs = Set<Int64>()
 
@@ -1542,7 +1542,7 @@ public final class SQLiteTaskStore: @unchecked Sendable {
         }
         var seenIDs = excludingIDs
         seenIDs.formUnion(records.map(\.id))
-        if records.count < limit, let prefixMatch = Self.unicodePrefixMatch(for: tokens) {
+        if records.count < limit, let prefixMatch = LocalSearchQuery.unicodePrefixMatch(for: tokens) {
             // unicode61 case-folds Unicode prefix terms. Keep this candidate
             // window bounded, excluding already-selected FTS rows so they
             // cannot consume the caller's remaining result slots before Swift
@@ -1553,7 +1553,7 @@ public final class SQLiteTaskStore: @unchecked Sendable {
                 : " AND tasks.id NOT IN (\(prefixPlaceholders))"
             var prefixParameters: [SQLiteValue] = [.text(prefixMatch)]
             prefixParameters.append(contentsOf: seenIDs.sorted().map { .integer($0) })
-            prefixParameters.append(.integer(Int64(Self.maximumUnicodePrefixCandidates)))
+            prefixParameters.append(.integer(Int64(LocalSearchQuery.maximumUnicodePrefixCandidates)))
             let prefixCandidates = try connection.queryRows(
                 """
                 SELECT tasks.* FROM tasks
@@ -1576,7 +1576,7 @@ public final class SQLiteTaskStore: @unchecked Sendable {
                 records.append(record)
             }
         }
-        if records.count < limit, let trigramMatch = Self.unicodeTrigramMatch(for: tokens) {
+        if records.count < limit, let trigramMatch = LocalSearchQuery.unicodeTrigramMatch(for: tokens) {
             let placeholders = Array(repeating: "?", count: seenIDs.count).joined(separator: ", ")
             let exclusion = placeholders.isEmpty ? "" : " AND tasks.id NOT IN (\(placeholders))"
             var parameters: [SQLiteValue] = [.text(trigramMatch)]
@@ -1605,11 +1605,11 @@ public final class SQLiteTaskStore: @unchecked Sendable {
                 records.append(record)
             }
         }
-        if records.count < limit, Self.needsUnicodeLiteralPaging(for: tokens) {
+        if records.count < limit, LocalSearchQuery.needsUnicodeLiteralPaging(for: tokens) {
             var cursor: Int64?
-            var remainingCandidates = Self.maximumUnicodeLiteralCandidates
+            var remainingCandidates = LocalSearchQuery.maximumUnicodeLiteralCandidates
             while records.count < limit, remainingCandidates > 0 {
-                let pageLimit = min(Self.unicodeLiteralCandidatePageSize, remainingCandidates)
+                let pageLimit = min(LocalSearchQuery.unicodeLiteralCandidatePageSize, remainingCandidates)
                 let candidates = try unicodeLiteralCandidatePageLocked(beforeID: cursor, limit: pageLimit)
                 guard let lastID = candidates.last?.id else {
                     break
@@ -1671,21 +1671,6 @@ public final class SQLiteTaskStore: @unchecked Sendable {
         return lhs.id < rhs.id
     }
 
-    static func containsCJK(_ text: String) -> Bool {
-        text.unicodeScalars.contains { scalar in
-            switch scalar.value {
-            case 0x3040...0x30FF,
-                 0x3400...0x4DBF,
-                 0x4E00...0x9FFF,
-                 0xF900...0xFAFF,
-                 0xFF66...0xFF9D:
-                return true
-            default:
-                return false
-            }
-        }
-    }
-
     private static func matchesLiteral(_ record: TaskRecord, text: String) -> Bool {
         // Normalize canonical equivalents before folding case: SQLite FTS and
         // lower() cannot bridge NFC/NFD Unicode literals. This preserves the
@@ -1693,87 +1678,6 @@ public final class SQLiteTaskStore: @unchecked Sendable {
         let normalizedText = text.precomposedStringWithCanonicalMapping
         return record.title.precomposedStringWithCanonicalMapping.range(of: normalizedText, options: .caseInsensitive) != nil
             || record.detail?.precomposedStringWithCanonicalMapping.range(of: normalizedText, options: .caseInsensitive) != nil
-    }
-
-    private static let maximumUnicodePrefixCandidates = 128
-    private static let unicodeLiteralCandidatePageSize = 128
-    static let maximumUnicodeLiteralCandidates = 1_024
-
-    private static func needsUnicodeLiteralPaging(for tokens: [String]) -> Bool {
-        tokens.contains { token in
-            guard token.unicodeScalars.contains(where: { $0.value > 0x7F }) else {
-                return false
-            }
-            // Trigrams compare scalar sequences, so NFC/NFD equivalents need
-            // the same bounded keyset path as literals below three scalars.
-            return token.unicodeScalars.count < 3
-                || Array(token.precomposedStringWithCanonicalMapping.unicodeScalars)
-                    != Array(token.decomposedStringWithCanonicalMapping.unicodeScalars)
-        }
-    }
-
-    private static func unicodePrefixMatch(for tokens: [String]) -> String? {
-        let prefixes = tokens.compactMap { token -> String? in
-            let leadingWord = token.drop(while: { !$0.isLetter && !$0.isNumber })
-            let prefix = String(leadingWord.prefix(while: { $0.isLetter || $0.isNumber }))
-            guard !prefix.isEmpty,
-                  prefix.unicodeScalars.contains(where: { $0.value > 0x7F }) else {
-                return nil
-            }
-            return "\"\(SQL.escapeFTS(prefix))\"*"
-        }
-        guard !prefixes.isEmpty else {
-            return nil
-        }
-        return prefixes.joined(separator: " OR ")
-    }
-
-    private static func unicodeTrigramMatch(for tokens: [String]) -> String? {
-        let terms = tokens.compactMap { token -> String? in
-            guard token.unicodeScalars.count >= 3,
-                  token.unicodeScalars.contains(where: { $0.value > 0x7F }) else {
-                return nil
-            }
-            // The quoted phrase keeps punctuation literal, while source
-            // revalidation prevents FTS tokenization from widening a match.
-            return "\"\(SQL.escapeFTS(token))\""
-        }
-        guard !terms.isEmpty else {
-            return nil
-        }
-        return terms.joined(separator: " OR ")
-    }
-
-    static func boundedSearchTokens(_ tokens: [String]) -> [String] {
-        let maximumTokenCount = 32
-        let maximumTokenLength = 128
-        let half = maximumTokenCount / 2
-        var prefixTokens: [String] = []
-        var suffixTokens: [String] = []
-        for token in tokens {
-            let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else {
-                continue
-            }
-            let bounded = String(trimmed.prefix(maximumTokenLength))
-            if prefixTokens.count < half {
-                guard !prefixTokens.contains(bounded) else {
-                    continue
-                }
-                prefixTokens.append(bounded)
-                continue
-            }
-            guard !prefixTokens.contains(bounded), !suffixTokens.contains(bounded) else {
-                continue
-            }
-            if suffixTokens.count == half {
-                suffixTokens.removeFirst()
-            }
-            suffixTokens.append(bounded)
-        }
-        // Natural-language questions often place their subject at either end.
-        // Keep a stable half from each side without widening SQLite bind sets.
-        return prefixTokens + suffixTokens
     }
 }
 
@@ -2095,7 +1999,7 @@ public final class SQLiteKnowledgeFrameStore: @unchecked Sendable {
             return []
         }
 
-        let match = "\"\(SQL.escapeFTS(trimmed))\""
+        let match = "\"\(LocalSearchQuery.escapeFTS(trimmed))\""
         let ftsLimit = limit.map { _ in "LIMIT ?" } ?? ""
         var ftsParameters: [SQLiteValue] = [.text(match)]
         if let limit {
@@ -2159,7 +2063,7 @@ public final class SQLiteKnowledgeFrameStore: @unchecked Sendable {
             records.append(record)
         }
         if limit.map({ records.count < $0 }) ?? true,
-           let trigramMatch = Self.unicodeTrigramMatch(for: [trimmed]) {
+           let trigramMatch = LocalSearchQuery.unicodeTrigramMatch(for: [trimmed]) {
             let trigramLimit = limit.map { $0 - records.count }
             let exclusion: String
             var trigramParameters: [SQLiteValue] = [.text(trigramMatch)]
@@ -2196,11 +2100,11 @@ public final class SQLiteKnowledgeFrameStore: @unchecked Sendable {
             }
         }
         if limit.map({ records.count < $0 }) ?? true,
-           Self.needsUnicodeLiteralPaging(for: [trimmed]) {
+           LocalSearchQuery.needsUnicodeLiteralPaging(for: [trimmed]) {
             var cursor: Int64?
-            var remainingCandidates = SQLiteTaskStore.maximumUnicodeLiteralCandidates
+            var remainingCandidates = LocalSearchQuery.maximumUnicodeLiteralCandidates
             while (limit.map { records.count < $0 } ?? true), remainingCandidates > 0 {
-                let pageLimit = min(Self.unicodeLiteralCandidatePageSize, remainingCandidates)
+                let pageLimit = min(LocalSearchQuery.unicodeLiteralCandidatePageSize, remainingCandidates)
                 let candidates = try unicodeLiteralCandidatePageLocked(afterID: cursor, limit: pageLimit)
                 guard let lastID = candidates.last?.id else {
                     break
@@ -2228,21 +2132,21 @@ public final class SQLiteKnowledgeFrameStore: @unchecked Sendable {
         guard limit > 0 else {
             return []
         }
-        let boundedTokens = SQLiteTaskStore.boundedSearchTokens(tokens)
+        let boundedTokens = LocalSearchQuery.boundedSearchTokens(tokens)
         guard !boundedTokens.isEmpty else {
             return []
         }
 
-        let nonCJK = boundedTokens.filter { !SQLiteTaskStore.containsCJK($0) }
+        let nonCJK = boundedTokens.filter { !LocalSearchQuery.containsCJK($0) }
         let completeCJK = boundedTokens.filter {
-            SQLiteTaskStore.containsCJK($0) && $0.unicodeScalars.count > 2
+            LocalSearchQuery.containsCJK($0) && $0.unicodeScalars.count > 2
         }
         var records: [KnowledgeFrameRecord] = []
         var seenIDs = Set<Int64>()
 
         if !nonCJK.isEmpty {
             let match = nonCJK
-                .map { "\"\(SQL.escapeFTS($0))\"" }
+                .map { "\"\(LocalSearchQuery.escapeFTS($0))\"" }
                 .joined(separator: " OR ")
             let ftsCandidates = try connection.queryRows(
                 """
@@ -2266,7 +2170,7 @@ public final class SQLiteKnowledgeFrameStore: @unchecked Sendable {
 
         if records.count < limit, !completeCJK.isEmpty {
             let match = completeCJK
-                .map { "\"\(SQL.escapeFTS($0))\"" }
+                .map { "\"\(LocalSearchQuery.escapeFTS($0))\"" }
                 .joined(separator: " OR ")
             let ftsCandidates = try connection.queryRows(
                 """
@@ -2335,7 +2239,7 @@ public final class SQLiteKnowledgeFrameStore: @unchecked Sendable {
             }
         }
 
-        if records.count < limit, let trigramMatch = Self.unicodeTrigramMatch(for: boundedTokens) {
+        if records.count < limit, let trigramMatch = LocalSearchQuery.unicodeTrigramMatch(for: boundedTokens) {
             let exclusion = seenIDs.isEmpty
                 ? ""
                 : " AND knowledge_frames.id NOT IN (\(Array(repeating: "?", count: seenIDs.count).joined(separator: ", ")))"
@@ -2362,11 +2266,11 @@ public final class SQLiteKnowledgeFrameStore: @unchecked Sendable {
             }
         }
 
-        if records.count < limit, Self.needsUnicodeLiteralPaging(for: boundedTokens) {
+        if records.count < limit, LocalSearchQuery.needsUnicodeLiteralPaging(for: boundedTokens) {
             var cursor: Int64?
-            var remainingCandidates = SQLiteTaskStore.maximumUnicodeLiteralCandidates
+            var remainingCandidates = LocalSearchQuery.maximumUnicodeLiteralCandidates
             while records.count < limit, remainingCandidates > 0 {
-                let pageLimit = min(Self.unicodeLiteralCandidatePageSize, remainingCandidates)
+                let pageLimit = min(LocalSearchQuery.unicodeLiteralCandidatePageSize, remainingCandidates)
                 let candidates = try unicodeLiteralCandidatePageLocked(afterID: cursor, limit: pageLimit)
                 guard let lastID = candidates.last?.id else {
                     break
@@ -2418,36 +2322,6 @@ public final class SQLiteKnowledgeFrameStore: @unchecked Sendable {
     }
 
     private static let maximumBoundedSearchResults = 128
-    private static let unicodeLiteralCandidatePageSize = 128
-
-    private static func needsUnicodeLiteralPaging(for tokens: [String]) -> Bool {
-        tokens.contains { token in
-            guard token.unicodeScalars.contains(where: { $0.value > 0x7F }) else {
-                return false
-            }
-            // Trigrams compare scalar sequences, so NFC/NFD equivalents need
-            // the same bounded keyset path as literals below three scalars.
-            return token.unicodeScalars.count < 3
-                || Array(token.precomposedStringWithCanonicalMapping.unicodeScalars)
-                    != Array(token.decomposedStringWithCanonicalMapping.unicodeScalars)
-        }
-    }
-
-    private static func unicodeTrigramMatch(for tokens: [String]) -> String? {
-        let terms = tokens.compactMap { token -> String? in
-            guard token.unicodeScalars.count >= 3,
-                  token.unicodeScalars.contains(where: { $0.value > 0x7F }) else {
-                return nil
-            }
-            // The quoted phrase keeps punctuation literal, while source
-            // revalidation prevents FTS tokenization from widening a match.
-            return "\"\(SQL.escapeFTS(token))\""
-        }
-        guard !terms.isEmpty else {
-            return nil
-        }
-        return terms.joined(separator: " OR ")
-    }
 
     private static func matchesLiteral(_ record: KnowledgeFrameRecord, text: String) -> Bool {
         // See the task matcher: this is literal, NFC-normalized comparison;
@@ -2790,9 +2664,4 @@ private enum SQL {
         }
         return value
     }
-
-    static func escapeFTS(_ value: String) -> String {
-        value.replacingOccurrences(of: "\"", with: "\"\"")
-    }
-
 }

@@ -422,10 +422,13 @@ final class ReleasePipelineTests: XCTestCase {
 
         let sdkPath = try runTool(["xcrun", "--sdk", "macosx", "--show-sdk-path"])
         XCTAssertEqual(sdkPath.exitCode, 0, sdkPath.output)
+        let sdk = sdkPath.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The Swift driver can pass --sysroot alone, leaving clang to infer a different SDK version.
         let compile = try runTool([
             "xcrun", "swiftc",
             "-target", "arm64-apple-macosx14.0",
-            "-sdk", sdkPath.output.trimmingCharacters(in: .whitespacesAndNewlines),
+            "-sdk", sdk,
+            "-Xclang-linker", "-isysroot", "-Xclang-linker", sdk,
             "-o", activeBinary.path,
             source.path
         ])
@@ -1473,7 +1476,26 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(result.output.contains("release evidence app bundle path does not match metadata"))
     }
 
+    func testReleaseEvidenceScriptRejectsDirtyTrackedFixture() throws {
+        try useEvidenceFixture()
+        let checksum = packageRoot().appendingPathComponent(".build/test.dmg.sha256")
+        let evidence = packageRoot().appendingPathComponent(".build/evidence.json")
+        _ = try writeArtifactChecksum(to: checksum, artifactPath: ".build/test.dmg")
+        _ = try writePackageEvidence(for: checksum, artifactPath: ".build/test.dmg")
+        let metadata = packageRoot().appendingPathComponent("packaging/app_metadata.env")
+        try (String(contentsOf: metadata, encoding: .utf8) + "\n# unpublished change\n")
+            .write(to: metadata, atomically: true, encoding: .utf8)
+        let result = try runScript("script/create_release_evidence.sh", arguments: ["--force"], environment: [
+            "SUISUI_RELEASE_EVIDENCE_FILE": evidence.path,
+            "SUISUI_RELEASE_ARTIFACT_SHA256_FILE": checksum.path
+        ])
+        XCTAssertNotEqual(result.exitCode, 0)
+        XCTAssertTrue(result.output.contains("requires a clean tracked source tree"), result.output)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: evidence.path))
+    }
+
     func testReleaseEvidenceScriptCreatesMetadataBoundEvidenceWithChecksum() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-created.json")
         let checksumURL = packageRoot()
@@ -1556,6 +1578,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceValidateOnlyRunsFullValidationWithoutWritingEvidence() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-validate-only.json")
         let checksumURL = packageRoot()
@@ -1618,6 +1641,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceValidateOnlyRejectsPlaceholdersWithoutWritingEvidence() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-validate-only-placeholder.json")
         try? FileManager.default.removeItem(at: evidenceURL)
@@ -1645,6 +1669,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptAcceptsRelativePackageEvidencePathForAbsoluteChecksum() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-absolute-checksum.json")
         let checksumURL = packageRoot()
@@ -1694,6 +1719,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsPackageEvidenceFromDifferentSourceCommit() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-stale-source.json")
         let checksumURL = packageRoot()
@@ -1741,6 +1767,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsInvalidReleaseAppcast() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-invalid-appcast.json")
         let checksumURL = packageRoot()
@@ -1785,6 +1812,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRequiresSparkleContextForSuccessfulEvidence() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-missing-sparkle-context.json")
         let checksumURL = packageRoot()
@@ -1821,6 +1849,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRequiresSigningContextForSuccessfulEvidence() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-missing-signing-context.json")
         let checksumURL = packageRoot()
@@ -1854,6 +1883,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsMissingPackagedArtifact() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-missing-packaged-artifact.json")
         let missingChecksumURL = packageRoot()
@@ -1881,6 +1911,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsMissingArtifactFileReferencedByChecksum() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-missing-artifact-file.json")
         let checksumURL = packageRoot()
@@ -1914,6 +1945,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsArtifactFileHashMismatch() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-artifact-file-hash.json")
         let checksumURL = packageRoot()
@@ -1951,6 +1983,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsManualChecksWithoutPackagedArtifact() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-missing-artifact.json")
         let missingChecksumURL = packageRoot()
@@ -1983,6 +2016,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsManualChecksWithoutEnvironment() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-missing-manual-environment.json")
         let checksumURL = packageRoot()
@@ -2020,6 +2054,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsBlankManualEnvironment() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-blank-manual-environment.json")
         let checksumURL = packageRoot()
@@ -2058,6 +2093,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsBoilerplateManualReviewNote() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-boilerplate-review-note.json")
         let checksumURL = packageRoot()
@@ -2108,6 +2144,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsTemplateManualEnvironment() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-template-manual-environment.json")
         let checksumURL = packageRoot()
@@ -2146,6 +2183,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsWeakManualEnvironment() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-weak-manual-environment.json")
         let checksumURL = packageRoot()
@@ -2202,6 +2240,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRequiresExplicitReviewNoteForManualChecks() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-manual-without-note.json")
         let checksumURL = packageRoot()
@@ -2257,6 +2296,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsManualFlagWithoutMatchingReviewNoteProof() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-missing-manual-proof-note.json")
         let checksumURL = packageRoot()
@@ -2313,6 +2353,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsBlankReviewer() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-blank-reviewer.json")
         let checksumURL = packageRoot()
@@ -2349,6 +2390,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsPlaceholderReviewer() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-placeholder-reviewer.json")
         let checksumURL = packageRoot()
@@ -2385,6 +2427,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsBlankReviewNote() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-blank-review-note.json")
         let checksumURL = packageRoot()
@@ -2421,6 +2464,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsSmokePackageEvidence() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-smoke-package.json")
         let checksumURL = packageRoot()
@@ -2458,6 +2502,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsPackageEvidenceWithoutArtifactPath() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-package-without-artifact-path.json")
         let checksumURL = packageRoot()
@@ -4542,6 +4587,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testVoiceOverEvidenceGeneratorWritesPendingAndPassedEvidence() throws {
+        try useEvidenceFixture()
         let pendingURL = packageRoot()
             .appendingPathComponent(".build/test-voiceover-evidence-pending.md")
         let passedURL = packageRoot()
@@ -5489,6 +5535,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testCompetitorHandsOnEvidenceGeneratorWritesPendingAndPassedEvidence() throws {
+        try useEvidenceFixture()
         let pendingURL = packageRoot()
             .appendingPathComponent(".build/test-competitor-hands-on-pending.md")
         let passedURL = packageRoot()
@@ -17344,19 +17391,9 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     private func currentGitCommit() throws -> String {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["git", "-C", packageRoot().path, "rev-parse", "HEAD"]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        try process.run()
-        process.waitUntilExit()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(data: data, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        XCTAssertEqual(process.terminationStatus, 0, output)
-        return output
+        let result = try runTool(["git", "-C", packageRoot().path, "rev-parse", "HEAD"])
+        XCTAssertEqual(result.exitCode, 0, result.output)
+        return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Tracked MCP evidence in the pre-digest format: every required marker,
@@ -18671,6 +18708,11 @@ final class ReleasePipelineTests: XCTestCase {
         // CI exports SUISUI_MCP_SOURCE_REF (the PR head) for the real verifier.
         // Report fixtures model "no ref requested" unless a test passes one.
         inheritedEnvironment.removeValue(forKey: "SUISUI_MCP_SOURCE_REF")
+        if evidenceRoot != nil {
+            inheritedEnvironment = inheritedEnvironment.filter { !$0.key.hasPrefix("GIT_") }
+            inheritedEnvironment["GIT_CONFIG_NOSYSTEM"] = "1"
+            inheritedEnvironment["GIT_CONFIG_GLOBAL"] = "/dev/null"
+        }
         process.environment = inheritedEnvironment.merging(isolatedEnvironment) { _, new in new }
 
         let output = Pipe()
@@ -18906,7 +18948,39 @@ final class ReleasePipelineTests: XCTestCase {
         }
     }
 
+    private var evidenceRoot: URL?
+
+    // Exercise the real clean-tree check without coupling generated evidence to a developer's checkout.
+    private func useEvidenceFixture() throws {
+        let source = packageRoot()
+        let root = source.appendingPathComponent(".build/test-evidence-\(UUID().uuidString)", isDirectory: true)
+        let files = FileManager.default
+        try files.createDirectory(at: root.appendingPathComponent(".build"), withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        for path in [
+            "packaging/app_metadata.env", "packaging/appcast.sample.xml",
+            "script/create_release_evidence.sh", "script/create_voiceover_evidence.sh",
+            "script/create_competitor_hands_on_evidence.sh", "script/verify_package_evidence_metrics.sh",
+            "script/validate_sparkle_release_config.sh", "script/verify_appcast.sh",
+            "docs/release/checklist.md", "tasks/Phase11-ProviderSyncUXProductization.md"
+        ] {
+            let destination = root.appendingPathComponent(path)
+            try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try files.copyItem(at: source.appendingPathComponent(path), to: destination)
+        }
+        evidenceRoot = root
+        let git = ["git", "-C", root.path, "-c", "core.hooksPath=/dev/null",
+                   "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid"]
+        for arguments in [["init", "-q", "--template="], ["add", "."], ["commit", "-qm", "fixture"]] {
+            let result = try runTool(git + arguments)
+            guard result.exitCode == 0 else {
+                throw NSError(domain: "ReleaseEvidenceFixture", code: Int(result.exitCode),
+                              userInfo: [NSLocalizedDescriptionKey: result.output])
+            }
+        }
+    }
+
     private func packageRoot() -> URL {
-        URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        evidenceRoot ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
     }
 }

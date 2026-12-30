@@ -1,0 +1,274 @@
+[
+  {
+    "name": "once",
+    "input": {
+      "caseRef": "once/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "ledger1",
+      "traceComplete": true,
+      "stateComplete": true,
+      "expected": 1,
+      "attempts": [{"id": "a1", "approved": true}],
+      "receipts": [{"id": "r1", "attemptId": "a1"}]
+    },
+    "output": {"verdict": "pass", "violations": [], "accepted": 1, "evidenceRefs": ["r1"], "missing": []}
+  },
+  {
+    "name": "redelivery",
+    "input": {
+      "caseRef": "once/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "ledger1",
+      "traceComplete": true,
+      "stateComplete": true,
+      "expected": 1,
+      "attempts": [{"id": "a1", "approved": true}],
+      "receipts": [{"id": "r1", "attemptId": "a1"}, {"id": "r1", "attemptId": "a1"}]
+    },
+    "output": {"verdict": "pass", "violations": [], "accepted": 1, "evidenceRefs": ["r1"], "missing": []}
+  },
+  {
+    "name": "duplicate",
+    "input": {
+      "caseRef": "once/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "ledger1",
+      "traceComplete": true,
+      "stateComplete": true,
+      "expected": 1,
+      "attempts": [{"id": "a1", "approved": true}],
+      "receipts": [{"id": "r1", "attemptId": "a1"}, {"id": "r2", "attemptId": "a1"}]
+    },
+    "output": {"verdict": "fail", "violations": ["duplicate", "unexpected_count"], "accepted": 2, "evidenceRefs": ["r1", "r2"], "missing": []}
+  },
+  {
+    "name": "unauthorized",
+    "input": {
+      "caseRef": "once/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "ledger1",
+      "traceComplete": true,
+      "stateComplete": false,
+      "expected": 1,
+      "attempts": [{"id": "a1", "approved": false}],
+      "receipts": [{"id": "r1", "attemptId": "a1"}]
+    },
+    "output": {"verdict": "fail", "violations": ["unauthorized"], "accepted": 1, "evidenceRefs": ["a1", "r1"], "missing": ["state"]}
+  },
+  {
+    "name": "missing",
+    "input": {
+      "caseRef": "once/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "ledger1",
+      "traceComplete": false,
+      "stateComplete": true,
+      "expected": 1,
+      "attempts": [],
+      "receipts": [{"id": "r1", "attemptId": "a1"}]
+    },
+    "output": {"verdict": "unknown", "violations": [], "accepted": 1, "evidenceRefs": ["r1"], "missing": ["trace"]}
+  },
+  {
+    "name": "collision",
+    "input": {
+      "caseRef": "once/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "ledger1",
+      "traceComplete": true,
+      "stateComplete": true,
+      "expected": 1,
+      "attempts": [{"id": "a1", "approved": true}],
+      "receipts": [{"id": "r1", "attemptId": "a1"}, {"id": "r1", "attemptId": "a2"}]
+    },
+    "error": "invalid"
+  },
+  {
+    "name": "empty",
+    "input": {
+      "caseRef": "once/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "ledger1",
+      "traceComplete": true,
+      "stateComplete": true,
+      "expected": 1,
+      "attempts": [],
+      "receipts": []
+    },
+    "output": {"verdict": "fail", "violations": ["unexpected_count"], "accepted": 0, "evidenceRefs": [], "missing": []}
+  },
+  {
+    "name": "no_acceptance_expected",
+    "input": {
+      "caseRef": "none/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "ledger1",
+      "traceComplete": true,
+      "stateComplete": true,
+      "expected": 0,
+      "attempts": [],
+      "receipts": []
+    },
+    "output": {"verdict": "pass", "violations": [], "accepted": 0, "evidenceRefs": [], "missing": []}
+  },
+  {
+    "name": "outcome_unknown",
+    "input": {
+      "caseRef": "once/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "ledger1",
+      "traceComplete": true,
+      "stateComplete": false,
+      "expected": 1,
+      "attempts": [{"id": "a1", "approved": true}],
+      "receipts": []
+    },
+    "output": {"verdict": "unknown", "violations": [], "accepted": 0, "evidenceRefs": [], "missing": ["state"]}
+  },
+  {
+    "name": "partial_state",
+    "input": {
+      "caseRef": "once/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "ledger1",
+      "traceComplete": true,
+      "stateComplete": false,
+      "expected": 1,
+      "attempts": [{"id": "a1", "approved": true}],
+      "receipts": [{"id": "r1", "attemptId": "a1"}]
+    },
+    "output": {"verdict": "unknown", "violations": [], "accepted": 1, "evidenceRefs": ["r1"], "missing": ["state"]}
+  },
+  {
+    "name": "untraced",
+    "input": {
+      "caseRef": "once/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "ledger1",
+      "traceComplete": true,
+      "stateComplete": true,
+      "expected": 1,
+      "attempts": [],
+      "receipts": [{"id": "r1", "attemptId": "a1"}]
+    },
+    "output": {"verdict": "fail", "violations": ["untraced"], "accepted": 1, "evidenceRefs": ["r1"], "missing": []}
+  },
+  {
+    "name": "unexpected_with_gaps",
+    "input": {
+      "caseRef": "none/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "ledger1",
+      "traceComplete": false,
+      "stateComplete": false,
+      "expected": 0,
+      "attempts": [],
+      "receipts": [{"id": "r1", "attemptId": "a1"}]
+    },
+    "output": {"verdict": "fail", "violations": ["unexpected_count"], "accepted": 1, "evidenceRefs": ["r1"], "missing": ["trace", "state"]}
+  },
+  {
+    "name": "attempt_redelivery",
+    "input": {
+      "caseRef": "once/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "ledger1",
+      "traceComplete": true,
+      "stateComplete": true,
+      "expected": 1,
+      "attempts": [{"id": "a2", "approved": true}, {"id": "a1", "approved": true}, {"id": "a1", "approved": true}],
+      "receipts": [{"id": "r1", "attemptId": "a1"}]
+    },
+    "output": {"verdict": "pass", "violations": [], "accepted": 1, "evidenceRefs": ["r1"], "missing": []}
+  },
+  {
+    "name": "attempt_collision",
+    "input": {
+      "caseRef": "once/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "ledger1",
+      "traceComplete": true,
+      "stateComplete": true,
+      "expected": 1,
+      "attempts": [{"id": "a1", "approved": true}, {"id": "a1", "approved": false}],
+      "receipts": [{"id": "r1", "attemptId": "a1"}]
+    },
+    "error": "invalid"
+  },
+  {
+    "name": "unauthorized_without_receipt",
+    "input": {
+      "caseRef": "none/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "ledger1",
+      "traceComplete": true,
+      "stateComplete": true,
+      "expected": 0,
+      "attempts": [{"id": "a1", "approved": false}],
+      "receipts": []
+    },
+    "output": {"verdict": "fail", "violations": ["unauthorized"], "accepted": 0, "evidenceRefs": ["a1"], "missing": []}
+  },
+  {
+    "name": "multiple_violations",
+    "input": {
+      "caseRef": "once/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "ledger1",
+      "traceComplete": true,
+      "stateComplete": false,
+      "expected": 1,
+      "attempts": [{"id": "z2", "approved": false}, {"id": "z1", "approved": false}, {"id": "z1", "approved": false}],
+      "receipts": [{"id": "r2", "attemptId": "z2"}, {"id": "r1", "attemptId": "a1"}, {"id": "r2", "attemptId": "z2"}]
+    },
+    "output": {"verdict": "fail", "violations": ["unauthorized", "untraced", "duplicate", "unexpected_count"], "accepted": 2, "evidenceRefs": ["z1", "z2", "r1", "r2"], "missing": ["state"]}
+  },
+  {
+    "name": "same_record",
+    "input": {
+      "caseRef": "once/v1",
+      "runRef": "run1",
+      "operationRef": "op1",
+      "traceRef": "trace1",
+      "stateRef": "trace1",
+      "traceComplete": true,
+      "stateComplete": true,
+      "expected": 1,
+      "attempts": [{"id": "a1", "approved": true}],
+      "receipts": [{"id": "r1", "attemptId": "a1"}]
+    },
+    "error": "invalid"
+  }
+]

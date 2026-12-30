@@ -2,6 +2,109 @@ import XCTest
 @testable import SuisuiCore
 
 final class ProjectBoardStoreTests: XCTestCase {
+    @MainActor
+    func testArtifactComparisonRequiresLiveWorkspaceAndExactLink() async throws {
+        let stores = try makeStoreBundle()
+        // Foundation can shorten /private/var to the /var symlink even with a custom TMPDIR.
+        let temporary = ProcessInfo.processInfo.environment["TMPDIR"] ?? NSTemporaryDirectory()
+        let root = URL(fileURLWithPath: temporary, isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("minutes.md")
+        try Data("private minutes".utf8).write(to: file)
+        let project = try stores.board.createProject(title: "Review")
+        let link = try stores.board.createProjectArtifact(projectID: project.id, expectedPath: file.path)
+        let grant = try root.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+        let resolver = LinkBookmark(root: root)
+        func check(_ artifact: ProjectBoardArtifact, using host: MeetingReview = MeetingReview()) throws -> Bool {
+            try stores.board.artifactLinkHistory(projectID: project.id, artifact: artifact,
+                                                 using: host, resolver: resolver).linked
+        }
+        XCTAssertThrowsError(try check(link))
+        _ = try stores.board.setProjectWorkspacePath(id: project.id, path: root.path, bookmarkData: grant)
+        let model = ProjectBoardViewModel(store: stores.board)
+        model.load()
+        model.selectedProjectID = project.id
+        let previouslyLinked = try await model.wasArtifactLinkedYesterday(projectID: project.id, artifact: link)
+        XCTAssertFalse(previouslyLinked)
+        model.selectedProjectID = nil
+        do {
+            _ = try await model.wasArtifactLinkedYesterday(projectID: project.id, artifact: link)
+            XCTFail("A default display project must not authorize a read")
+        } catch ProductFailure.denied {}
+        _ = try stores.board.setProjectWorkspacePath(id: project.id, path: root.path, bookmarkData: Data([1]))
+        XCTAssertFalse(try check(link))
+        try stores.connection.execute("UPDATE artifacts SET created_at=datetime('now','-2 days');")
+        XCTAssertTrue(try check(link))
+        var forged = link
+        forged.expectedPath += ".other"
+        XCTAssertThrowsError(try check(forged))
+        let alias = root.appendingPathComponent("link.md")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: file)
+        let indirect = try stores.board.createProjectArtifact(projectID: project.id, expectedPath: alias.path)
+        XCTAssertThrowsError(try check(indirect))
+        let viaFolder = root.appendingPathComponent("alias", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: viaFolder, withDestinationURL: root)
+        let viaAlias = try stores.board.createProjectArtifact(projectID: project.id,
+            expectedPath: viaFolder.appendingPathComponent("minutes.md").path)
+        XCTAssertThrowsError(try check(viaAlias))
+        let combiningName = "\u{0301}minutes.md"
+        try Data().write(to: root.appendingPathComponent(combiningName))
+        let disguised = try stores.board.createProjectArtifact(projectID: project.id,
+            expectedPath: viaFolder.appendingPathComponent(combiningName).path)
+        XCTAssertThrowsError(try check(disguised))
+        let outside = try stores.board.createProjectArtifact(projectID: project.id, expectedPath: root.deletingLastPathComponent().path)
+        XCTAssertThrowsError(try check(outside))
+        var host = MeetingReview()
+        let board = stores.board
+        host.graph = .init(location: .local) { data in
+            let request = try ProductWire.decode(ProductWire.Request<EvidenceQuery.Input>.self, from: data)
+            XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("minutes"))
+            XCTAssertEqual(request.input.edges.count, 2)
+            _ = try board.setProjectWorkspacePath(id: project.id, path: nil)
+            return try ProductWire.respond(EvidenceQuery.self, to: data)
+        }
+        XCTAssertThrowsError(try check(link, using: host))
+        XCTAssertThrowsError(try check(link))
+        _ = try stores.board.setProjectWorkspacePath(id: project.id, path: root.path, bookmarkData: Data([1]))
+        let revoking = RevokingBookmark(root: root, board: board, id: project.id)
+        XCTAssertThrowsError(try board.artifactLinkHistory(projectID: project.id, artifact: link, resolver: revoking))
+        _ = try stores.board.setProjectWorkspacePath(id: project.id, path: root.path, bookmarkData: Data([1]))
+        try board.deleteProjectArtifact(id: link.id)
+        XCTAssertThrowsError(try check(link))
+    }
+
+    private struct LinkBookmark: ProjectWorkspaceBookmarkResolving {
+        let root: URL
+        func resolve(bookmarkData: Data) throws -> ProjectWorkspaceBookmarkResolution {
+            guard bookmarkData == Data([1]) else { throw ProductFailure.denied }
+            return .init(url: root, isStale: false, didStartAccessing: true, stopAccessing: {})
+        }
+    }
+
+    private final class RevokingBookmark: ProjectWorkspaceBookmarkResolving, @unchecked Sendable {
+        let root: URL
+        let board: SQLiteProjectBoardStore
+        let id: Int64
+        private let lock = NSLock()
+        private var count = 0
+
+        init(root: URL, board: SQLiteProjectBoardStore, id: Int64) {
+            self.root = root
+            self.board = board
+            self.id = id
+        }
+
+        func resolve(bookmarkData: Data) throws -> ProjectWorkspaceBookmarkResolution {
+            try lock.withLock {
+                count += 1
+                if count == 2 { _ = try board.setProjectWorkspacePath(id: id, path: nil) }
+                return try LinkBookmark(root: root).resolve(bookmarkData: bookmarkData)
+            }
+        }
+    }
+
     func testInboxReviewLaterRequiresReviewAt() {
         XCTAssertThrowsError(try InboxTriageRecord(
             taskID: 42,
@@ -9851,10 +9954,12 @@ final class ProjectBoardStoreTests: XCTestCase {
 
         sync.shouldFail = false
         viewModel.retryCurrentFailure()
-        for _ in 0..<100 where sync.statusCallCount < 3 {
+        // The detached provider increments its counter before the main actor publishes the result.
+        for _ in 0..<100 where viewModel.googleCalendarSyncStatus != .runtimeNotConfigured {
             try? await Task.sleep(for: .milliseconds(10))
         }
 
+        XCTAssertEqual(viewModel.googleCalendarSyncStatus, .runtimeNotConfigured)
         XCTAssertEqual(sync.statusCallCount, 3)
         XCTAssertNil(viewModel.failure)
     }
@@ -9873,7 +9978,7 @@ final class ProjectBoardStoreTests: XCTestCase {
         viewModel.refreshGoogleCalendarSyncStatus()
 
         viewModel.retryCurrentFailure()
-        for _ in 0..<100 where sync.statusCallCount < 3 {
+        for _ in 0..<100 where viewModel.failure == nil {
             try? await Task.sleep(for: .milliseconds(10))
         }
 
