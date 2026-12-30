@@ -23,7 +23,9 @@ export SWIFTPM_MODULECACHE_OVERRIDE="${SWIFTPM_MODULECACHE_OVERRIDE:-$ROOT_DIR/.
 SWIFTPM_CACHE_PATH="${SUISUI_SWIFTPM_CACHE_PATH:-$ROOT_DIR/.build/swiftpm-cache}"
 SWIFTPM_APP_SCRATCH_PATH="${SUISUI_SWIFTPM_APP_SCRATCH_PATH:-$ROOT_DIR/.build/app-package}"
 mkdir -p "$TMPDIR" "$SWIFTPM_MODULECACHE_OVERRIDE" "$SWIFTPM_CACHE_PATH" "$SWIFTPM_APP_SCRATCH_PATH"
+# The resource relinker needs the native YAML plan and target-triple layout.
 SWIFT_BUILD_ARGS=(
+  --build-system native
   --arch arm64
   --cache-path "$SWIFTPM_CACHE_PATH"
   --manifest-cache local
@@ -368,6 +370,14 @@ case "$RELEASE_BUILD_PURPOSE" in
     exit 2
     ;;
 esac
+
+# Native SwiftPM needs the active platform's SwiftUI macro implementations.
+platform_path="$(/usr/bin/xcrun --sdk macosx --show-sdk-platform-path)"
+if [[ "$platform_path" != /* || ! -d "$platform_path/Developer/usr/lib/swift/host/plugins" ]]; then
+  echo "BLOCKER: macOS platform Swift plugin directory is unavailable" >&2
+  exit 1
+fi
+SWIFT_BUILD_ARGS+=(-Xswiftc -plugin-path -Xswiftc "$platform_path/Developer/usr/lib/swift/host/plugins")
 
 acquire_build_and_run_lock
 

@@ -235,6 +235,12 @@ final class ReleasePipelineTests: XCTestCase {
         }
         XCTAssertTrue(builder.contains("RESOURCE_BUNDLE_DESTINATION=\"$APP_RESOURCES/$resource_bundle_name\""))
         XCTAssertFalse(builder.contains("--build-system swiftbuild"))
+        XCTAssertTrue(builder.contains("--build-system native"))
+        XCTAssertTrue(builder.contains("-Xswiftc -plugin-path -Xswiftc"))
+        XCTAssertTrue(builder.contains("$platform_path/Developer/usr/lib/swift/host/plugins"))
+        let cleanup = try XCTUnwrap(builder.range(of: "trap cleanup_build_and_run EXIT"))
+        let platform = try XCTUnwrap(builder.range(of: "--show-sdk-platform-path"))
+        XCTAssertLessThan(cleanup.lowerBound, platform.lowerBound)
         XCTAssertTrue(builder.contains("--arch arm64"))
         XCTAssertTrue(builder.contains("--scratch-path \"$SWIFTPM_APP_SCRATCH_PATH\""))
         XCTAssertTrue(builder.contains("normalize_swiftpm_resource_accessors.sh"))
