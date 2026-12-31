@@ -45,7 +45,7 @@ enum ProjectBoardLayoutMetrics {
     static let terminalPanelMaxHeight: CGFloat = 360
     static let portfolioCardMinHeight: CGFloat = 230
     static let overviewPanelMinHeight: CGFloat = 170
-    static let displayModePickerWidth: CGFloat = 252
+    static let displayModePickerWidth: CGFloat = 336
     // 204pt columns keep two full Kanban columns reachable beside the compact
     // inspector at the 1024pt canonical window width: 2 x (204 + 20 padding)
     // + 12 spacing = 460pt fits the ~466pt board viewport there.

@@ -2438,7 +2438,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(source.contains("static let terminalPanelMaxHeight: CGFloat = 360"))
         XCTAssertTrue(source.contains("static let portfolioCardMinHeight: CGFloat = 230"))
         XCTAssertTrue(source.contains("static let overviewPanelMinHeight: CGFloat = 170"))
-        XCTAssertTrue(source.contains("static let displayModePickerWidth: CGFloat = 252"))
+        XCTAssertTrue(source.contains("static let displayModePickerWidth: CGFloat = 336"))
         XCTAssertTrue(source.contains("static let sidebarColumnMinWidth: CGFloat = 220"))
         XCTAssertTrue(source.contains("static let sidebarColumnIdealWidth: CGFloat = 240"))
         XCTAssertTrue(source.contains("static let sidebarColumnMaxWidth: CGFloat = 240"))

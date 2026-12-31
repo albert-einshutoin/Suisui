@@ -4,6 +4,7 @@ import SwiftUI
 enum ProjectBoardDisplayMode: String, CaseIterable, Identifiable {
     case overview
     case board
+    case flow
     case list
 
     var id: String { rawValue }
@@ -14,6 +15,8 @@ enum ProjectBoardDisplayMode: String, CaseIterable, Identifiable {
             "Overview"
         case .board:
             "Board"
+        case .flow:
+            "Flow"
         case .list:
             "List"
         }
@@ -25,6 +28,8 @@ enum ProjectBoardDisplayMode: String, CaseIterable, Identifiable {
             "rectangle.grid.2x2"
         case .board:
             "rectangle.3.group"
+        case .flow:
+            "text.line.first.and.arrowtriangle.forward"
         case .list:
             "list.bullet"
         }

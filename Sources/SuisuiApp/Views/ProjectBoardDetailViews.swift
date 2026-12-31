@@ -865,6 +865,12 @@ struct ProjectBoardDetail: View {
                         viewModel: viewModel,
                         onOpenTaskInspector: onOpenTaskInspector
                     )
+                case .flow:
+                    ProjectTaskFlow(
+                        tasks: project.tasks,
+                        selectedTaskID: $viewModel.selectedTaskID,
+                        onOpenTaskInspector: onOpenTaskInspector
+                    )
                 case .list:
                     ProjectTaskList(
                         project: project,

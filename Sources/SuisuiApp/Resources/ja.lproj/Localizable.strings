@@ -2464,3 +2464,7 @@
 "Show Terminal" = "ターミナルを表示";
 "New Project" = "新規プロジェクト";
 "Archived Projects" = "アーカイブ済みプロジェクト";
+"Flow" = "フロー";
+"Next" = "次";
+"Project task flow" = "プロジェクトのタスクフロー";
+"Groups the selected project's tasks by what needs attention first." = "選択中のプロジェクトのタスクを、対応が必要な順にまとめて表示します。";

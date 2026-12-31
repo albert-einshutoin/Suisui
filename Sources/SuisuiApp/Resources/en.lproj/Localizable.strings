@@ -2464,3 +2464,7 @@
 "Show Terminal" = "Show Terminal";
 "New Project" = "New Project";
 "Archived Projects" = "Archived Projects";
+"Flow" = "Flow";
+"Next" = "Next";
+"Project task flow" = "Project task flow";
+"Groups the selected project's tasks by what needs attention first." = "Groups the selected project's tasks by what needs attention first.";
