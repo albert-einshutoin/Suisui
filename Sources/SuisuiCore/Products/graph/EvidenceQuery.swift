@@ -41,12 +41,46 @@ enum EvidenceQuery: ProductKernel {
                 .allSatisfy(ProductWire.identifier))
         }
 
+        fileprivate func validate(for input: Input) throws {
+            try validate()
+            guard startId == input.startId else { throw ProductFailure.denied }
+            guard sourceRevision == input.sourceRevision else { throw ProductFailure.stale }
+        }
+
         func check(_ current: Snapshot) throws {
             try current.validate()
             guard current.scopeRef == scopeRef, current.workId == workId,
                   current.startId == startId, current.accessRevision == accessRevision else { throw ProductFailure.denied }
             guard current == self else { throw ProductFailure.stale }
         }
+    }
+
+    // Host-confirmed identities. A new observation of the same occurrence adds a path.
+    struct Occurrence: Hashable {
+        let causeId, versionId, occurrenceId: String
+    }
+
+    // The snapshot's sourceRevision covers both the graph and its document-edge assignments.
+    // Look up only complete, visible paths so hidden or future assignments cannot affect a result.
+    static func occurrences(_ input: Input, byDocumentEdge: [String: Occurrence],
+                            snapshot: Snapshot, currentSnapshot: () throws -> Snapshot) throws
+        -> [Occurrence: [Binding]] {
+        try validateInput(input)
+        try snapshot.validate(for: input)
+        try snapshot.check(currentSnapshot())
+        let output = try evaluate(input)
+        try output.validate()
+        guard output.coverage == "complete" else { throw ProductFailure.uncertain }
+        let groups = try Dictionary(grouping: output.bindings) { binding in
+            guard let id = binding.edgeIds.last, let event = byDocumentEdge[id] else {
+                throw ProductFailure.uncertain
+            }
+            try ProductWire.require([event.causeId, event.versionId, event.occurrenceId]
+                .allSatisfy(ProductWire.identifier))
+            return event
+        }
+        try snapshot.check(currentSnapshot())
+        return groups
     }
 
     // Host-issued identities for immutable versions, not display names or wall-clock times.
@@ -112,9 +146,7 @@ enum EvidenceQuery: ProductKernel {
                         snapshot: Snapshot, currentSnapshot: () throws -> Snapshot,
                         query: (Input) throws -> Output) throws -> [Binding] {
         try validateInput(header)
-        try snapshot.validate()
-        guard snapshot.startId == header.startId else { throw ProductFailure.denied }
-        guard snapshot.sourceRevision == header.sourceRevision else { throw ProductFailure.stale }
+        try snapshot.validate(for: header)
         try ProductWire.require(header.edges.isEmpty && header.coverage == "complete" && header.maxDepth == 2)
         try ProductWire.bound(visibleEdges.count <= 16_384 && (1...256).contains(maxPages)
                               && (1...32_768).contains(maxVisits) && header.maxEdges >= 2)

@@ -66,6 +66,7 @@ enum MeetingReviewExample {
     static func fixed(_ end: String, recorded: EvidenceQuery.Provenance?, current: EvidenceQuery.Provenance?,
                       reportID: String = "proof", scoredVersion: String = "v1") -> MeetingReview.Step {
         var a = MeetingReview.Step(snapshot: snapshot(workId: "a"), after: [], evidence: observations(workId: "a"))
+        a.snapshot.target?.artifactVersion = "r2"
         let request = EvalFolioVerification.Request(schema: "evalfolio/verification/1", scopeRef: "project",
             required: [.init(branchRef: "unit", lineageRef: "line", fixRef: "fix", checkRef: "test",
                              revision: "r2", currentRevision: "r2", completed: 2)],

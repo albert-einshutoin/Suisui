@@ -178,3 +178,83 @@ enum EvalFolioVerification {
         return Report(schema: input.schema, scopeRef: input.scopeRef, verdict: verdict, branches: branches)
     }
 }
+
+extension EvalFolioVerification {
+    /// Host-confirmed occurrence. Use its original evidence and event order, not the delivery ID or time.
+    struct Finding: Equatable, Sendable {
+        let scopeRef, causeRef, evidenceRef, revision: String
+        let lineageRef: String?
+        let observed: Int?
+    }
+
+    enum CauseOutcome: String, Sendable { case recurred, improved, unverified }
+
+    struct CauseAssessment: Sendable {
+        let branch: Branch
+        let baselineConfirmed, targetConfirmed: Bool
+
+        var outcome: CauseOutcome {
+            if baselineConfirmed && targetConfirmed { return .recurred }
+            return branch.verdict == .pass ? .improved : .unverified
+        }
+    }
+
+    /// Each planned branch represents one cause. Repeated findings never create additional checks.
+    static func assessCauses(_ input: Request, baselineRevision: String, targetRevision: String,
+                             findings: [Finding], historyComplete: Bool) throws -> [CauseAssessment] {
+        try ProductWire.bound(findings.count <= 128)
+        try ProductWire.require(baselineRevision != targetRevision &&
+                                [baselineRevision, targetRevision].allSatisfy(ProductWire.identifier))
+        let report = try score(input)
+        let planned = Set(input.required.map(\.branchRef))
+        var reserved = Set<String>()
+        var wrongVersion = Set<String>()
+        for r in input.required {
+            // A coherent old request can pass its own check. Bind it to the caller's frozen target.
+            try ProductWire.require(r.revision == nil || r.revision == targetRevision)
+            if let current = r.currentRevision, current != targetRevision { wrongVersion.insert(r.branchRef) }
+            reserved.formUnion([r.fixRef, r.checkRef].compactMap { $0 })
+        }
+        for c in input.checks {
+            if [c.startRevision, c.endRevision].compactMap({ $0 }).contains(where: { $0 != targetRevision }) {
+                wrongVersion.insert(c.branchRef)
+            }
+            reserved.formUnion([c.fixRef, c.checkRef, c.evidenceRef].compactMap { $0 })
+        }
+        var unique = [String: Finding]()
+        for f in findings {
+            let ids = [f.scopeRef, f.causeRef, f.evidenceRef, f.revision, f.lineageRef].compactMap { $0 }
+            try ProductWire.require(ids.allSatisfy(ProductWire.identifier) && f.scopeRef == input.scopeRef &&
+                                    planned.contains(f.causeRef) && !reserved.contains(f.evidenceRef) &&
+                                    (f.revision == baselineRevision || f.revision == targetRevision))
+            if let order = f.observed { try ProductWire.require((1...9_007_199_254_740_991).contains(order)) }
+            if let previous = unique.updateValue(f, forKey: f.evidenceRef) {
+                try ProductWire.require(previous == f)
+            }
+        }
+        let grouped = Dictionary(grouping: unique.values, by: \.causeRef)
+        return zip(input.required, report.branches).map { r, branch in
+            var before = false, after = false, uncertain = false
+            for f in grouped[r.branchRef] ?? [] {
+                guard let lineage = r.lineageRef, f.lineageRef == lineage,
+                      let order = f.observed, let fix = r.completed else {
+                    uncertain = true
+                    continue
+                }
+                if f.revision == baselineRevision && order < fix { before = true }
+                else if f.revision == targetRevision && order > fix { after = true }
+                else { uncertain = true }
+            }
+            var violations = branch.violations, missing = branch.missing
+            // The independent target can prove a mismatch even when the plan lost its revision.
+            if wrongVersion.contains(r.branchRef) && !violations.contains("revision") { violations.append("revision") }
+            if after { violations.append("targetFinding") }
+            if !before { missing.append("baseline") }
+            if uncertain { missing.append("findingOrder") }
+            if !historyComplete { missing.append("history") }
+            let verdict: Verdict = !violations.isEmpty ? .fail : (missing.isEmpty ? .pass : .unknown)
+            let result = Branch(branchRef: r.branchRef, verdict: verdict, violations: violations, missing: missing)
+            return CauseAssessment(branch: result, baselineConfirmed: before, targetConfirmed: after)
+        }
+    }
+}

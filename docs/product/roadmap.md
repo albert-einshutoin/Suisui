@@ -72,6 +72,8 @@ The products can share identity, billing, EvidenceRef, and connector contracts, 
 
 ## Implementation research
 
+The [haro comparison and integration tests](../architecture/products/haro.md) cover repeated operations, independent diagnosis, evidence gaps, regression after a fix and time for mandatory review. Use the local checks only with independently verified inputs. Measure premature holds, repeated work and completed costs in field data before extending automatic use. Keep the experimental C ABI and Node-API bridges out of the distribution until a consuming host needs them.
+
 The [Noodle and TAKT comparison](../architecture/products/noodle-takt.md) covers all eight products. The integration supports bounded local review steps, recovery checks, report provenance and a cost allowance for mandatory follow-up work. Keep this opt-in until field histories establish the rates of false holds, stale evidence reuse and actual costs. The host retains approval, persistence and dispatch.
 
 The eight [independent products](../architecture/products/README.md) own language and algorithm selection for their operations. This work runs alongside the personal MVP. Swift continues to own the Apple application, approvals, state changes and recovery. See the [measured decisions and open questions](../architecture/products/language-selection.md).

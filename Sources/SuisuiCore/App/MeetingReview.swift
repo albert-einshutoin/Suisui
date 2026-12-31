@@ -31,6 +31,8 @@ struct MeetingReview: Sendable {
         let path: EvidenceQuery.Binding
         let title, date: String
         // A requested document edition is independent of the host's snapshot revision.
+        // Immutable artifact ID observed by the host, distinct from the printed edition.
+        var artifactVersion: String?
         var requiredRevision: String?
         var scope: Scope = .unresolved
     }
@@ -205,14 +207,19 @@ struct MeetingReview: Sendable {
         return pair
     }
 
-    func preview(_ snapshot: Snapshot, selectedDocument: (String) throws -> Selection) throws -> Outcome {
+    enum Reading {
+        case stopped(Outcome)
+        case selected(MeetingExtraction.Input, MeetingExtraction.Output, MeetingTarget, ResumePolicy.Output, String)
+    }
+
+    // Share selection, authorization and extraction. Only the ordinary preview may propose an action.
+    func readSelected(_ snapshot: Snapshot, selectedDocument: (String) throws -> Selection) throws -> Reading {
         let wake: ResumePolicy.Output
         switch try prepare(snapshot) {
-        case .stop(let outcome): return outcome
+        case .stop(let outcome): return .stopped(outcome)
         case .ready(let ready): wake = ready
         }
         let context = snapshot.context
-        let reminder = snapshot.reminder
         let query = try visibleQuery(snapshot.query, context: context)
         let matches = try graph.call(query, context: context)
         guard matches.sourceRevision == context.revision else { throw ProductFailure.stale }
@@ -232,7 +239,7 @@ struct MeetingReview: Sendable {
         let request = FactValidation.Input(packRef: "meetings/v1", subject: context.workId,
                                            coverage: matches.coverage, facts: facts)
         let resolution = try ontology.call(request, context: context)
-        guard resolution.status == "valid" else { return .unresolved(resolution) }
+        guard resolution.status == "valid" else { return .stopped(.unresolved(resolution)) }
         guard let selection = snapshot.confirmedDocument, let target = snapshot.target,
               resolution.candidates == [selection.documentId], !facts.isEmpty,
               facts.allSatisfy({ $0.target == selection.documentId }), snapshot.query.coverage == "complete",
@@ -258,7 +265,7 @@ struct MeetingReview: Sendable {
         guard policy.zone == "local_only", !policy.network, !policy.allowRemote,
               policy.task == "extract_meeting" else { throw ProductFailure.denied }
         let route = try router.call(policy, context: context)
-        guard route.decision == "select" else { return .unroutable(route) }
+        guard route.decision == "select" else { return .stopped(.unroutable(route)) }
         let providers = policy.candidates.filter { $0.id == "local-extractor" }
         guard route.selectedId == "local-extractor", providers.count == 1, let provider = providers.first,
               provider.local, !provider.requiresNetwork, provider.allowsLocalData, provider.ready, provider.eligible,
@@ -278,9 +285,21 @@ struct MeetingReview: Sendable {
         for field in extracted.fields {
             if field.field == "meetingDate" && field.value != target.date { throw ProductFailure.stale }
             if field.field == "title" && !field.value.utf8.elementsEqual(target.title.utf8) { throw ProductFailure.stale }
-            if field.field == "revision", let edition = target.requiredRevision,
-               !field.value.utf8.elementsEqual(edition.utf8) { throw ProductFailure.stale }
         }
+        return .selected(input, extracted, target, wake, confirmed[0].evidenceRef)
+    }
+
+    func preview(_ snapshot: Snapshot, selectedDocument: (String) throws -> Selection) throws -> Outcome {
+        let input: MeetingExtraction.Input, extracted: MeetingExtraction.Output, target: MeetingTarget
+        let wake: ResumePolicy.Output, evidenceRef: String
+        switch try readSelected(snapshot, selectedDocument: selectedDocument) {
+        case .stopped(let outcome): return outcome
+        case .selected(let source, let fields, let meeting, let state, let ref):
+            (input, extracted, target, wake, evidenceRef) = (source, fields, meeting, state, ref)
+        }
+        let context = snapshot.context, reminder = snapshot.reminder, id = input.sourceRef
+        if let edition = target.requiredRevision, let field = extracted.fields.first(where: { $0.field == "revision" }),
+           !field.value.utf8.elementsEqual(edition.utf8) { throw ProductFailure.stale }
         // v1 ignores alternate headings and table columns. A local review may veto
         // completion, but a suggested date never fills a missing v1 field.
         let needsChoice: Bool
@@ -292,10 +311,10 @@ struct MeetingReview: Sendable {
         }
         // The host owns the business fact of receipt. A successful extraction alone never fulfils it.
         let next = try orchestrator.call(.init(
-            snapshotRef: context.revision, targetRef: id, coverage: matches.coverage,
-            evidenceRefs: [confirmed[0].evidenceRef], cancelled: reminder.cancelled, fulfilled: reminder.fulfilled,
+            snapshotRef: context.revision, targetRef: id, coverage: snapshot.query.coverage,
+            evidenceRefs: [evidenceRef], cancelled: reminder.cancelled, fulfilled: reminder.fulfilled,
             needsChoice: needsChoice, hasCandidate: !extracted.fields.isEmpty,
-            remainingSteps: wake.state.remainingSteps, remainingMs: policy.remainingMs,
+            remainingSteps: wake.state.remainingSteps, remainingMs: snapshot.route.remainingMs,
             capabilities: ["observe", "ask", "propose"]
         ), context: context)
         let check = try harness.call(reminder, context: context)

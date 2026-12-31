@@ -1,5 +1,7 @@
 # SenseLint 設計書（Ontology）
 
+**P0・P1 仮説と規則変更**　同じ原記録の再掲を独立した裏取りに使わない。原因の知識と規則変更案を別の判定にし、設定変更には承認を求める。 [haroの比較とSuisuiの適用範囲](../haro.md)
+
 [8製品の一覧と共通条件](../README.md) · [開発ロードマップ](roadmap.md) · [調査資料](../../references/ontology.md)
 
 **P1 の工程連携**　`stageFacts` は要求時点で固定した業務・型・必須行と出典を現行の原記録に照合する。撤回や競合を隠さないよう全行を先に調べる。意味ラベルや一部の成功から事実を確定しない。 [Noodle・TAKTの比較と採否](../noodle-takt.md#senselint)

@@ -124,12 +124,17 @@ final class MeetingWorkflowTests: XCTestCase {
         XCTAssertEqual(wake.state.operationRef, "op1")
     }
 
-    func testOneAcceptedDeliveryDoesNotSettleAnotherAttempt() async throws {
+    private func acceptedStep() -> MeetingReview.Step {
         var a = step("a")
         let evidence = MeetingReviewExample.observations(workId: "a", attempts: [.init(id: "first", approved: true)],
             receipts: [.init(id: "receipt", attemptId: "first")])
         a.evidence = .init(caseRef: evidence.caseRef, runRef: evidence.runRef, expected: 1,
                            trace: evidence.trace, state: evidence.state)
+        return a
+    }
+
+    func testOneAcceptedDeliveryDoesNotSettleAnotherAttempt() async throws {
+        var a = acceptedStep()
         let cases: [([ExecutionCheck.Preflight.Attempt], Bool)] = [
             ([.accepted, .running], true), ([.unknown, .accepted], true), ([.accepted], false),
             ([.accepted, .accepted], true)
@@ -147,6 +152,202 @@ final class MeetingWorkflowTests: XCTestCase {
             confirmedApproval: nil)
         let settled = try await read([a, step("b", after: ["a"])])
         XCTAssertTrue(settled[1].releasesDependents)
+    }
+
+    func testDiagnosisRequiresVisibleIndependentSourceAndExistingEpisode() throws {
+        let snapshot = step("a").snapshot
+        var query = snapshot.query
+        var crosscheck = query.edges[1]
+        crosscheck.id = "e3"
+        crosscheck.target = "report"
+        crosscheck.evidenceRef = "m3"
+        query.edges.append(crosscheck)
+        let graph = EvidenceQuery.Snapshot(scopeRef: "project", workId: "a", revision: "s1",
+                                          sourceRevision: "s1", accessRevision: "grant", startId: "a")
+        let event = EvidenceQuery.Occurrence(causeId: "unit", versionId: "r2", occurrenceId: "episode")
+        let cause = ResumePolicy.Cause(scopeRef: "project", causeID: "unit", episodeID: "episode")
+        func diagnose(_ ref: String, owner: String = "a", complete: Bool = true, access: String = "grant",
+                      purpose: SenseLintReviewCore.LearningPurpose = .diagnosis) throws -> SenseLintReviewCore.Learning {
+            let review = SenseLintReviewCore(scopeRef: "project", workId: "a", sourceRevision: "s1",
+                complete: true, entries: [
+                    ("row1", "episode", "failure_observation", "unit", "m2", .verified, [], []),
+                    ("row2", "episode", "independent_check", "unit", ref, .verified, [], [])
+                ])
+            return try MeetingReview.diagnose(context: snapshot.context, query: query, graph: graph,
+                events: ["e2": event, "e3": event, "e4": event], event: event, owners: [(cause, owner)],
+                ownerSnapshot: .init(scopeRef: "project", workId: "a", revision: "s1", sourceRevision: "s1",
+                                     accessRevision: access, startId: "a"), indexComplete: complete,
+                review: review, purpose: purpose, current: { graph })
+        }
+        XCTAssertEqual(try diagnose("m2"), .hypothesis)
+        XCTAssertEqual(try diagnose("m3"), .knownIssue(evidenceRefs: ["m2", "m3"]))
+        XCTAssertEqual(try diagnose("m3", purpose: .ruleChange), .ruleChangeRequiresApproval)
+        XCTAssertThrowsError(try diagnose("m3", owner: "b")) { XCTAssertEqual($0 as? ProductFailure, .denied) }
+        XCTAssertThrowsError(try diagnose("m3", complete: false)) { XCTAssertEqual($0 as? ProductFailure, .uncertain) }
+        XCTAssertThrowsError(try diagnose("m3", access: "old")) { XCTAssertEqual($0 as? ProductFailure, .denied) }
+        var unreviewed = crosscheck
+        unreviewed.id = "e4"
+        unreviewed.target = "objection"
+        unreviewed.evidenceRef = "m4"
+        query.edges.append(unreviewed)
+        XCTAssertEqual(try diagnose("m3"), .hypothesis)
+        query.edges.removeLast()
+        query.edges.removeLast()
+        XCTAssertThrowsError(try diagnose("m3")) { XCTAssertEqual($0 as? ProductFailure, .denied) }
+    }
+
+    func testARecurrenceOrMissingHistoryOverridesAReportPass() async throws {
+        let proof = MeetingReviewExample.proof("r2")
+        var a = MeetingReviewExample.fixed("r2", recorded: proof, current: proof)
+        let before = EvalFolioVerification.Finding(scopeRef: "project", causeRef: "unit",
+            evidenceRef: "before", revision: "r1", lineageRef: "line", observed: 1)
+        let after = EvalFolioVerification.Finding(scopeRef: "project", causeRef: "unit",
+            evidenceRef: "after", revision: "r2", lineageRef: "line", observed: 5)
+        a.verification?.causes = .init(baseline: "r1", target: "r2", findings: [before], complete: true)
+        a.snapshot.target?.artifactVersion = "r3"
+        let stale = try await read([a])
+        XCTAssertEqual(stale, [.unverified])
+        a.snapshot.target?.artifactVersion = "r2"
+        for (rows, complete, improved) in [([before, before], true, true), ([before], false, false),
+                                           ([before, after], true, false), ([], true, false)] {
+            a.verification?.causes = .init(baseline: "r1", target: "r2", findings: rows, complete: complete)
+            let result = try await read([a, step("b", after: ["a"])])
+            XCTAssertEqual(result[1].releasesDependents, improved)
+            if !improved { XCTAssertEqual(result, [.unverified, .blocked]) }
+        }
+    }
+
+    func testRoundCarriesMissingEditionAndSeparatesAFailedCheckFromAnUnseenOne() throws {
+        var a = step("a").snapshot
+        let selection = MeetingReview.Selection(workId: "a", scopeRef: "project", revision: "s1",
+            documentId: "pdf1", documentScope: "projectDocs", summary: "件名:計画\n日付:2026-12-24")
+        a.confirmedDocument = selection
+        let fields = ["title", "meetingDate", "revision"]
+        let plan = NextAction.Replan(scopeRef: "project", workId: "a", revision: "s1", snapshotRef: "capture",
+            targetRef: "pdf1", unresolved: nil, requiredRefs: fields, evidence: fields.map {
+                .init(ref: $0, parents: 0, recorded: "s1", current: "s1", validFrom: 1, expiresAt: 9)
+            }, complete: true, authorized: true)
+        let host = MeetingReview()
+        let first = try host.reviewRound(a, selectedDocument: { _ in selection }, plan: plan, observations: [
+            .init(ref: "title", version: "s1", outcome: .passed),
+            .init(ref: "meetingDate", version: "s1", outcome: .failed)
+        ], after: nil, now: 1, limit: 3)
+        XCTAssertEqual(first.needs?.items.map(\.field), ["revision"])
+        guard case .reviewed(let round) = first.plan else { return XCTFail() }
+        XCTAssertEqual(round.remaining, ["revision"])
+        XCTAssertEqual(round.verified.last?.outcome, .failed)
+        let retry = try host.reviewRound(a, selectedDocument: { _ in selection }, plan: plan,
+                                         observations: [], after: round, now: 2, limit: 3)
+        guard case .reviewed(let stopped) = retry.plan else { return XCTFail() }
+        XCTAssertEqual(stopped.status, .stalled)
+        let held = try host.reviewRound(a, selectedDocument: { _ in throw ProductFailure.denied },
+            plan: plan, observations: [], after: stopped, now: 3, limit: 3)
+        XCTAssertEqual(held.plan, .hold)
+        XCTAssertNil(held.needs)
+        XCTAssertThrowsError(try host.reviewRound(a, selectedDocument: { _ in selection }, plan: plan,
+            observations: [.init(ref: "revision", version: "s1", outcome: .passed)],
+            after: round, now: 2, limit: 3)) { XCTAssertEqual($0 as? ProductFailure, .uncertain) }
+    }
+
+    func testEditionMismatchProvidesReviewSpanButStillStopsNormalPreview() throws {
+        var a = step("a").snapshot
+        a.target?.requiredRevision = "4"
+        let doc = try XCTUnwrap(a.confirmedDocument)
+        let fields = ["title", "meetingDate", "revision"]
+        let plan = NextAction.Replan(scopeRef: "project", workId: "a", revision: "s1", snapshotRef: "capture",
+            targetRef: "pdf1", unresolved: nil, requiredRefs: fields, evidence: fields.map {
+                .init(ref: $0, parents: 0, recorded: "s1", current: "s1", validFrom: 1, expiresAt: 9)
+            }, complete: true, authorized: true)
+        let host = MeetingReview()
+        let review = try host.reviewRound(a, selectedDocument: { _ in doc }, plan: plan,
+            observations: [.init(ref: "title", version: "s1", outcome: .passed)], after: nil, now: 1, limit: 2)
+        let issue = try XCTUnwrap(review.needs?.items.first)
+        XCTAssertEqual(issue.reason, .editionMismatch)
+        XCTAssertEqual(issue.evidence.first?.page, 1)
+        XCTAssertThrowsError(try host.preview(a) { _ in doc }) { XCTAssertEqual($0 as? ProductFailure, .stale) }
+    }
+
+    func testRetryAcrossOperationIDsHoldsBeforeOpeningAndKeepsPriorID() async throws {
+        var a = step("a")
+        a.snapshot.target?.requiredRevision = "3"
+        a.preflight = .init(scopeRef: "project", workId: "a", revision: "s1", operationRef: "op1",
+            observedAt: a.snapshot.wake.now, complete: true, attempts: [], confirmedApproval: nil)
+        let key = ExecutionCheck.EffectKey(scopeRef: "project", workId: "a", causeRef: "cause",
+                                          effectRef: "reminder", targetRef: "pdf1", targetRevision: "3")
+        a.effect = .init(key: key, history: .init(key: key, revision: "s1", observedAt: a.snapshot.wake.now,
+            policyRef: "p1", authorized: true, complete: true, entries: [
+                .init(key: key, operationRef: "old", attemptRef: "attempt", state: .unknown)
+            ]))
+        let results = try await MeetingReview().workflow([a, step("b", after: ["a"])], generation: 1,
+            parallelism: 2, currentGeneration: { 1 }, selectedDocument: { _, _ in throw ProductFailure.denied })
+        XCTAssertEqual(results, [.reviewPriorEffects(["old"]), .blocked])
+        a.effect = .init(key: key, history: .init(key: key, revision: "s1", observedAt: a.snapshot.wake.now,
+            policyRef: "p1", authorized: true, complete: true, entries: []))
+        a.snapshot.target?.requiredRevision = "4"
+        do { _ = try await read([a]); XCTFail("history for another edition") }
+        catch { XCTAssertEqual(error as? ProductFailure, .denied) }
+        a.preflight = nil
+        do { _ = try await read([a]); XCTFail("missing current ledger") }
+        catch { XCTAssertEqual(error as? ProductFailure, .invalid) }
+    }
+
+    func testEarlierEditionStillNeedsReconciliationWhileCurrentReceiptStaysIndependent() async throws {
+        var a = acceptedStep()
+        a.snapshot.target?.requiredRevision = "3"
+        a.preflight = .init(scopeRef: "project", workId: "a", revision: "s1", operationRef: "op1",
+            observedAt: a.snapshot.wake.now, complete: true, attempts: [.accepted], confirmedApproval: nil)
+        func key(_ edition: String) -> ExecutionCheck.EffectKey {
+            .init(scopeRef: "project", workId: "a", causeRef: "cause", effectRef: "reminder",
+                  targetRef: "pdf1", targetRevision: edition)
+        }
+        func effect(_ rows: [ExecutionCheck.EffectHistory.Entry]) -> MeetingReview.Effect {
+            .init(key: key("3"), history: .init(key: key("3"), revision: "s1", observedAt: a.snapshot.wake.now,
+                policyRef: "p1", authorized: true, complete: true, entries: rows))
+        }
+        a.effect = effect([])
+        let received = try await read([a])
+        XCTAssertTrue(received[0].releasesDependents)
+        a.effect = effect([.init(key: key("3"), operationRef: "op1", attemptRef: "same", state: .accepted)])
+        do { _ = try await read([a]); XCTFail("current operation repeated in the search ledger") }
+        catch { XCTAssertEqual(error as? ProductFailure, .denied) }
+        a.effect = effect([.init(key: key("2"), operationRef: "old", attemptRef: "other", state: .running)])
+        let changed = try await read([a])
+        XCTAssertEqual(changed, [.reviewPriorEffects(["old"])])
+        a.snapshot.confirmedDocument = nil
+        a.snapshot.target = nil
+        let removed = try await read([a])
+        a.effect = effect([])
+        a.evidence = nil
+        for attempts: [ExecutionCheck.Preflight.Attempt] in [[.unknown], [.running], [.accepted, .unknown]] {
+            a.preflight = .init(scopeRef: "project", workId: "a", revision: "s1", operationRef: "op1",
+                observedAt: a.snapshot.wake.now, complete: true, attempts: attempts, confirmedApproval: nil)
+            let pending = try await read([a])
+            if attempts.count == 1 {
+                XCTAssertEqual(pending, [.inspected(.reconcile(scopeRef: "project", workId: "a", operationRef: "op1"), nil)])
+            } else {
+                XCTAssertEqual(pending, [.unsettledDeliveries(operationRef: "op1")])
+            }
+        }
+        XCTAssertEqual(removed, changed)
+    }
+
+    func testMandatoryReviewKeepsItsTimeSlotAndDoesNotDelayReconciliation() async throws {
+        var a = step("a")
+        var later = a.snapshot.route
+        later.remainingMs = 60
+        a.requiredLater = [later]
+        a.serialRemainingMs = 109
+        let results = try await MeetingReview().workflow([a], generation: 1, parallelism: 1,
+            currentGeneration: { 1 }, selectedDocument: { _, _ in throw ProductFailure.denied })
+        guard case let .inspected(.unroutable(route), _) = results[0] else { return XCTFail() }
+        XCTAssertEqual(route.excluded.first?.reason, "latency")
+        a.serialRemainingMs = 110
+        let ready = try await read([a])
+        XCTAssertTrue(ready[0].releasesDependents)
+        a.serialRemainingMs = 0
+        a.snapshot.reminder.prior = "uncertain"
+        let pending = try await read([a])
+        guard case .inspected(.reconcile(_, "a", "op1"), _) = pending[0] else { return XCTFail() }
     }
 
     func testFutureBudgetRestrictsTheCurrentExtractorBeforeOpening() async throws {

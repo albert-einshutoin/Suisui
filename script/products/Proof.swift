@@ -438,6 +438,41 @@ private func workflow(_ directory: URL) async throws {
     let reserved = try await inspect(host, priced, 2, reads: ["b"])
     guard case .inspected(.unroutable, _) = reserved[0], reserved[1] == expected[1],
           reserved[2] == .blocked else { throw ProductFailure.invalid }
+    var noSelection = jobs
+    noSelection[0].snapshot.target = nil
+    noSelection[0].snapshot.confirmedDocument = nil
+    noSelection[0].evidence = nil
+    noSelection[0].preflight = .init(scopeRef: "project", workId: "a", revision: "s1", operationRef: "op1",
+        observedAt: jobs[0].snapshot.wake.now, complete: true, attempts: [.unknown], confirmedApproval: nil)
+    let key = ExecutionCheck.EffectKey(scopeRef: "project", workId: "a", causeRef: "cause", effectRef: "reminder",
+                                       targetRef: "pdf1", targetRevision: "3")
+    noSelection[0].effect = .init(key: key, history: .init(key: key, revision: "s1",
+        observedAt: jobs[0].snapshot.wake.now, policyRef: "p1", authorized: true, complete: true, entries: []))
+    let lost = try await inspect(host, noSelection, 2, reads: ["b"])
+    try ProductWire.require(lost == [.inspected(.reconcile(scopeRef: "project", workId: "a",
+                                                           operationRef: "op1"), nil), expected[1], .blocked])
+    print("matched unresolved operation after removing selection")
+    var timed = jobs
+    timed[0].requiredLater = [timed[0].snapshot.route]
+    timed[0].serialRemainingMs = 149
+    let limited = try await inspect(host, timed, 1, reads: ["b"])
+    guard case let .inspected(.unroutable(choice), _) = limited[0],
+          choice.excluded.first?.reason == "latency", limited[1] == expected[1],
+          limited[2] == .blocked else { throw ProductFailure.invalid }
+    timed[0].serialRemainingMs = 150
+    let fits = try await inspect(host, timed, 2, reads: all)
+    try ProductWire.require(fits == expected)
+
+    var recurrence = jobs
+    recurrence[0].verification?.causes = .init(baseline: "r1", target: "r2", findings: [
+        .init(scopeRef: "project", causeRef: "unit", evidenceRef: "before",
+              revision: "r1", lineageRef: "line", observed: 1),
+        .init(scopeRef: "project", causeRef: "unit", evidenceRef: "after",
+              revision: "r2", lineageRef: "line", observed: 5)
+    ], complete: true)
+    let repeated = try await inspect(host, recurrence, 2, reads: ["b"])
+    try ProductWire.require(repeated == [.unverified, expected[1], .blocked])
+    print("matched mandatory review slots and recurring failure after a passing report")
     print("matched workflow serial, parallel, changed report, recovery, stalled reentry and reserved budget")
 }
 

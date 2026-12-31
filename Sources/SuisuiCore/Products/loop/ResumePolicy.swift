@@ -11,6 +11,42 @@ enum ResumePolicy: ProductKernel {
 
     private static let maxRecords = 10_000
 
+    /// Host-verified identity for one investigation, distinct from its individual wakes.
+    struct Cause: Hashable, Sendable {
+        let scopeRef, causeID, episodeID: String
+
+        func validate() throws {
+            try ProductWire.require([scopeRef, causeID, episodeID].allSatisfy(ProductWire.identifier))
+        }
+    }
+
+    enum CauseMatch: Equatable, Sendable {
+        case existing(workId: String), unseen, unknown
+    }
+
+    /// Inspect one committed index. A match routes evidence to the original work.
+    /// It does not consume an event, claim the work, or authorize dispatch.
+    static func assessCause(_ cause: Cause, bindings: [(cause: Cause, workId: String)],
+                            complete: Bool) throws -> CauseMatch {
+        try ProductWire.bound(bindings.count <= maxRecords)
+        try cause.validate()
+        var owner: String?
+        for binding in bindings {
+            try binding.cause.validate()
+            try ProductWire.require(ProductWire.identifier(binding.workId))
+            guard binding.cause == cause else { continue }
+            if let owner, owner != binding.workId { throw ProductFailure.denied }
+            owner = binding.workId
+        }
+        // A reversed collision would route a late result to a different episode.
+        if let owner, bindings.contains(where: {
+            $0.workId == owner && $0.cause.scopeRef == cause.scopeRef && $0.cause != cause
+        }) { throw ProductFailure.denied }
+        guard complete else { return .unknown }
+        if let owner { return .existing(workId: owner) }
+        return .unseen
+    }
+
     /// One committed window for one work item. A nil next step means no re-entry.
     /// Progress is verified advancement during that occurrence, not a changed revision.
     static func assessReentry(

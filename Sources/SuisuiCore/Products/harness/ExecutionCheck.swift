@@ -31,6 +31,30 @@ enum ExecutionCheck: ProductKernel {
         guard output == (try evaluate(input)) else { throw ProductFailure.denied }
     }
 
+    /// Host-normalized identity. A new delivery, approval or policy cannot erase an effect.
+    struct EffectKey: Hashable, Sendable {
+        let scopeRef, workId, causeRef, effectRef, targetRef, targetRevision: String
+
+        fileprivate func validate() throws {
+            try ProductWire.require([scopeRef, workId, causeRef, effectRef, targetRef, targetRevision]
+                .allSatisfy(ProductWire.identifier))
+        }
+    }
+
+    /// Independent search evidence. No workflow or wire reply can supply these fields.
+    struct EffectHistory: Sendable {
+        struct Entry: Sendable {
+            let key: EffectKey
+            let operationRef, attemptRef: String
+            let state: Preflight.Attempt
+        }
+
+        let key: EffectKey
+        let revision, observedAt, policyRef: String
+        let authorized, complete: Bool
+        let entries: [Entry]
+    }
+
     /// Host-only evidence for one logical operation across all deliveries.
     /// The host supplies the current ledger view, never a workflow's self-report.
     struct Preflight: Sendable {
@@ -42,6 +66,42 @@ enum ExecutionCheck: ProductKernel {
         let complete: Bool
         let attempts: [Attempt]
         let confirmedApproval: Approval?
+
+        func prepare(_ original: Input, context: ProductContext, effect: EffectKey,
+                     history: EffectHistory) throws -> (input: Input, pending: [EffectHistory.Entry]) {
+            guard history.authorized else { throw ProductFailure.denied }
+            try ProductWire.bound(history.entries.count <= 128 && attempts.count <= 128)
+            try effect.validate()
+            try history.key.validate()
+            try ProductWire.require(ProductWire.identifier(history.revision) && ProductWire.utc(history.observedAt)
+                                    && ProductWire.identifier(history.policyRef))
+            guard effect.scopeRef == scopeRef, effect.workId == workId, history.key == effect else {
+                throw ProductFailure.denied
+            }
+            guard history.revision == revision, history.observedAt == observedAt,
+                  history.policyRef == original.policyRef else { throw ProductFailure.stale }
+
+            var matches: [EffectHistory.Entry] = []
+            // Conflicting keys make the lookup ambiguous, even for a sibling operation.
+            var seen: [String: (key: EffectKey, ids: Set<String>)] = [operationRef: (effect, [])]
+            for entry in history.entries {
+                try entry.key.validate()
+                try ProductWire.require(ProductWire.identifier(entry.operationRef)
+                                        && ProductWire.identifier(entry.attemptRef))
+                guard entry.key.scopeRef == scopeRef, entry.key.workId == workId else { throw ProductFailure.denied }
+                if let known = seen[entry.operationRef], known.key != entry.key { throw ProductFailure.denied }
+                let inserted = seen[entry.operationRef, default: (entry.key, [])].ids.insert(entry.attemptRef)
+                try ProductWire.require(inserted.inserted)
+                if entry.key == effect { matches.append(entry) }
+            }
+            // Only the status crosses operations. Never reuse an older operation's grant.
+            let combined = Self(scopeRef: scopeRef, workId: workId, revision: revision,
+                                operationRef: operationRef, observedAt: observedAt,
+                                complete: complete && history.complete,
+                                attempts: attempts + matches.map(\.state), confirmedApproval: confirmedApproval)
+            let input = try combined.prepare(original, context: context)
+            return (input, matches.filter { $0.state == .running || $0.state == .unknown })
+        }
 
         func prepare(_ original: Input, context: ProductContext) throws -> Input {
             try context.validate()

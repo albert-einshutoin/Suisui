@@ -6,9 +6,66 @@ extension MeetingReview {
         var evidence: AuditEvidence?
         // Host observations for resumed work, corrected artifacts and a shared budget.
         var preflight: ExecutionCheck.Preflight?
+        // nil denotes a single-operation workflow. A failed cross-operation lookup
+        // must be represented by an incomplete history, never by dropping this check.
+        var effect: Effect?
+        var serialRemainingMs: Int?
         var reentry: ResumePolicy.Reentry = .none
         var verification: Verification?
         var requiredLater: [RoutePolicy.Input] = []
+    }
+
+    private static func needsSettlement(_ input: ExecutionCheck.Input, ledger: ExecutionCheck.Preflight) -> Bool {
+        input.prior == "accepted" &&
+            (!ledger.complete || ledger.attempts.filter { $0 != .confirmedAbsent } != [.accepted])
+    }
+
+    // Both identity and ledger come from the host, never the plan or a model reply.
+    struct Effect: Sendable {
+        let key: ExecutionCheck.EffectKey
+        let history: ExecutionCheck.EffectHistory
+
+        func prepare(_ snapshot: Snapshot, ledger: ExecutionCheck.Preflight) throws
+            -> (ExecutionCheck.Input, [String]?) {
+            let context = snapshot.context
+            let result = try ledger.prepare(snapshot.reminder, context: context, effect: key, history: history)
+            // A prior operation cannot discharge this one's receipt requirement. Keep the original
+            // IDs for reconciliation even if a different attempt has already been accepted.
+            var prior = Set(result.pending.map(\.operationRef))
+            for row in history.entries {
+                // The operation ledger already owns this ID. Counting it twice hides contradictions.
+                guard row.operationRef != ledger.operationRef else { throw ProductFailure.denied }
+                if row.key == key && row.state == .accepted ||
+                    (row.key.causeRef == key.causeRef && (row.state == .running || row.state == .unknown)) {
+                    prior.insert(row.operationRef)
+                }
+            }
+            if !history.complete || !prior.isEmpty {
+                if !ledger.complete || ledger.attempts.contains(where: { $0 == .unknown || $0 == .running })
+                    || ["started", "uncertain"].contains(snapshot.reminder.prior) {
+                    prior.insert(ledger.operationRef)
+                }
+                return (result.input, prior.sorted())
+            }
+            // Reconciliation of a current attempt also outlives selection and document access.
+            if ["started", "uncertain"].contains(result.input.prior) ||
+                MeetingReview.needsSettlement(result.input, ledger: ledger) {
+                return (result.input, nil)
+            }
+            guard let selected = snapshot.confirmedDocument, let target = snapshot.target,
+                  let edition = target.requiredRevision else { throw ProductFailure.invalid }
+            try context.checkOrigin(workId: selected.workId, scopeRef: selected.scopeRef, revision: selected.revision)
+            guard selected.documentId == target.path.targetId, selected.documentId == key.targetRef,
+                  snapshot.reminder.commandRef == key.effectRef, edition.utf8.elementsEqual(key.targetRevision.utf8)
+            else { throw ProductFailure.denied }
+            return (result.input, nil)
+        }
+    }
+
+    struct CauseHistory: Sendable {
+        let baseline, target: String
+        let findings: [EvalFolioVerification.Finding]
+        let complete: Bool
     }
 
     struct Verification: Sendable {
@@ -17,11 +74,19 @@ extension MeetingReview {
         let scoredVersions: [String: String]  // Report artifact ID to immutable version.
         let recorded, current: [String: EvidenceQuery.Provenance]  // Keyed by required branch.
 
+        var causes: CauseHistory?
+
         func passes(for snapshot: Snapshot) throws -> Bool {
             let context = snapshot.context
             guard request.scopeRef == context.scopeRef else { throw ProductFailure.denied }
             let score = try EvalFolioVerification.score(request)
             guard score.verdict == .pass else { return false }
+            if let causes {
+                guard snapshot.target?.artifactVersion == causes.target else { return false }
+                let results = try EvalFolioVerification.assessCauses(request, baselineRevision: causes.baseline,
+                    targetRevision: causes.target, findings: causes.findings, historyComplete: causes.complete)
+                guard !results.isEmpty, results.allSatisfy({ $0.outcome == .improved }) else { return false }
+            }
             // A pass from another report, even in the same scope, proves nothing about this work.
             let requirements = Dictionary(uniqueKeysWithValues: request.required.map { ($0.branchRef, $0) })
             for check in request.checks {
@@ -51,6 +116,7 @@ extension MeetingReview {
     enum StepResult: Equatable, Sendable {
         case blocked
         case unsettledDeliveries(operationRef: String)
+        case reviewPriorEffects([String])
         case held(ResumePolicy.Reentry)
         case unverified
         case deferredBudget(RoutePolicy.StageBudget)
@@ -63,6 +129,70 @@ extension MeetingReview {
         }
     }
 
+    // Read-only diagnosis. The host confirms the cause ID, episode and original source IDs.
+    // No observation can change permissions, activate a rule or start another operation.
+    static func diagnose(context: ProductContext, query: EvidenceQuery.Input, graph: EvidenceQuery.Snapshot,
+                         events: [String: EvidenceQuery.Occurrence], event: EvidenceQuery.Occurrence,
+                         owners: [(cause: ResumePolicy.Cause, workId: String)], ownerSnapshot: EvidenceQuery.Snapshot,
+                         indexComplete: Bool,
+                         review: SenseLintReviewCore, purpose: SenseLintReviewCore.LearningPurpose,
+                         current: () throws -> EvidenceQuery.Snapshot) throws -> SenseLintReviewCore.Learning {
+        try context.validate()
+        try context.checkOrigin(workId: graph.workId, scopeRef: graph.scopeRef, revision: graph.revision)
+        try ProductWire.bound(events.count <= 128 && query.edges.count <= 1024)
+        guard graph.startId == context.workId, graph.sourceRevision == context.revision,
+              query.edges.allSatisfy(\.visible) else { throw ProductFailure.denied }
+        // A single generation covers ownership, source assignments and access, including revocation.
+        try graph.check(ownerSnapshot)
+        let groups = try EvidenceQuery.occurrences(query, byDocumentEdge: events, snapshot: graph,
+                                                   currentSnapshot: current)
+        guard let paths = groups[event] else { throw ProductFailure.uncertain }
+        let episode = ResumePolicy.Cause(scopeRef: context.scopeRef, causeID: event.causeId,
+                                         episodeID: event.occurrenceId)
+        switch try ResumePolicy.assessCause(episode, bindings: owners, complete: indexComplete) {
+        case .existing(let id):
+            guard id == context.workId else { throw ProductFailure.denied }
+        case .unseen, .unknown: throw ProductFailure.uncertain
+        }
+        let decision = try review.assessLearning(context: context, currentSourceRevision: graph.sourceRevision,
+            failureRef: event.occurrenceId, causeRef: event.causeId, purpose: purpose)
+        let originals = Set(paths.compactMap { $0.evidenceRefs.last })
+        let reviewed = Set(review.entries.map(\.evidenceRef))
+        guard reviewed.isSubset(of: originals) else { throw ProductFailure.denied }
+        try graph.check(current())
+        if case .knownIssue = decision, reviewed != originals { return .hypothesis }
+        return decision
+    }
+
+    // A gap is a request for evidence, never a verified failure. Findings are independent
+    // observations supplied by the host. Even a covered round may contain failed checks.
+    func reviewRound(_ snapshot: Snapshot, selectedDocument: (String) throws -> Selection,
+                     plan: NextAction.Replan, observations: [NextAction.Replan.Finding],
+                     after previous: NextAction.Replan.Round?, now: UInt64, limit: Int) throws
+        -> (needs: MeetingExtraction.ReviewNeeds?, plan: NextAction.Replan.Exploration) {
+        let context = snapshot.context
+        try context.checkOrigin(workId: plan.workId, scopeRef: plan.scopeRef, revision: plan.revision)
+        try ProductWire.bound(plan.requiredRefs.count <= 3 && observations.count <= 3)
+        guard plan.authorized, plan.complete, plan.unresolved == nil, !snapshot.reminder.cancelled,
+              let doc = snapshot.confirmedDocument, plan.targetRef == doc.documentId,
+              plan.requiredRefs == ["title", "meetingDate", "revision"] else { throw ProductFailure.denied }
+        let request = NextAction.Input(snapshotRef: plan.snapshotRef, targetRef: doc.documentId, coverage: "partial",
+            evidenceRefs: observations.map(\.ref), cancelled: false, fulfilled: false, needsChoice: false,
+            hasCandidate: false, remainingSteps: snapshot.wake.snapshot.remainingSteps,
+            remainingMs: snapshot.route.remainingMs, capabilities: ["observe"])
+        let result = try plan.explore(request, context: context, at: now, after: previous,
+                                      observations: observations, limit: limit)
+        guard case .reviewed(let round) = result else { return (nil, result) }
+        guard case let .selected(input, _, target, _, _) = try readSelected(snapshot, selectedDocument: selectedDocument)
+        else { throw ProductFailure.uncertain }
+        let needs = try MeetingExtraction.reviewNeeds(input, context: context, sourceRef: doc.documentId,
+            currentRevision: doc.revision, requiredPages: [1: doc.summary], requiredEdition: target.requiredRevision)
+        let gaps = Set(needs.items.map(\.field))
+        guard !round.verified.contains(where: { $0.outcome == .passed && gaps.contains($0.ref) })
+        else { throw ProductFailure.uncertain }
+        return (needs, result)
+    }
+
     // The host advances the generation on edits, revoked access or changes to source evidence.
     // Do not open documents or make provider calls while deciding which steps are eligible.
     func workflow(_ steps: [Step], generation: UInt64, parallelism: Int,
@@ -73,11 +203,17 @@ extension MeetingReview {
         var steps = steps
         var indices = [String: Int]()
         var parents = [UInt32]()
+        var heldEffects = [Int: [String]]()
         for (index, step) in steps.enumerated() {
             let context = step.snapshot.context
             try context.validate()
             guard context.scopeRef == steps[0].snapshot.context.scopeRef else { throw ProductFailure.denied }
-            if let preflight = step.preflight {
+            if let effect = step.effect {
+                guard let preflight = step.preflight else { throw ProductFailure.invalid }
+                let (input, prior) = try effect.prepare(step.snapshot, ledger: preflight)
+                steps[index].snapshot.reminder = input
+                heldEffects[index] = prior
+            } else if let preflight = step.preflight {
                 steps[index].snapshot.reminder = try preflight.prepare(step.snapshot.reminder, context: context)
             }
             try ProductWire.bound(step.after.count <= 31)
@@ -105,10 +241,14 @@ extension MeetingReview {
                 var slots = parallelism
                 for index in steps.indices where finished & (1 << index) == 0 {
                     let step = steps[index]
+                    if let prior = heldEffects[index] {
+                        results[index] = .reviewPriorEffects(prior)
+                        finished |= 1 << index
+                        continue
+                    }
                     // ExecLatch refuses a second send as soon as any delivery was accepted.
                     // Releasing a dependent read also needs a complete, unambiguous settlement.
-                    if let ledger = step.preflight, step.snapshot.reminder.prior == "accepted",
-                       !ledger.complete || ledger.attempts.filter({ $0 != .confirmedAbsent }) != [.accepted] {
+                    if let ledger = step.preflight, Self.needsSettlement(step.snapshot.reminder, ledger: ledger) {
                         results[index] = .unsettledDeliveries(operationRef: ledger.operationRef)
                         finished |= 1 << index
                         continue
@@ -137,8 +277,14 @@ extension MeetingReview {
                             if let proof = step.verification, try !proof.passes(for: snapshot) {
                                 return (index, .unverified)
                             }
-                            if !step.requiredLater.isEmpty {
-                                let budget = try RoutePolicy.reserving(step.requiredLater, for: snapshot.route)
+                            if !step.requiredLater.isEmpty || step.serialRemainingMs != nil {
+                                let budget: RoutePolicy.StageBudget
+                                if let time = step.serialRemainingMs {
+                                    budget = try RoutePolicy.reserving(step.requiredLater, for: snapshot.route,
+                                                                       serialRemainingMs: time)
+                                } else {
+                                    budget = try RoutePolicy.reserving(step.requiredLater, for: snapshot.route)
+                                }
                                 guard case let .ready(route) = budget else { return (index, .deferredBudget(budget)) }
                                 snapshot.route = route
                             }

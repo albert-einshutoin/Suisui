@@ -1,5 +1,7 @@
 # Yomikaji 設計書（Orchestrator）
 
+**P1 探索の引き継ぎ**　合格・不合格を版と期限に結び、未観測の項目を次に渡す。進捗なし・権限不足・上限で止める。 [haroの比較とSuisuiの適用範囲](../haro.md)
+
 [8製品の一覧と共通条件](../README.md) · [開発ロードマップ](roadmap.md) · [調査資料](../../references/orchestrator.md)
 
 **P0 の工程連携**　完了した工程を再利用する前に、先頭から対象までの順序・定義・試行・依存・有効期限を照合する。`Replan.assess` は実行中なら後続だけの変更を提案できる。先行工程の挿入を見落とす同名検索は採らない。 [Noodle・TAKTの比較と採否](../noodle-takt.md#yomikaji)

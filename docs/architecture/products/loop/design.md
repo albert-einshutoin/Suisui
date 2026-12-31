@@ -1,5 +1,7 @@
 # NemuOki 設計書（Loop）
 
+**P0 再発と再観測**　範囲・確定原因・発生回の組で元の作業を引く。別通知を新しい作業と扱わず、解決後の再発は別に扱う。 [haroの比較とSuisuiの適用範囲](../haro.md)
+
 [8製品の一覧と共通条件](../README.md) · [開発ロードマップ](roadmap.md) · [調査資料](../../references/loop.md)
 
 **P0 の工程連携**　`assessReentry` で次の工程が周期へ戻る時だけ進捗を検査する。`assessDelivery` は配達IDと稼働中の記録を対応付ける。未観測の進捗は保留とし、セッションを見失ったことを再送許可に使わない。 [Noodle・TAKTの比較と採否](../noodle-takt.md#nemuoki)

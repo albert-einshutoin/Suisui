@@ -1,5 +1,7 @@
 # TokiGraph 設計書（Graph）
 
+**P1 発生単位の来歴**　許可された完全な経路を確定原因・版・発生IDごとに束ね、出典を保持する。経路の増加を再発と数えない。 [haroの比較とSuisuiの適用範囲](../haro.md)
+
 [8製品の一覧と共通条件](../README.md) · [開発ロードマップ](roadmap.md) · [調査資料](../../references/graph.md)
 
 **P1 の工程連携**　`verifyProvenance` は同じ実行系列、権限の版、全入力の版と生成元、検証開始、報告の完了順を照合する。再開できる成果でも、完了印や表示名だけでは検証済みとして扱わない。採点はEvalFolioが担う。 [Noodle・TAKTの比較と採否](../noodle-takt.md#tokigraph)

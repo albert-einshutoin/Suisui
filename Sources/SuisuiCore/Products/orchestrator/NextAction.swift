@@ -136,6 +136,12 @@ extension NextAction {
 
         func prepare(_ original: Input, context: ProductContext, at now: UInt64,
                      resuming prior: Self? = nil) throws -> Input {
+            try checked(original, context: context, at: now, resuming: prior).input
+        }
+
+        // v1 tests one joint claim. An exploration round can retain individual current proofs.
+        private func checked(_ original: Input, context: ProductContext, at now: UInt64,
+                             resuming prior: Self?) throws -> (input: Input, usable: [String: Bool]?) {
             try context.validate()
             try original.validate()
             var input = original
@@ -205,7 +211,7 @@ extension NextAction {
                 input.coverage = "unknown"
                 input.evidenceRefs = []
             }
-            return input
+            return (input, authorized && complete && covered ? usable : nil)
         }
     }
 }
@@ -253,5 +259,75 @@ extension NextAction.Replan {
         if !running { return intent == "finish" ? .reuse : .hold }
         guard intent == "propose" else { return .hold }
         return current.elementsEqual(proposed, by: ==) ? .unchanged : .replaceTail
+    }
+}
+
+extension NextAction.Replan {
+    struct Finding: Sendable, Equatable {
+        enum Outcome: Sendable { case passed, failed }
+        let ref, version: String
+        let outcome: Outcome
+    }
+
+    struct Round: Sendable, Equatable {
+        enum Status: Sendable { case more, covered, stalled, limit, blocked }
+        fileprivate let scopeRef, workId, targetRef, revision: String
+        fileprivate let agenda: [String]
+        let number, limit: Int
+        let verified: [Finding]
+        let remaining: [String]
+        let status: Status
+    }
+
+    enum Exploration: Sendable, Equatable {
+        case reconcile(String), hold, replan, reviewed(Round)
+    }
+
+    /// Review a finished observation batch. The host owns the agenda and the verified outcomes.
+    /// Only .more suggests another batch. Full coverage can include failed checks.
+    func explore(_ original: NextAction.Input, context: ProductContext, at now: UInt64,
+                 resuming prior: Self? = nil, after previous: Round? = nil,
+                 observations: [Finding], limit: Int) throws -> Exploration {
+        let check = try checked(original, context: context, at: now, resuming: prior)
+        if let operation = check.input.pendingOperation { return .reconcile(operation) }
+        try ProductWire.bound(limit <= 128 && observations.count <= 128)
+        let agenda = Set(requiredRefs)
+        try ProductWire.require(limit > 0 && !agenda.isEmpty && agenda.count == requiredRefs.count)
+        if let previous {
+            guard previous.scopeRef == scopeRef, previous.workId == workId, previous.targetRef == targetRef
+            else { throw ProductFailure.denied }
+            guard previous.revision == revision, previous.agenda == requiredRefs else { return .replan }
+            guard previous.status == .more, previous.limit == limit else { return .hold }
+        }
+        var seen = Set<String>()
+        for item in observations {
+            try ProductWire.require(ProductWire.identifier(item.ref) && ProductWire.identifier(item.version)
+                && seen.insert(item.ref).inserted)
+        }
+        guard seen.isSubset(of: agenda), observations.map(\.ref) == original.evidenceRefs
+        else { throw ProductFailure.denied }
+        guard let usable = check.usable, !original.cancelled, !original.needsChoice, !original.fulfilled,
+              !original.hasCandidate, original.coverage != "unknown" || observations.isEmpty else { return .hold }
+
+        // Expired parents invalidate both old and new findings. Missing observations never mean failure.
+        let versions = Dictionary(uniqueKeysWithValues: evidence.map { ($0.ref, $0.recorded) })
+        var retained = [String: Finding]()
+        for item in (previous?.verified ?? []) + observations {
+            guard usable[item.ref] == true, versions[item.ref] == item.version else { continue }
+            if let old = retained[item.ref], old != item { throw ProductFailure.invalid }
+            retained[item.ref] = item
+        }
+        let remaining = requiredRefs.filter { retained[$0] == nil }
+        let number = (previous?.number ?? 0) + 1
+        let status: Round.Status
+        if remaining.isEmpty { status = .covered }
+        else if number >= limit { status = .limit }
+        else if remaining.count >= (previous?.remaining.count ?? requiredRefs.count) { status = .stalled }
+        else if original.remainingSteps == 0 || original.remainingMs == 0 ||
+                    !original.capabilities.contains("observe") { status = .blocked }
+        else { status = .more }
+        return .reviewed(Round(scopeRef: scopeRef, workId: workId, targetRef: targetRef, revision: revision,
+            agenda: requiredRefs, number: number, limit: limit, verified: requiredRefs.compactMap { retained[$0] },
+            remaining: remaining, status: status))
     }
 }

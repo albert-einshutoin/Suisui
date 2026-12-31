@@ -82,6 +82,19 @@ enum RoutePolicy: ProductKernel {
         return .ready(scoped)
     }
 
+    // Only for serial work with explicit time slots. The host supplies the live deadline
+    // and enforces timeouts. Adding p95 estimates would not give a completion guarantee.
+    static func reserving(_ requiredLater: [Input], for current: Input,
+                          serialRemainingMs: Int) throws -> StageBudget {
+        try ProductWire.require((0...Int(Int32.max)).contains(serialRemainingMs))
+        let plan = try reserving(requiredLater, for: current)
+        guard case .ready(var scoped) = plan else { return plan }
+        let available = requiredLater.reduce(serialRemainingMs) { max(0, $0 - $1.remainingMs) }
+        // Zero goes through v1 so even zero-latency candidates are excluded.
+        scoped.remainingMs = min(scoped.remainingMs, available)
+        return .ready(scoped)
+    }
+
     static func evaluate(_ input: Input) throws -> Output {
         guard input.now < input.validUntil else { throw ProductFailure.stale }
         var winner: Candidate?

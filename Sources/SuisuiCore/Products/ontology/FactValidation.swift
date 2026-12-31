@@ -94,8 +94,8 @@ struct SenseLintReviewCore: Sendable {
         return facts
     }
 
-    private func check(_ input: FactValidation.Input, context: ProductContext,
-                       currentSourceRevision: String) throws -> Bool {
+    private func checkedEntries(context: ProductContext, currentSourceRevision: String) throws
+        -> (rows: [String: Entry], ready: Bool) {
         try context.validate()
         try ProductWire.require([scopeRef, workId, sourceRevision, currentSourceRevision].allSatisfy(ProductWire.identifier))
         try ProductWire.bound(entries.count <= 128)
@@ -121,6 +121,13 @@ struct SenseLintReviewCore: Sendable {
             if open != cleared || entry.standing == .unknown { uncertain = true }
         }
         guard sourceRevision == currentSourceRevision else { throw ProductFailure.stale }
+        return (byID, !uncertain)
+    }
+
+    private func check(_ input: FactValidation.Input, context: ProductContext,
+                       currentSourceRevision: String) throws -> Bool {
+        let (byID, ready) = try checkedEntries(context: context, currentSourceRevision: currentSourceRevision)
+        var uncertain = !ready
         // A missing observation must not mask a known mismatch in the host review.
         for fact in input.facts {
             guard let entry = byID[fact.id] else { uncertain = true; continue }
@@ -236,5 +243,35 @@ struct SenseLintReviewCore: Sendable {
         let selected = facts.filter { required[$0.id] != nil }
         guard selected.count == required.count else { throw ProductFailure.uncertain }
         return selected
+    }
+
+    enum LearningPurpose { case diagnosis, ruleChange }
+    enum Learning: Equatable, Sendable {
+        case hypothesis
+        case knownIssue(evidenceRefs: [String])
+        case ruleChangeRequiresApproval
+    }
+
+    /// One host-pinned failure and cause. Evidence IDs denote original sources, never delivery IDs.
+    /// This local classification cannot produce a v1 fact, change a rule or grant permission.
+    func assessLearning(context: ProductContext, currentSourceRevision: String,
+                        failureRef: String, causeRef: String, purpose: LearningPurpose) throws -> Learning {
+        try ProductWire.require(ProductWire.identifier(failureRef) && ProductWire.identifier(causeRef))
+        let review = try checkedEntries(context: context, currentSourceRevision: currentSourceRevision)
+        var observations = Set<String>(), checks = Set<String>()
+        for row in review.rows.values {
+            guard row.subject == failureRef, row.target == causeRef else { throw ProductFailure.denied }
+            switch row.relation {
+            case "failure_observation": observations.insert(row.evidenceRef)
+            case "independent_check": checks.insert(row.evidenceRef)
+            default: throw ProductFailure.denied
+            }
+        }
+        if purpose == .ruleChange { return .ruleChangeRequiresApproval }
+        // A copy of any reported source cannot independently corroborate the report.
+        guard review.ready, !observations.isEmpty, !checks.isSubset(of: observations) else {
+            return .hypothesis
+        }
+        return .knownIssue(evidenceRefs: observations.union(checks).sorted())
     }
 }

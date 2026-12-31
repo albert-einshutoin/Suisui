@@ -8,6 +8,10 @@ enum MeetingExtraction: ProductKernel {
     }
 
     static func evaluate(_ input: Input) throws -> Output {
+        try extract(input, evidence: nil)
+    }
+
+    private static func extract(_ input: Input, evidence: ((String, [ReviewEvidence]) -> Void)?) throws -> Output {
         let labels = ["件名": "title", "Title": "title", "日付": "meetingDate",
                       "Date": "meetingDate", "版": "revision", "Revision": "revision"]
         var first: [String: Field] = [:]
@@ -29,10 +33,12 @@ enum MeetingExtraction: ProductKernel {
                 let length = value.count
                 guard (1...256).contains(length),
                       field != "meetingDate" || ProductWire.utc(String(value) + "T00:00:00Z") else {
+                    if problems[field] == nil { evidence?(field, [.init(page, line)]) }
                     problems[field] = "unreadable"
                     continue
                 }
-                if previous != nil {
+                if let previous {
+                    evidence?(field, [.init(previous), .init(page, value)])
                     problems[field] = "conflict"
                     continue
                 }
@@ -103,6 +109,91 @@ extension ProductPort where P == MeetingExtraction {
     }
 }
 
+// Local references into the host's current snapshot, never new v1 facts or permissions.
+extension MeetingExtraction {
+    struct ReviewEvidence: Equatable, Sendable {
+        let page: Int
+        let scalars: Range<Int>
+
+        init(page: Int, scalars: Range<Int>) {
+            self.page = page
+            self.scalars = scalars
+        }
+
+        fileprivate init(_ field: Field) {
+            self.init(page: field.page, scalars: field.start..<field.end)
+        }
+
+        fileprivate init(_ page: Page, _ span: Substring.UnicodeScalarView) {
+            let text = page.text.unicodeScalars
+            let start = text.distance(from: text.startIndex, to: span.startIndex)
+            self.init(page: page.page, scalars: start..<(start + span.count))
+        }
+    }
+
+    struct ReviewItem: Equatable, Sendable {
+        enum Reason: String, Sendable { case missing, unreadable, conflict, editionMismatch }
+        let field: String
+        let reason: Reason
+        let evidence: [ReviewEvidence]
+    }
+
+    struct ReviewNeeds: Sendable {
+        let context: ProductContext
+        let sourceRef: String
+        let requiredPages: [Int]
+        let items: [ReviewItem]
+    }
+
+    /// Recompute from approved text. A prior reply, even a complete one, cannot clear a gap.
+    static func reviewNeeds(_ input: Input, context: ProductContext, sourceRef: String,
+                            currentRevision: String, requiredPages: [Int: String],
+                            requiredEdition: String? = nil) throws -> ReviewNeeds {
+        try context.validate()
+        guard context.revision.utf8.elementsEqual(currentRevision.utf8) else { throw ProductFailure.stale }
+        if let requiredEdition { try ProductWire.require((1...256).contains(requiredEdition.unicodeScalars.count)) }
+        try validateSelection(input, sourceRef: sourceRef, requiredPages: requiredPages)
+        _ = try ProductWire.encode(ProductWire.Request(schema: schema, requestId: context.requestId,
+            scopeRef: context.scopeRef, workId: context.workId, revision: context.revision, input: input))
+
+        var locations = [String: [ReviewEvidence]]()
+        let extraction = try extract(input) { locations[$0] = $1 }
+        var items = [ReviewItem]()
+        for field in ["title", "meetingDate", "revision"] {
+            var reason: ReviewItem.Reason?
+            if let gap = extraction.gaps.first(where: { $0.field == field }) {
+                guard let known = ReviewItem.Reason(rawValue: gap.reason) else { throw ProductFailure.invalid }
+                reason = known
+            }
+            var evidence = locations[field] ?? []
+            if field == "meetingDate", reason != .conflict {
+                var extra = [ReviewEvidence]()
+                switch scanDate(input, evidence: { extra = $0 }) {
+                case .conflict:
+                    reason = .conflict
+                    evidence = extra
+                case .unreadable:
+                    reason = .unreadable
+                    if evidence.isEmpty { evidence = extra }
+                case .candidate(_, _, let page, let scalars):
+                    // An alias can guide a recheck but never fill a missing v1 field.
+                    if reason == .missing { evidence = [.init(page: page, scalars: scalars)] }
+                case .missing:
+                    if reason == nil { reason = .missing }
+                }
+            }
+            if field == "revision", let requiredEdition,
+               let edition = extraction.fields.first(where: { $0.field == field }),
+               !edition.value.utf8.elementsEqual(requiredEdition.utf8) {
+                reason = .editionMismatch
+                evidence = [.init(edition)]
+            }
+            if let reason { items.append(.init(field: field, reason: reason, evidence: evidence)) }
+        }
+        return ReviewNeeds(context: context, sourceRef: sourceRef, requiredPages: requiredPages.keys.sorted(), items: items)
+    }
+}
+
 // Optional, local review. The caller establishes a single meeting, authorization and
 // version independently. The v1 exchange still uses evaluate + verify unchanged.
 extension MeetingExtraction {
@@ -117,53 +208,61 @@ extension MeetingExtraction {
             throw ProductFailure.denied
         }
         _ = try ProductWire.encode(input)
+        return scanDate(input, evidence: nil)
+    }
+
+    private static func scanDate(_ input: Input, evidence: (([ReviewEvidence]) -> Void)?) -> DateReview {
         var first: DateReview = .missing
         var unreadable = false
         for page in input.pages.sorted(by: { $0.page < $1.page }) {
             let text = page.text.unicodeScalars
-            var table: (width: Int, column: Int, rows: Int, end: String.Index)?
+            var table: (width: Int, column: Int, rows: Int, last: Substring.UnicodeScalarView)?
+            func markUnreadable(_ line: Substring.UnicodeScalarView) {
+                if !unreadable { evidence?([.init(page, line)]) }
+                unreadable = true
+            }
             for line in text.split(whereSeparator: CharacterSet.newlines.contains) {
                 var observed: Substring.UnicodeScalarView?
                 if line.contains("\t") {
                     let cells = line.split(separator: "\t", maxSplits: 16, omittingEmptySubsequences: false)
                     // The unsplit tail may hide another date column. Never accept a partial row.
-                    guard cells.count <= 16 else { unreadable = true; table = nil; continue }
+                    guard cells.count <= 16 else { markUnreadable(line); table = nil; continue }
                     let names = cells.map { String($0).trimmingCharacters(in: .whitespaces) }
                     // A schedule can span meetings. An ISO line elsewhere cannot fill
                     // its blank month, select a row or resolve a merged date cell.
                     // Still check any active date column for a stronger conflict.
                     let schedule = scheduleHeader(names)
-                    if schedule != .none { unreadable = true }
+                    if schedule != .none { markUnreadable(line) }
                     let columns = names.indices.filter { dateHeaders.contains(names[$0]) }
                     if let column = columns.first {
                         // Preserve an inline alias separated from its value by a tab.
                         if column == 0, cells.count == 2, !otherHeaders.contains(names[1]),
                            calendarDay(names[1]) != nil {
-                            if table?.rows == 0 { unreadable = true }
+                            if let table, table.rows == 0 { markUnreadable(table.last) }
                             table = nil
                             observed = dateValue(line)
                         } else {
-                            if table?.rows == 0 { unreadable = true }
+                            if let table, table.rows == 0 { markUnreadable(table.last) }
                             table = nil
                             guard columns.count == 1, Set(names).count == names.count,
                                   schedule == .known || names.allSatisfy({ dateHeaders.contains($0) || otherHeaders.contains($0) })
-                            else { unreadable = true; continue }
-                            table = (cells.count, column, 0, line.endIndex)
+                            else { markUnreadable(line); continue }
+                            table = (cells.count, column, 0, line)
                             continue
                         }
                     } else if let previous = table, dateValue(line) == nil {
-                        let separator = text[previous.end..<line.startIndex]
+                        let separator = text[previous.last.endIndex..<line.startIndex]
                         guard cells.count == previous.width,
                               separator.count == 1 || separator.elementsEqual("\r\n".unicodeScalars)
-                        else { unreadable = true; table = nil; continue }
+                        else { markUnreadable(line); table = nil; continue }
                         // A second record may belong to a different meeting, even on the same day.
-                        if previous.rows > 0 { unreadable = true }
-                        table = (previous.width, previous.column, previous.rows + 1, line.endIndex)
+                        if previous.rows > 0 { markUnreadable(line) }
+                        table = (previous.width, previous.column, previous.rows + 1, line)
                         observed = trimmed(cells[previous.column])
                     }
                 }
                 if observed == nil {
-                    if table?.rows == 0 { unreadable = true }
+                    if let table, table.rows == 0 { markUnreadable(table.last) }
                     table = nil
                     observed = dateValue(line)
                 }
@@ -172,18 +271,21 @@ extension MeetingExtraction {
                     continue
                 }
                 guard value.count <= 64, let iso = calendarDay(String(value)) else {
-                    unreadable = true
+                    markUnreadable(line)
                     continue
                 }
-                if case let .candidate(previous, _, _, _) = first {
-                    if previous != iso { return .conflict }
+                if case let .candidate(previous, _, number, range) = first {
+                    if previous != iso {
+                        evidence?([.init(page: number, scalars: range), .init(page, value)])
+                        return .conflict
+                    }
                 } else {
                     let start = text.distance(from: text.startIndex, to: value.startIndex)
                     first = .candidate(iso: iso, literal: String(value), page: page.page,
                                        scalars: start..<(start + value.count))
                 }
             }
-            if table?.rows == 0 { unreadable = true }
+            if let table, table.rows == 0 { markUnreadable(table.last) }
         }
         return unreadable ? .unreadable : first
     }

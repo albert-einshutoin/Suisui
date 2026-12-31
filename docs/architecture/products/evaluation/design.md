@@ -1,5 +1,7 @@
 # EvalFolio 設計書（Evaluation）
 
+**P1 改善と再発**　同じ原因の複数報告を一つの評価にまとめる。改善には修正前の確認、修正後の独立検証、履歴の完全性を要求する。 [haroの比較とSuisuiの適用範囲](../haro.md)
+
 [8製品の一覧と共通条件](../README.md) · [開発ロードマップ](roadmap.md) · [調査資料](../../references/evaluation.md)
 
 **P1 の工程連携**　`EvalFolioVerification.score` で修正後に始まった独立検証の結果を必須の枝ごとに採点する。受理記録だけでは修正の正しさを証明できない。Suisuiは採点時の報告IDと版をTokiGraphの来歴に照合する。 [Noodle・TAKTの比較と採否](../noodle-takt.md#evalfolio)

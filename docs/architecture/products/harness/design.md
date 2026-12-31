@@ -1,5 +1,7 @@
 # ExecLatch 設計書（Harness）
 
+**P0 承認と同一効果**　同一範囲・業務の原因、効果、対象、対象版を独立した検索結果と照合する。操作IDが変わっても承認を引き継がない。 [haroの比較とSuisuiの適用範囲](../haro.md)
+
 [8製品の一覧と共通条件](../README.md) · [開発ロードマップ](roadmap.md) · [調査資料](../../references/harness.md)
 
 **P0・P1 の工程連携**　`Preflight.prepare` で同じ操作の全配送と本人の承認記録を照合する。AIの判定や工程通過は承認の代わりに使わない。1件でも受理済みなら再送を拒否し、別の未解決配送が残ればSuisuiは後続も保留する。 [Noodle・TAKTの比較と採否](../noodle-takt.md#execlatch)

@@ -1,5 +1,7 @@
 # EriMichi 設計書（Model Router）
 
+**P2 工程別の費用・時間**　明示した直列工程で、必須レビューの費用と時間の両方を確保する。モデル名の固定やp95の単純加算は見送る。 [haroの比較とSuisuiの適用範囲](../haro.md)
+
 [8製品の一覧と共通条件](../README.md) · [開発ロードマップ](roadmap.md) · [調査資料](../../references/model-router.md)
 
 **P2 の工程連携**　後続の必須工程が明示された場合に限り `reserving` で適格候補の最小費用上限を差し引く。上限消費時に完了が増えた一方、予測どおりなら過剰な保留が増えたため一律適用は見送る。 [Noodle・TAKTの比較と採否](../noodle-takt.md#erimichi)

@@ -1,5 +1,7 @@
 # Mochiwaza 設計書（Agents）
 
+**P1 確認箇所の持ち越し**　選択済みの原文に限り、欠落、矛盾、判読不能、指定版との差をページ・文字範囲とともに渡す。 [haroの比較とSuisuiの適用範囲](../haro.md)
+
 [8製品の一覧と共通条件](../README.md) · [開発ロードマップ](roadmap.md) · [調査資料](../../references/agents.md)
 
 **P1 の工程連携**　会議資料のプレビューで `extractSelected` を使う。役割と指示は抽出操作に固定し、知識は選択済みの原文だけ、権限はローカル読取に限る。ページ番号が同じでも、原文に追記された報告は処理先に渡さない。 [Noodle・TAKTの比較と採否](../noodle-takt.md#mochiwaza)
