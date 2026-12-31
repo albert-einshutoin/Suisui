@@ -522,7 +522,10 @@ final class LaunchExperienceTests: XCTestCase {
         // exercise both concrete markers through that helper, not duplicate it.
         XCTAssertTrue(source.contains("wait_for_marker_until()"))
         XCTAssertTrue(source.contains("wait_for_marker_until \"project-board-sidebar-toggle\" \"\" \"$case_deadline\""))
-        XCTAssertTrue(source.contains("if [[ \"$route_id\" != \"inbox\" && \"$route_id\" != \"work-inbox\" ]]; then"))
+        // Inbox shows the same window toolbar as every other route, so no route
+        // may opt out of the sidebar toggle check.
+        XCTAssertFalse(source.contains("\"$route_id\" != \"inbox\""))
+        XCTAssertFalse(source.contains("\"$route_id\" != \"work-inbox\""))
         XCTAssertTrue(source.contains("wait_for_marker_until \"today-workflow\" \"$expected_today_label\" \"$case_deadline\""))
         XCTAssertTrue(source.contains("RUNTIME_TIMEOUT_SECONDS=\"${SUISUI_RUNTIME_TODAY_PRODUCTION_ROUTE_TIMEOUT_SECONDS:-30}\""))
         XCTAssertFalse(source.contains("RUNTIME_TIMEOUT_SECONDS=\"${SUISUI_RUNTIME_TODAY_PRODUCTION_ROUTE_TIMEOUT_SECONDS:-10}\""))
