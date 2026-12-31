@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EvidenceQuery",
+  "description": "Bounded query on an authorized request, thread and document snapshot. The host supplies a scope-specific revision and current visibility for every edge.",
+  "oneOf": [{"$ref": "#/$defs/Request"}, {"$ref": "#/$defs/Response"}, {"$ref": "#/$defs/Failure"}, {"$ref": "#/$defs/TransportError"}],
+  "$defs": {
+    "Edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "source": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "target": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "relation": {"type": "string", "enum": ["thread", "document"]},
+        "evidenceRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "visible": {"type": "boolean"},
+        "validFrom": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "knownFrom": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "validTo": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "knownTo": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": ["id", "source", "target", "relation", "evidenceRef", "visible", "validFrom", "knownFrom"]
+    },
+    "Input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pattern": {"type": "string", "enum": ["request_documents"]},
+        "startId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "sourceRevision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "validAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "knownAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "coverage": {"type": "string", "enum": ["complete", "partial", "unknown"]},
+        "maxDepth": {"type": "integer", "minimum": 1, "maximum": 2},
+        "maxEdges": {"type": "integer", "minimum": 1, "maximum": 1024},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 64},
+        "edges": {"type": "array", "items": {"$ref": "#/$defs/Edge"}, "maxItems": 1024}
+      },
+      "required": ["pattern", "startId", "sourceRevision", "validAt", "knownAt", "coverage", "maxDepth", "maxEdges", "limit", "edges"]
+    },
+    "Binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "targetId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "edgeIds": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+          "maxItems": 2
+        },
+        "evidenceRefs": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+          "maxItems": 2
+        }
+      },
+      "required": ["targetId", "edgeIds", "evidenceRefs"]
+    },
+    "Output": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sourceRevision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "coverage": {"type": "string", "enum": ["complete", "partial", "unknown"]},
+        "bindings": {"type": "array", "items": {"$ref": "#/$defs/Binding"}, "maxItems": 64},
+        "reason": {"type": "string", "enum": ["source_incomplete", "restricted", "depth", "edge_limit", "result_limit"]}
+      },
+      "required": ["sourceRevision", "coverage", "bindings"]
+    },
+    "TransportError": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"transportError": {"type": "string", "enum": ["invalid", "limit"]}},
+      "required": ["transportError"]
+    },
+    "Error": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": ["invalid", "denied", "unsupported", "stale", "unavailable", "limit", "cancelled", "uncertain"]
+        },
+        "reason": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"}
+      },
+      "required": ["code", "reason"]
+    },
+    "Request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "graph/query/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "revision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "input": {"$ref": "#/$defs/Input"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "revision", "input"]
+    },
+    "Response": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "graph/query/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "expectedRevision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "output": {"$ref": "#/$defs/Output"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "expectedRevision", "output"]
+    },
+    "Failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "graph/query/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "expectedRevision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "error": {"$ref": "#/$defs/Error"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "expectedRevision", "error"]
+    }
+  }
+}

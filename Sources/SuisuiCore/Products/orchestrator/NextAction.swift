@@ -85,3 +85,173 @@ enum NextAction: ProductKernel {
         }
     }
 }
+
+extension NextAction {
+    /// Host-owned snapshot. No state survives a call and no capability is added.
+    struct Replan: Sendable {
+        struct Evidence: Sendable {
+            let ref: String
+            let parents: UInt32
+            let recorded: String
+            let current: String?
+            let validFrom: UInt64
+            let expiresAt: UInt64
+        }
+
+        let scopeRef, workId, revision, snapshotRef, targetRef: String
+        let unresolved: String?
+        let requiredRefs: [String]
+        let evidence: [Evidence]
+        let complete, authorized: Bool
+        // An explicit complete adjacency list opts in to the wider bound. Never infer it from overflow.
+        var indexedParents: [[Int]]? = nil
+        static let indexedLimit = 256
+
+        // History-dependent claims need a sealed snapshot, unlike an individual receipt.
+        struct Window: Sendable {
+            let snapshotRef: String
+            let requiredThrough: UInt64
+            let observedThrough: UInt64?
+            let expectedCount: Int?
+            let positions: [Int]
+
+            func covers(_ snapshot: String, at now: UInt64) throws -> Bool {
+                try ProductWire.require(ProductWire.identifier(snapshotRef))
+                guard snapshotRef == snapshot else { throw ProductFailure.stale }
+                try ProductWire.require(requiredThrough <= now && (observedThrough ?? 0) <= now)
+                let bound = expectedCount ?? indexedLimit
+                try ProductWire.require(bound >= 0)
+                try ProductWire.bound(bound <= indexedLimit && positions.count <= indexedLimit)
+                var last = -1
+                for position in positions {
+                    try ProductWire.require(position > last && position < bound)
+                    last = position
+                }
+                // A prefix, an interior gap or an unknown end cannot certify the whole interval.
+                guard let observedThrough, let expectedCount else { return false }
+                return observedThrough >= requiredThrough && expectedCount > 0 && positions.count == expectedCount
+            }
+        }
+        var window: Window? = nil
+
+        func prepare(_ original: Input, context: ProductContext, at now: UInt64,
+                     resuming prior: Self? = nil) throws -> Input {
+            try context.validate()
+            try original.validate()
+            var input = original
+            try ProductWire.require([scopeRef, workId, revision, snapshotRef, targetRef]
+                .allSatisfy(ProductWire.identifier))
+            guard context.scopeRef == scopeRef, context.workId == workId, input.targetRef == targetRef
+            else { throw ProductFailure.denied }
+            guard context.revision == revision, input.snapshotRef == snapshotRef else { throw ProductFailure.stale }
+            if let prior {
+                // The host has not confirmed a receipt. A new snapshot must still name the pinned operation.
+                try ProductWire.require([prior.scopeRef, prior.workId, prior.revision, prior.snapshotRef, prior.targetRef]
+                    .allSatisfy(ProductWire.identifier) && (prior.unresolved.map(ProductWire.identifier) ?? true))
+                guard prior.scopeRef == scopeRef, prior.workId == workId, prior.targetRef == targetRef,
+                      let pinned = prior.unresolved, pinned == unresolved else { throw ProductFailure.denied }
+            }
+            if let unresolved {
+                try ProductWire.require(ProductWire.identifier(unresolved))
+                if let other = input.pendingOperation, other != unresolved { throw ProductFailure.denied }
+                input.pendingOperation = unresolved
+            }
+
+            try ProductWire.bound(requiredRefs.count <= 128)
+            try ProductWire.require(requiredRefs.allSatisfy(ProductWire.identifier))
+            if let indexedParents {
+                try ProductWire.bound(evidence.count <= Self.indexedLimit && indexedParents.count <= Self.indexedLimit)
+                try ProductWire.require(indexedParents.count == evidence.count)
+            } else if !evidence.isEmpty {
+                try ProductWire.bound(evidence.count <= 32)
+                try ImpactIndex.validate(parents: evidence.map(\.parents))
+            }
+            // Scan once in topological order. Expiration can move the frontier with no version change.
+            var stale: UInt32 = 0
+            var remainingEdges = 512
+            // Keep stale IDs too. A later row must not replace a failed proof with the same ID.
+            var usable = Dictionary<String, Bool>(minimumCapacity: evidence.count)
+            for (node, row) in evidence.enumerated() {
+                try ProductWire.require(ProductWire.identifier(row.ref)
+                    && ProductWire.identifier(row.recorded) && (row.current.map(ProductWire.identifier) ?? true)
+                    && row.validFrom < row.expiresAt)
+                var valid = row.current == row.recorded && row.validFrom <= now && now < row.expiresAt
+                if let indexedParents {
+                    try ProductWire.require(row.parents == 0)
+                    let parents = indexedParents[node]
+                    try ProductWire.bound(parents.count <= remainingEdges)
+                    remainingEdges -= parents.count
+                    var last = -1
+                    for parent in parents {
+                        try ProductWire.require(parent > last && parent < node)
+                        last = parent
+                        if usable[evidence[parent].ref] != true { valid = false }
+                    }
+                } else if row.parents & stale != 0 {
+                    valid = false
+                }
+                try ProductWire.require(usable.updateValue(valid, forKey: row.ref) == nil)
+                if !valid && indexedParents == nil { stale |= 1 << node }
+            }
+
+            if !authorized { input.capabilities.removeAll() }
+            let covered = try window?.covers(snapshotRef, at: now) ?? true
+            if !authorized || !complete || !covered || requiredRefs != input.evidenceRefs ||
+                ((input.fulfilled || input.hasCandidate) && requiredRefs.isEmpty) ||
+                !requiredRefs.allSatisfy({ usable[$0] == true }) {
+                // The flags describe one joint claim. A surviving unrelated ID cannot prove it.
+                input.fulfilled = false
+                input.hasCandidate = false
+                input.coverage = "unknown"
+                input.evidenceRefs = []
+            }
+            return input
+        }
+    }
+}
+
+// Serial stage amendments are optional and do not change the v1 decision.
+extension NextAction.Replan {
+    typealias Stage = (ref: String, definition: String)
+
+    enum Assessment: Equatable, Sendable {
+        case reconcile(String), reuse, replaceTail, unchanged, replan, hold
+    }
+
+    /// The host pins each attempt to one immutable stage definition and its inputs.
+    /// Assess one serial prefix. No result grants permission to replace a running worker.
+    func assess(_ original: NextAction.Input, context: ProductContext, at now: UInt64,
+                resuming prior: Self? = nil, current: [Stage], proposed: [Stage],
+                baseRevision: String, observedAttempt: String, running: Bool) throws -> Assessment {
+        let input = try prepare(original, context: context, at: now, resuming: prior)
+        // A broken proposal cannot hide an operation that was already dispatched.
+        if let pending = input.pendingOperation { return .reconcile(pending) }
+
+        try ProductWire.require(ProductWire.identifier(baseRevision) && ProductWire.identifier(observedAttempt))
+        for stages in [current, proposed] {
+            try ProductWire.bound(stages.count <= 128)
+            var seen = Set<String>()
+            for stage in stages {
+                try ProductWire.require(ProductWire.identifier(stage.ref) && ProductWire.identifier(stage.definition)
+                    && seen.insert(stage.ref).inserted)
+            }
+        }
+        guard let index = current.firstIndex(where: { $0.ref == targetRef }) else { throw ProductFailure.invalid }
+        let required = Set(requiredRefs)
+        try ProductWire.require(required.count == requiredRefs.count)
+        guard baseRevision == revision, authorized, !input.cancelled, !input.needsChoice,
+              original.fulfilled == !running else { return .hold }
+        let prefix = Set(current[...index].map { $0.ref })
+        guard input.coverage == "complete", !input.evidenceRefs.isEmpty,
+              prefix.isSubset(of: required) else { return .replan }
+        // prepare has verified every required row. One attempt cannot prove two stages.
+        let proofs = evidence.filter { prefix.contains($0.ref) }
+        try ProductWire.require(Set(proofs.map(\.recorded)).count == prefix.count)
+        guard proofs.first(where: { $0.ref == targetRef })?.recorded == observedAttempt else { return .hold }
+        guard current[...index].elementsEqual(proposed.prefix(index + 1), by: ==) else { return .replan }
+        let intent = try NextAction.evaluate(input).intent
+        if !running { return intent == "finish" ? .reuse : .hold }
+        guard intent == "propose" else { return .hold }
+        return current.elementsEqual(proposed, by: ==) ? .unchanged : .replaceTail
+    }
+}

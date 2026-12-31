@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ExecutionCheck",
+  "description": "Read-only preflight on resolved immutable references. A positive decision cannot reserve an attempt or authorize a write.",
+  "oneOf": [{"$ref": "#/$defs/Request"}, {"$ref": "#/$defs/Response"}, {"$ref": "#/$defs/Failure"}, {"$ref": "#/$defs/TransportError"}],
+  "$defs": {
+    "Approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "operationRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "commandRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "policyRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "factsRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": ["operationRef", "commandRef", "policyRef", "factsRef", "expiresAt"]
+    },
+    "Input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "operationRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "commandRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "policyRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "factsRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "now": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "allowed": {"type": "boolean"},
+        "cancelled": {"type": "boolean"},
+        "fulfilled": {"type": "boolean"},
+        "remainingAttempts": {"type": "integer", "minimum": 0, "maximum": 128},
+        "prior": {"type": "string", "enum": ["none", "started", "uncertain", "accepted", "not_started"]},
+        "approval": {"$ref": "#/$defs/Approval"}
+      },
+      "required": ["operationRef", "commandRef", "policyRef", "factsRef", "now", "allowed", "cancelled", "fulfilled", "remainingAttempts", "prior"]
+    },
+    "Output": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "decision": {"type": "string", "enum": ["allow", "deny", "reapprove", "reconcile"]},
+        "reason": {
+          "type": "string",
+          "enum": ["approved", "already_accepted", "result_unknown", "prohibited", "cancelled", "fulfilled", "exhausted", "missing_approval", "content_changed", "expired"]
+        },
+        "operationRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"}
+      },
+      "required": ["decision", "reason", "operationRef"]
+    },
+    "TransportError": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"transportError": {"type": "string", "enum": ["invalid", "limit"]}},
+      "required": ["transportError"]
+    },
+    "Error": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": ["invalid", "denied", "unsupported", "stale", "unavailable", "limit", "cancelled", "uncertain"]
+        },
+        "reason": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"}
+      },
+      "required": ["code", "reason"]
+    },
+    "Request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "harness/check/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "revision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "input": {"$ref": "#/$defs/Input"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "revision", "input"]
+    },
+    "Response": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "harness/check/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "expectedRevision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "output": {"$ref": "#/$defs/Output"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "expectedRevision", "output"]
+    },
+    "Failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "harness/check/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "expectedRevision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "error": {"$ref": "#/$defs/Error"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "expectedRevision", "error"]
+    }
+  }
+}

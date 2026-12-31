@@ -30,4 +30,46 @@ enum ExecutionCheck: ProductKernel {
     static func verify(_ output: Output, for input: Input) throws {
         guard output == (try evaluate(input)) else { throw ProductFailure.denied }
     }
+
+    /// Host-only evidence for one logical operation across all deliveries.
+    /// The host supplies the current ledger view, never a workflow's self-report.
+    struct Preflight: Sendable {
+        enum Attempt: String, Sendable {
+            case running, unknown, accepted, confirmedAbsent
+        }
+
+        let scopeRef, workId, revision, operationRef, observedAt: String
+        let complete: Bool
+        let attempts: [Attempt]
+        let confirmedApproval: Approval?
+
+        func prepare(_ original: Input, context: ProductContext) throws -> Input {
+            try context.validate()
+            try ExecutionCheck.validateInput(original)
+            try ProductWire.require([scopeRef, workId, revision, operationRef].allSatisfy(ProductWire.identifier)
+                                    && ProductWire.utc(observedAt))
+            try ProductWire.bound(attempts.count <= 128)
+            try confirmedApproval?.validate()
+            guard scopeRef == context.scopeRef, workId == context.workId,
+                  operationRef == original.operationRef,
+                  confirmedApproval.map({ $0.operationRef == operationRef }) ?? true else {
+                throw ProductFailure.denied
+            }
+            guard revision == context.revision, observedAt == original.now else { throw ProductFailure.stale }
+
+            var input = original
+            // Never inject a missing grant or substitute a newer one for the submitted grant.
+            if input.approval != confirmedApproval { input.approval = nil }
+            if input.prior == "accepted" || attempts.contains(.accepted) {
+                input.prior = "accepted"
+            } else if !complete || input.prior == "uncertain" || attempts.contains(.unknown) {
+                input.prior = "uncertain"
+            } else if input.prior == "started" || attempts.contains(.running) {
+                input.prior = "started"
+            } else if attempts.contains(.confirmedAbsent) {
+                input.prior = "not_started"
+            }
+            return input
+        }
+    }
 }

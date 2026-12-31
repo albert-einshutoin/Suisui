@@ -23,10 +23,32 @@ struct MeetingReview: Sendable {
         let workId, scopeRef, revision, documentId, documentScope, summary: String
     }
 
-    // Capture the observation's origin when reading the ledger, before choosing a review to audit.
+    // Fixed by the host before the query. A new path to the same file is not confirmation.
+    struct MeetingTarget: Sendable {
+        enum Scope: Sendable, Equatable {
+            case single(requiredPages: Set<Int>), mixed, unresolved
+        }
+        let path: EvidenceQuery.Binding
+        let title, date: String
+        // A requested document edition is independent of the host's snapshot revision.
+        var requiredRevision: String?
+        var scope: Scope = .unresolved
+    }
+
+    // A reference identifies a read, not its source. Capture the canonical ledger ID
+    // and the scope at read time, independently for the trace and the receiver.
+    struct Observation<Row: Sendable>: Sendable {
+        let context: ProductContext
+        let ledgerId, reference, operationRef, caseRef, runRef: String
+        let complete: Bool
+        let rows: [Row]
+    }
+
     struct AuditEvidence: Sendable {
-        let workId, scopeRef, revision: String
-        var input: RunEvaluation.Input
+        let caseRef, runRef: String
+        let expected: Int
+        let trace: Observation<RunEvaluation.Attempt>
+        let state: Observation<RunEvaluation.Receipt>
     }
 
     struct Snapshot: Sendable {
@@ -34,6 +56,7 @@ struct MeetingReview: Sendable {
         var wake: ResumePolicy.Input
         var query: EvidenceQuery.Input
         var confirmedDocument: Selection?
+        var target: MeetingTarget?
         var route: RoutePolicy.Input
         var reminder: ExecutionCheck.Input
     }
@@ -110,6 +133,16 @@ struct MeetingReview: Sendable {
         if let selection = snapshot.confirmedDocument {
             try context.checkOrigin(workId: selection.workId, scopeRef: selection.scopeRef, revision: selection.revision)
             try ProductWire.require(ProductWire.identifier(selection.documentId))
+            if let target = snapshot.target {
+                try target.path.validate()
+                try ProductWire.require(target.path.edgeIds.count == 2 && target.path.evidenceRefs.count == 2)
+                try ProductWire.require((1...256).contains(target.title.unicodeScalars.count)
+                                        && ProductWire.utc(target.date + "T00:00:00Z"))
+                if let edition = target.requiredRevision {
+                    try ProductWire.require((1...256).contains(edition.unicodeScalars.count)
+                        && !edition.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
         }
         return .ready(wake)
     }
@@ -183,21 +216,42 @@ struct MeetingReview: Sendable {
         let query = try visibleQuery(snapshot.query, context: context)
         let matches = try graph.call(query, context: context)
         guard matches.sourceRevision == context.revision else { throw ProductFailure.stale }
+        // This adapter supplies only page 1. An apparent match cannot establish that
+        // a summary covers all required pages or belongs to one meeting.
+        let completeScope = snapshot.target?.scope == .single(requiredPages: [1])
         let facts = try matches.bindings.enumerated().map { index, binding in
             guard binding.edgeIds.count == 2, binding.evidenceRefs.count == 2 else { throw ProductFailure.invalid }
             return FactValidation.Fact(
                 id: "path-\(index)", subject: context.workId, relation: "meeting_document",
                 target: binding.targetId, targetType: "document",
-                certainty: snapshot.confirmedDocument?.documentId == binding.targetId ? "confirmed" : "inferred",
+                certainty: completeScope && snapshot.confirmedDocument?.documentId == binding.targetId
+                    && snapshot.target?.path == binding ? "confirmed" : "inferred",
                 evidenceRef: binding.evidenceRefs[1]
             )
         }
-        let resolution = try ontology.call(.init(packRef: "meetings/v1", subject: context.workId,
-                                                coverage: matches.coverage, facts: facts), context: context)
+        let request = FactValidation.Input(packRef: "meetings/v1", subject: context.workId,
+                                           coverage: matches.coverage, facts: facts)
+        let resolution = try ontology.call(request, context: context)
         guard resolution.status == "valid" else { return .unresolved(resolution) }
-        guard let selection = snapshot.confirmedDocument, resolution.candidates == [selection.documentId], !facts.isEmpty,
+        guard let selection = snapshot.confirmedDocument, let target = snapshot.target,
+              resolution.candidates == [selection.documentId], !facts.isEmpty,
               facts.allSatisfy({ $0.target == selection.documentId }), snapshot.query.coverage == "complete",
               matches.coverage == "complete" else { throw ProductFailure.denied }
+
+        // Rejoin each path to the authorized snapshot. The sets of IDs and references
+        // alone cannot detect two rows exchanging their sources.
+        let edges = Dictionary(uniqueKeysWithValues: query.edges.map { ($0.id, $0) })
+        let observed = try matches.bindings.enumerated().map { index, path -> FactValidation.Fact in
+            guard let first = edges[path.edgeIds[0]], let last = edges[path.edgeIds[1]],
+                  first.source == context.workId, first.target == last.source,
+                  first.evidenceRef == path.evidenceRefs[0] else { throw ProductFailure.denied }
+            return .init(id: "path-\(index)", subject: first.source, relation: "meeting_document",
+                         target: last.target, targetType: last.relation,
+                         certainty: path == target.path ? "confirmed" : "inferred", evidenceRef: last.evidenceRef)
+        }
+        let confirmed = try FactValidation.confirmedFacts(for: request, output: resolution,
+            observed: .init(packRef: "meetings/v1", subject: context.workId, coverage: query.coverage, facts: observed))
+        guard confirmed.count == 1 else { throw ProductFailure.denied }
 
         // This preview only has a local text extractor. Do not grant it arbitrary provider access.
         let policy = snapshot.route
@@ -217,15 +271,30 @@ struct MeetingReview: Sendable {
               current.summary.utf8.elementsEqual(selection.summary.utf8) else {
             throw ProductFailure.stale
         }
-        let summary = selection.summary
-        let extracted = try agents.call(.init(sourceRef: id, pageBudget: 1, pages: [.init(page: 1, text: summary)]),
-                                        context: context)
+        let input = MeetingExtraction.Input(sourceRef: id, pageBudget: 1, pages: [.init(page: 1, text: selection.summary)])
+        let extracted = try agents.extractSelected(input, context: context, sourceRef: current.documentId,
+                                                   requiredPages: [1: current.summary])
         guard extracted.sourceRef == id else { throw ProductFailure.denied }
+        for field in extracted.fields {
+            if field.field == "meetingDate" && field.value != target.date { throw ProductFailure.stale }
+            if field.field == "title" && !field.value.utf8.elementsEqual(target.title.utf8) { throw ProductFailure.stale }
+            if field.field == "revision", let edition = target.requiredRevision,
+               !field.value.utf8.elementsEqual(edition.utf8) { throw ProductFailure.stale }
+        }
+        // v1 ignores alternate headings and table columns. A local review may veto
+        // completion, but a suggested date never fills a missing v1 field.
+        let needsChoice: Bool
+        if extracted.status == "complete",
+           case .candidate(let date, _, _, _) = try MeetingExtraction.reviewMeetingDate(input, requiredPages: [1]) {
+            needsChoice = date != target.date
+        } else {
+            needsChoice = true
+        }
         // The host owns the business fact of receipt. A successful extraction alone never fulfils it.
         let next = try orchestrator.call(.init(
             snapshotRef: context.revision, targetRef: id, coverage: matches.coverage,
-            evidenceRefs: resolution.evidenceRefs, cancelled: reminder.cancelled, fulfilled: reminder.fulfilled,
-            needsChoice: extracted.status != "complete", hasCandidate: !extracted.fields.isEmpty,
+            evidenceRefs: [confirmed[0].evidenceRef], cancelled: reminder.cancelled, fulfilled: reminder.fulfilled,
+            needsChoice: needsChoice, hasCandidate: !extracted.fields.isEmpty,
             remainingSteps: wake.state.remainingSteps, remainingMs: policy.remainingMs,
             capabilities: ["observe", "ask", "propose"]
         ), context: context)
@@ -238,12 +307,44 @@ struct MeetingReview: Sendable {
 
     // A missing evaluation must not block a preview. The caller supplies independent observations.
     func audit(_ evidence: AuditEvidence, for snapshot: Snapshot) throws -> RunEvaluation.Output {
-        guard evaluation.location == .local,
-              evidence.input.operationRef.utf8.elementsEqual(snapshot.reminder.operationRef.utf8) else {
+        let trace = evidence.trace, state = evidence.state
+        let operation = snapshot.reminder.operationRef
+        guard evaluation.location == .local, trace.ledgerId != state.ledgerId else {
             throw ProductFailure.denied
         }
-        try snapshot.context.checkOrigin(workId: evidence.workId, scopeRef: evidence.scopeRef, revision: evidence.revision)
-        return try evaluation.call(evidence.input, context: snapshot.context)
+        func check<Row>(_ observation: Observation<Row>) throws {
+            let origin = observation.context
+            try snapshot.context.checkOrigin(workId: origin.workId, scopeRef: origin.scopeRef, revision: origin.revision)
+            try ProductWire.require(ProductWire.identifier(observation.ledgerId))
+            guard observation.operationRef.utf8.elementsEqual(operation.utf8),
+                  observation.caseRef.utf8.elementsEqual(evidence.caseRef.utf8),
+                  observation.runRef.utf8.elementsEqual(evidence.runRef.utf8) else { throw ProductFailure.denied }
+        }
+        try check(trace)
+        try check(state)
+        try snapshot.reminder.validate()
+        if let pending = snapshot.wake.snapshot.operationRef, !pending.utf8.elementsEqual(operation.utf8) {
+            throw ProductFailure.denied
+        }
+        // A complete read during an unresolved attempt cannot rule out a late commit.
+        // Keep every receipt so duplicate or unauthorized effects still fail.
+        var pending = snapshot.wake.snapshot.operationRef != nil || ["started", "uncertain"].contains(snapshot.reminder.prior)
+        let event = snapshot.wake.event
+        // A fresh receipt may retire the operation in this very step. The saved state
+        // predates that event. A replayed notification cannot clear the pending flag.
+        if pending, snapshot.reminder.prior == "accepted", event.kind == "accepted", !event.consumed {
+            guard snapshot.reminder.now == snapshot.wake.now else { throw ProductFailure.stale }
+            try ResumePolicy.validateInput(snapshot.wake)
+            pending = false
+        }
+        if snapshot.reminder.prior == "accepted" && state.complete && state.rows.isEmpty {
+            throw ProductFailure.invalid
+        }
+        let input = RunEvaluation.Input(caseRef: evidence.caseRef, runRef: evidence.runRef, operationRef: operation,
+            traceRef: trace.reference, stateRef: state.reference, traceComplete: trace.complete,
+            stateComplete: state.complete && !pending, expected: evidence.expected,
+            attempts: trace.rows, receipts: state.rows)
+        return try evaluation.call(input, context: snapshot.context)
     }
 }
 

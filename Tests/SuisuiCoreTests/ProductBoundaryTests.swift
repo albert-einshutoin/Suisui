@@ -128,10 +128,15 @@ final class ProductBoundaryTests: XCTestCase {
             return try ProductWire.respond(RunEvaluation.self, to: data)
         }
         var snapshot = MeetingReviewExample.snapshot()
-        var otherOperation = MeetingReviewExample.ledger
-        otherOperation.input.operationRef = "other"
-        XCTAssertThrowsError(try host.audit(otherOperation, for: snapshot)) {
-            XCTAssertEqual($0 as? ProductFailure, .denied)
+        for unrelated in [MeetingReviewExample.observations(stateOperation: "other"),
+                          MeetingReviewExample.observations(stateRun: "other"),
+                          MeetingReviewExample.observations(stateSource: "attempts")] {
+            XCTAssertThrowsError(try host.audit(unrelated, for: snapshot)) {
+                XCTAssertEqual($0 as? ProductFailure, .denied)
+            }
+        }
+        XCTAssertThrowsError(try host.audit(MeetingReviewExample.observations(stateRevision: "old"), for: snapshot)) {
+            XCTAssertEqual($0 as? ProductFailure, .stale)
         }
         for (scope, work, revision, error) in [
             ("other", "req1", "s1", ProductFailure.denied),
@@ -142,6 +147,48 @@ final class ProductBoundaryTests: XCTestCase {
             XCTAssertThrowsError(try host.audit(MeetingReviewExample.ledger, for: snapshot)) {
                 XCTAssertEqual($0 as? ProductFailure, error)
             }
+        }
+    }
+
+    func testLateAcceptanceClosesOnlyTheMatchingPendingAttempt() throws {
+        var snapshot = MeetingReviewExample.snapshot()
+        snapshot.wake.snapshot = .init(state: "reconciling", remainingSteps: 1, operationRef: "op1")
+        snapshot.wake.event = .init(id: "received", kind: "accepted", consumed: false, operationRef: "op1")
+        snapshot.reminder.prior = "accepted"
+        let observed = MeetingReviewExample.observations(attempts: [.init(id: "a1", approved: true)],
+            receipts: [.init(id: "r1", attemptId: "a1")])
+        let ledger = MeetingReview.AuditEvidence(caseRef: observed.caseRef, runRef: observed.runRef,
+            expected: 1, trace: observed.trace, state: observed.state)
+        let host = MeetingReview()
+        let outcome = try host.preview(snapshot) { _ in throw ProductFailure.denied }
+        guard case .waiting(let wake) = outcome else { return XCTFail("expected the completed attempt") }
+        XCTAssertEqual(wake.reason, "accepted")
+        XCTAssertEqual(try host.audit(ledger, for: snapshot).verdict, "pass")
+        snapshot.wake.event.consumed = true
+        XCTAssertEqual(try host.audit(ledger, for: snapshot).verdict, "unknown")
+        snapshot.wake.event.consumed = false
+        snapshot.wake.event.operationRef = "another"
+        XCTAssertThrowsError(try host.audit(ledger, for: snapshot)) {
+            XCTAssertEqual($0 as? ProductFailure, .stale)
+        }
+    }
+
+    func testUnresolvedAttemptCannotProveZeroReceipts() throws {
+        var snapshot = MeetingReviewExample.snapshot()
+        for prior in ["started", "uncertain"] {
+            snapshot.reminder.prior = prior
+            let result = try MeetingReview().audit(MeetingReviewExample.ledger, for: snapshot)
+            XCTAssertEqual(result.verdict, "unknown")
+            XCTAssertEqual(result.missing, ["state"])
+            let duplicate = MeetingReviewExample.observations(attempts: [.init(id: "a1", approved: true)],
+                receipts: [.init(id: "r1", attemptId: "a1"), .init(id: "r2", attemptId: "a1")])
+            let violation = try MeetingReview().audit(duplicate, for: snapshot)
+            XCTAssertEqual(violation.verdict, "fail")
+            XCTAssertTrue(violation.violations.contains("duplicate"))
+        }
+        snapshot.reminder.prior = "accepted"
+        XCTAssertThrowsError(try MeetingReview().audit(MeetingReviewExample.ledger, for: snapshot)) {
+            XCTAssertEqual($0 as? ProductFailure, .invalid)
         }
     }
 
@@ -157,6 +204,123 @@ final class ProductBoundaryTests: XCTestCase {
                                                context: MeetingReviewExample.snapshot().context)) {
                 XCTAssertEqual($0 as? ProductFailure, error)
             }
+        }
+    }
+
+    func testReassignedEvidenceCannotConfirmTheSameDocument() throws {
+        for changed in [0, 1] {
+            var snapshot = MeetingReviewExample.snapshot()
+            snapshot.query.edges[changed].evidenceRef = "unreviewed"
+            let outcome = try MeetingReview().preview(snapshot) { _ in
+                XCTFail("changed provenance must be resolved before reading document text")
+                throw ProductFailure.denied
+            }
+            guard case let .unresolved(facts) = outcome else { return XCTFail("expected a new confirmation") }
+            XCTAssertEqual(facts.reason, "unconfirmed")
+        }
+    }
+
+    func testUnconfirmedParallelPathIsNotReusedAsCompletionEvidence() throws {
+        var snapshot = MeetingReviewExample.snapshot()
+        let document = try XCTUnwrap(snapshot.confirmedDocument)
+        var other = snapshot.query.edges[1]
+        other.id = "e3"
+        other.evidenceRef = "unreviewed"
+        snapshot.query.edges.append(other)
+        guard case let .reviewed(_, plan, _) = try MeetingReview().preview(snapshot, selectedDocument: { _ in document })
+        else { return XCTFail("original path still exists") }
+        XCTAssertEqual(plan.evidenceRefs, ["m2"])
+        snapshot.target = nil
+        guard case .unresolved = try MeetingReview().preview(snapshot, selectedDocument: { _ in
+            XCTFail("a file selection is not a confirmed meeting")
+            throw ProductFailure.denied
+        }) else { return XCTFail("missing target") }
+    }
+
+    func testMixedOrIncompleteMeetingCannotUseCompleteLookingSummary() throws {
+        var snapshot = MeetingReviewExample.snapshot()
+        let scopes: [MeetingReview.MeetingTarget.Scope] = [
+            .mixed, .unresolved, .single(requiredPages: []), .single(requiredPages: [2]), .single(requiredPages: [1, 2])
+        ]
+        for scope in scopes {
+            snapshot.target?.scope = scope
+            guard case .unresolved(let result) = try MeetingReview().preview(snapshot, selectedDocument: { _ in
+                XCTFail("Do not read a summary without a complete single-meeting scope")
+                return try XCTUnwrap(snapshot.confirmedDocument)
+            }) else { return XCTFail("scope was not established") }
+            XCTAssertEqual(result.reason, "unconfirmed")
+        }
+    }
+
+    func testRequiredDocumentRevisionIsIndependentOfTheSnapshotRevision() throws {
+        var snapshot = MeetingReviewExample.snapshot()
+        let doc = try XCTUnwrap(snapshot.confirmedDocument)
+        snapshot.target?.requiredRevision = "4"
+        XCTAssertThrowsError(try MeetingReview().preview(snapshot) { _ in doc }) {
+            XCTAssertEqual($0 as? ProductFailure, .stale)
+        }
+        snapshot.target?.requiredRevision = "3"
+        guard case let .reviewed(_, plan, _) = try MeetingReview().preview(snapshot, selectedDocument: { _ in doc })
+        else { return XCTFail("matching edition") }
+        XCTAssertEqual(plan.intent, "finish")
+        for invalid in ["", "  ", String(repeating: "x", count: 257)] {
+            snapshot.target?.requiredRevision = invalid
+            XCTAssertThrowsError(try MeetingReview().preview(snapshot) { _ in
+                XCTFail("invalid required edition must not cause a read")
+                return doc
+            }) { XCTAssertEqual($0 as? ProductFailure, .invalid) }
+        }
+    }
+
+    func testIndependentDateReviewStopsConflictingAndAmbiguousMeetings() throws {
+        var snapshot = MeetingReviewExample.snapshot()
+        let doc = try XCTUnwrap(snapshot.confirmedDocument)
+        for (line, intent) in [
+            ("開催日: 2026年12月25日", "ask"),
+            ("Meeting date: unreadable", "ask"),
+            ("月\t日\t曜\t日程\n12\t25\t金\t別会議", "ask"),
+            ("会議名\t開催日\n計画\t2026-12-24\n別件\t2026-12-24", "ask"),
+            ("開催日: 2026年12月24日", "finish")
+        ] {
+            let changed = MeetingReview.Selection(workId: doc.workId, scopeRef: doc.scopeRef,
+                revision: doc.revision, documentId: doc.documentId, documentScope: doc.documentScope,
+                summary: doc.summary + "\n" + line)
+            snapshot.confirmedDocument = changed
+            guard case let .reviewed(extracted, plan, gate) = try MeetingReview().preview(
+                snapshot, selectedDocument: { _ in changed }
+            ) else { return XCTFail("expected a review") }
+            XCTAssertEqual(extracted.status, "complete")
+            XCTAssertEqual(plan.intent, intent)
+            XCTAssertEqual(gate.decision, "deny")
+        }
+    }
+
+    func testMissingOrConflictingDocumentRevisionCannotFinishAReceivedMeeting() throws {
+        var snapshot = MeetingReviewExample.snapshot()
+        let doc = try XCTUnwrap(snapshot.confirmedDocument)
+        snapshot.target?.requiredRevision = "3"
+        for suffix in ["", "\n版:3\n版:4"] {
+            let changed = MeetingReview.Selection(workId: doc.workId, scopeRef: doc.scopeRef,
+                revision: doc.revision, documentId: doc.documentId, documentScope: doc.documentScope,
+                summary: "件名:計画\n日付:2026-12-24" + suffix)
+            snapshot.confirmedDocument = changed
+            guard case let .reviewed(fields, plan, check) = try MeetingReview().preview(snapshot, selectedDocument: { _ in changed })
+            else { return XCTFail("incomplete edition") }
+            XCTAssertEqual(fields.status, "partial")
+            XCTAssertEqual(plan.intent, "ask")
+            XCTAssertEqual(check.decision, "deny")
+        }
+    }
+
+    func testDifferentMeetingDateCannotFinishWorkOrAllowReminder() throws {
+        var snapshot = MeetingReviewExample.snapshot()
+        let old = try XCTUnwrap(snapshot.confirmedDocument)
+        let wrongMeeting = MeetingReview.Selection(workId: old.workId, scopeRef: old.scopeRef,
+            revision: old.revision, documentId: old.documentId, documentScope: old.documentScope,
+            summary: old.summary.replacingOccurrences(of: "2026-12-24", with: "2026-12-17"))
+        snapshot.confirmedDocument = wrongMeeting
+        XCTAssertThrowsError(try MeetingReview().preview(snapshot) { _ in wrongMeeting }) {
+            XCTAssertEqual($0 as? ProductFailure, .stale)
         }
     }
 
@@ -640,8 +804,7 @@ final class ProductBoundaryTests: XCTestCase {
         swapped = host
         swapped.evaluation = substitute(RunEvaluation.self, .init(verdict: "pass", violations: [], accepted: 0,
                                                                   evidenceRefs: [], missing: []))
-        var evidence = MeetingReviewExample.ledger
-        evidence.input.traceComplete = false
+        let evidence = MeetingReviewExample.observations(traceComplete: false)
         XCTAssertThrowsError(try swapped.audit(evidence, for: snapshot))
         XCTAssertEqual(try swapped.audit(MeetingReviewExample.ledger, for: snapshot).verdict, "pass")
     }

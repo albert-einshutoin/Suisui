@@ -1,6 +1,71 @@
 import Foundation
 
 enum ResumePolicy: ProductKernel {
+    enum Reentry: Equatable, Sendable {
+        case none, progressing, stalled, unknown
+    }
+
+    enum Delivery: Equatable, Sendable {
+        case acknowledged, running(sessionID: String), unknown
+    }
+
+    private static let maxRecords = 10_000
+
+    /// One committed window for one work item. A nil next step means no re-entry.
+    /// Progress is verified advancement during that occurrence, not a changed revision.
+    static func assessReentry(
+        history: [(occurrenceID: String, step: String, progress: Bool?)],
+        nextStep: String?, cycle: [String], ignoring: [String] = [], threshold: Int
+    ) throws -> Reentry {
+        try ProductWire.require(!cycle.isEmpty && threshold > 0)
+        try ProductWire.bound(history.count <= maxRecords && ignoring.count <= maxRecords &&
+                              threshold <= maxRecords / cycle.count)
+        try ProductWire.require(cycle.allSatisfy(ProductWire.identifier) &&
+                                ignoring.allSatisfy(ProductWire.identifier))
+        if let nextStep { try ProductWire.require(ProductWire.identifier(nextStep)) }
+        let skipped = Set(ignoring)
+        try ProductWire.require(skipped.isDisjoint(with: cycle))
+        var seen: Set<String> = []
+        for record in history {
+            try ProductWire.require(ProductWire.identifier(record.occurrenceID) &&
+                                    ProductWire.identifier(record.step))
+            guard seen.insert(record.occurrenceID).inserted else { throw ProductFailure.stale }
+        }
+        guard nextStep == cycle.first else { return .none }
+        var remaining = threshold * cycle.count
+        var progress = Reentry.stalled
+        for record in history.reversed() {
+            // Ignoring a step changes the pattern, not the evidence of progress.
+            if record.progress == true { progress = .progressing }
+            if record.progress == nil && progress == .stalled { progress = .unknown }
+            if skipped.contains(record.step) { continue }
+            remaining -= 1
+            guard record.step == cycle[remaining % cycle.count] else { return .none }
+            if remaining == 0 { return progress }
+        }
+        return .none
+    }
+
+    /// Inspect a previously attempted delivery. The host must scope and verify the
+    /// receipt and live-session bindings. No result grants permission to dispatch.
+    static func assessDelivery(
+        deliveryID: String, acknowledged: Bool, sessions: [(deliveryID: String, sessionID: String)]
+    ) throws -> Delivery {
+        try ProductWire.require(ProductWire.identifier(deliveryID))
+        try ProductWire.bound(sessions.count <= maxRecords)
+        var active: String?
+        for session in sessions {
+            try ProductWire.require(ProductWire.identifier(session.deliveryID) &&
+                                    ProductWire.identifier(session.sessionID))
+            guard session.deliveryID == deliveryID else { continue }
+            if let active, active != session.sessionID { throw ProductFailure.denied }
+            active = session.sessionID
+        }
+        if acknowledged { return .acknowledged }
+        if let active { return .running(sessionID: active) }
+        return .unknown
+    }
+
     static func validateInput(_ input: Input) throws {
         try input.validate()
         try checkOperation(input)
@@ -92,6 +157,97 @@ enum ResumePolicy: ProductKernel {
                 return previous
             }
             throw ProductFailure.invalid
+        }
+    }
+
+    /// Transient audit of one contiguous, successful segment. No host ledger or delivery.
+    struct Replay {
+        private var identity: (scope: String, work: String)?
+        private var previous: State?
+        private var seen: [String: Event] = [:]
+        private var occurrences: [String: String] = [:]
+        private var deliveries: Set<String> = []
+        private var remainingBytes = 16 * ProductWire.maxBytes
+        private var remainingRecords = maxRecords
+
+        typealias Record = (request: Data, response: Data, occurrenceID: String)
+
+        // Both cuts have already passed verifyCheckpoint for the same scope and work.
+        // Each output is determined by its input. JSON object order need not survive storage.
+        static func firstConflict(_ committed: [Record], _ candidate: [Record],
+                                  delivered: [String], retained: [String]) throws -> Int? {
+            for (index, old) in committed.enumerated() {
+                guard index < candidate.count else { return index }
+                let new = candidate[index]
+                guard old.occurrenceID == new.occurrenceID else { return index }
+                if old.request == new.request { continue }
+                let a = try ProductWire.decode(ProductWire.Request<Input>.self, from: old.request)
+                let b = try ProductWire.decode(ProductWire.Request<Input>.self, from: new.request)
+                guard a.schema == b.schema, a.scopeRef == b.scopeRef, a.workId == b.workId,
+                      a.requestId == b.requestId, a.revision == b.revision, a.input == b.input else {
+                    return index
+                }
+            }
+            return Set(delivered).isSubset(of: Set(retained)) ? nil : candidate.count
+        }
+
+        mutating func append(request raw: Data, response: Data, occurrenceID: String? = nil) throws {
+            try ProductWire.bound(remainingRecords > 0 && raw.count <= remainingBytes &&
+                                  response.count <= remainingBytes - raw.count)
+            let request = try ProductWire.decode(ProductWire.Request<Input>.self, from: raw)
+            guard request.schema == ResumePolicy.schema else { throw ProductFailure.unsupported }
+            let context = ProductContext(requestId: request.requestId, scopeRef: request.scopeRef,
+                                         workId: request.workId, revision: request.revision)
+            // Validate both envelopes and the full transition before comparing IDs.
+            let port = ProductPort<ResumePolicy> { _ in response }
+            let output = try port.call(request.input, context: context)
+            if let identity, identity.scope != context.scopeRef || identity.work != context.workId {
+                throw ProductFailure.denied
+            }
+            if let previous, previous != request.input.snapshot { throw ProductFailure.stale }
+            let event = request.input.event
+            // Only the host can bind transport IDs to a single, durable firing.
+            let key = occurrenceID ?? event.id
+            if occurrenceID != nil {
+                try ProductWire.require(ProductWire.identifier(key))
+                if let bound = occurrences[event.id] { try ProductWire.require(bound == key) }
+            }
+            if let first = seen[key] {
+                try ProductWire.require(first.kind == event.kind && first.operationRef == event.operationRef)
+                guard event.consumed else { throw ProductFailure.stale }
+            } else {
+                guard !event.consumed else { throw ProductFailure.unavailable }
+                seen[key] = event
+            }
+            if occurrenceID != nil {
+                occurrences[event.id] = key
+                if let id = output.requestId { deliveries.insert(id) }
+            }
+            identity = (context.scopeRef, context.workId)
+            previous = output.state
+            remainingBytes -= raw.count + response.count
+            remainingRecords -= 1
+        }
+
+        /// Compare a single committed cut. A receipt's authenticity is a host check.
+        func verifyCheckpoint(scopeRef: String, workId: String, snapshot: Data, consumed: [String],
+                              pending: [String], delivered: [String]) throws {
+            try ProductWire.require(ProductWire.identifier(scopeRef) && ProductWire.identifier(workId))
+            guard let identity, let previous else { throw ProductFailure.invalid }
+            guard identity.scope == scopeRef, identity.work == workId else { throw ProductFailure.denied }
+            let saved = try ProductWire.decode(State.self, from: snapshot)
+            try saved.validate()
+            guard saved == previous else { throw ProductFailure.stale }
+            try ProductWire.bound(consumed.count <= maxRecords && pending.count <= maxRecords &&
+                                  delivered.count <= maxRecords - pending.count)
+            func match(_ ids: [String], _ expected: Set<String>) throws {
+                try ProductWire.require(ids.allSatisfy(ProductWire.identifier))
+                let actual = Set(ids)
+                try ProductWire.require(actual.count == ids.count && actual.isSubset(of: expected))
+                guard actual == expected else { throw ProductFailure.unavailable }
+            }
+            try match(consumed, Set(seen.keys))
+            try match(pending + delivered, deliveries)
         }
     }
 }
