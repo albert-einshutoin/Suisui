@@ -1024,7 +1024,7 @@ terminate_app
 wait_for_no_app_process
 launch_app_for_crud_mutation
 
-pressButtonUntilSQLiteValue "created project" "project-board-add-project" "projects-hub-compact-add-project" "SELECT CASE WHEN count(*) >= 1 THEN 1 ELSE 0 END FROM projects WHERE title='Untitled Project' AND source_command='app.project-board';" "1"
+pressButtonUntilSQLiteValue "created project" "project-board-add-project" "" "SELECT CASE WHEN count(*) >= 1 THEN 1 ELSE 0 END FROM projects WHERE title='Untitled Project' AND source_command='app.project-board';" "1"
 created_project_id="$(wait_for_nonempty_value "created project id" "SELECT id FROM projects WHERE title='Untitled Project' AND source_command='app.project-board' ORDER BY id DESC LIMIT 1;")"
 terminate_app
 wait_for_no_app_process

@@ -6533,7 +6533,7 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertFalse(script.contains("open -n -F --env \"SUISUI_DATABASE_PATH=$database_path\""))
         XCTAssertTrue(script.contains("./script/build_and_run.sh --build-only"))
         XCTAssertFalse(script.contains("script/check_accessibility_preflight.sh --runtime --skip-launch"))
-        XCTAssertTrue(script.contains("pressButtonUntilSQLiteValue \"created project\" \"project-board-add-project\" \"projects-hub-compact-add-project\""))
+        XCTAssertTrue(script.contains("pressButtonUntilSQLiteValue \"created project\" \"project-board-add-project\" \"\""))
         XCTAssertTrue(script.contains("created_project_id=\"$(wait_for_nonempty_value \"created project id\""))
         XCTAssertGreaterThanOrEqual(script.components(separatedBy: "launch_app_for_seed_project \"$created_project_id\"").count - 1, 2)
         XCTAssertTrue(script.contains("if ! textFieldContainingExists \"$inspector_field\"; then"))
@@ -7565,12 +7565,12 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertFalse(script.contains("set -x"))
     }
 
-    func testRuntimeRouteDoesNotRequireToolbarMarkerWhenInboxIntentionallyHidesToolbar() throws {
+    func testRuntimeRouteRequiresTheToolbarMarkerOnEveryRouteIncludingInbox() throws {
         let boardSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardView.swift")
         let script = try readPackageFile("script/check_runtime_today_production_route_smoke.sh")
 
-        XCTAssertTrue(boardSource.contains("selectedDestination == .inbox ? .hidden : .automatic"))
-        XCTAssertTrue(script.contains("if [[ \"$route_id\" != \"inbox\" && \"$route_id\" != \"work-inbox\" ]]; then"))
+        XCTAssertFalse(boardSource.contains("for: .windowToolbar"))
+        XCTAssertFalse(script.contains("\"$route_id\" != \"inbox\""))
         XCTAssertTrue(script.contains("wait_for_marker_until \"project-board-sidebar-toggle\" \"\" \"$case_deadline\""))
         XCTAssertTrue(script.contains("wait_for_marker_until \"$route_sidebar_marker\" \"\" \"$case_deadline\""))
         XCTAssertTrue(script.contains("wait_for_marker_until \"$route_content_marker\" \"$route_text\" \"$case_deadline\""))

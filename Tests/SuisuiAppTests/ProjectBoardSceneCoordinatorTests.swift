@@ -29,6 +29,36 @@ final class ProjectBoardSceneCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.activeSceneID, secondSceneID)
     }
 
+    func testWindowShortcutGoesToTheActiveBoardAndOpensOneOnlyWhenNoneExists() {
+        let coordinator = ProjectBoardSceneCoordinator()
+        let sceneID = UUID()
+        var deliveredSceneIDs: [UUID] = []
+        var openedWindowCount = 0
+        let observer = NotificationCenter.default.addObserver(
+            forName: .suisuiProjectBoardShortcutRequested,
+            object: nil,
+            queue: nil
+        ) { notification in
+            guard let request = notification.object as? ProjectBoardShortcutRequest,
+                  case .toggleSidebar = request.action else {
+                return
+            }
+            MainActor.assumeIsolated { deliveredSceneIDs.append(request.sceneID) }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        coordinator.requestShortcutOrOpenWindow(.toggleSidebar) { openedWindowCount += 1 }
+        XCTAssertEqual(openedWindowCount, 1)
+        XCTAssertEqual(deliveredSceneIDs, [])
+
+        coordinator.register(sceneID: UUID())
+        coordinator.register(sceneID: sceneID)
+        coordinator.markActive(sceneID: sceneID)
+        coordinator.requestShortcutOrOpenWindow(.toggleSidebar) { openedWindowCount += 1 }
+        XCTAssertEqual(openedWindowCount, 1)
+        XCTAssertEqual(deliveredSceneIDs, [sceneID])
+    }
+
     func testRouteShortcutTargetsActiveBoardWithoutOpeningAnotherWindow() {
         let coordinator = ProjectBoardSceneCoordinator()
         let sceneID = UUID()

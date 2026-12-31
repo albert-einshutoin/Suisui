@@ -1,16 +1,26 @@
 import SuisuiCore
 import SwiftUI
 
-/// The single work surface for task-oriented routes. Existing workflow views
-/// remain the owners of their mutations; this hub only removes their separate
-/// top-level navigation entries.
+/// The single work surface for task-oriented routes and the only nested list:
+/// projects expand in place instead of opening another navigation column.
+/// Existing workflow views remain the owners of their mutations.
 struct ProjectBoardWorkHubView<Content: View>: View {
     @Binding var route: BoardRoute
+    let projects: [ProjectBoardProject]
     let smartLists: [SmartList]
     let assistantQueueCount: Int
+    let showsArchivedProjects: Bool
+    let onCreateProject: () -> Void
+    let onToggleArchivedProjects: () -> Void
+    let onMoveDroppedTasks: ([String], Int64) -> Bool
     let onCreateSmartList: () -> Void
     let onDeleteSmartList: (SmartList) -> Void
     @ViewBuilder let content: () -> Content
+
+    // Collapsed until visited, so people who never open Projects see one row.
+    @State private var isProjectsExpanded = false
+    @State private var isCompletedProjectsExpanded = false
+    @State private var isArchivedProjectsExpanded = true
 
     var body: some View {
         GeometryReader { proxy in
@@ -31,62 +41,103 @@ struct ProjectBoardWorkHubView<Content: View>: View {
                 }
             }
         }
+        .onChange(of: route, initial: true) { revealSelectedProject() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("work-hub")
         .accessibilityLabel("Work")
     }
 
     private var workNavigation: some View {
-        VStack(spacing: 0) {
-            List(selection: workSelection) {
-                Section("Work") {
-                    workRow(.primary(.today), title: "Today", systemImage: "sun.max")
-                    workRow(.primary(.inbox), title: "Inbox", systemImage: "tray")
-                    workRow(.primary(.projects), title: "Projects", systemImage: "folder")
-                    workRow(.review(.completed), title: "Completed", systemImage: "checkmark.circle")
-                }
-                .accessibilityIdentifier("work-hub-work")
-
-                Section("Smart Lists") {
-                    ForEach(smartLists) { smartList in
-                        smartListRow(smartList)
-                    }
-
-                    Button(action: onCreateSmartList) {
-                        Label("New Smart List…", systemImage: "plus.circle")
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityIdentifier("work-hub-smart-list-new")
-                }
-                .accessibilityIdentifier("work-hub-smart-lists")
-
-                Section("Review") {
-                    workRow(.review(.automationActivity), title: "Automation Activity", systemImage: "doc.text.magnifyingglass")
-                    workRow(
-                        .review(.assistantQueue),
-                        title: "Pending Actions",
-                        systemImage: "tray.full",
-                        count: assistantQueueCount
-                    )
-                }
-                .accessibilityIdentifier("work-hub-review")
+        List(selection: workSelection) {
+            Section("Work") {
+                workRow(.primary(.today), title: "Today", systemImage: "sun.max")
+                workRow(.primary(.inbox), title: "Inbox", systemImage: "tray")
+                workRow(.review(.completed), title: "Completed", systemImage: "checkmark.circle")
             }
-            .listStyle(.sidebar)
-            .accessibilityIdentifier("work-hub-navigation")
-            .accessibilityLabel("Work navigation")
+            .accessibilityIdentifier("work-hub-work")
+
+            // Above Projects, so a long project list never pushes approvals out of view.
+            Section("Review") {
+                workRow(
+                    .review(.assistantQueue),
+                    title: "Pending Actions",
+                    systemImage: "tray.full",
+                    count: assistantQueueCount
+                )
+                workRow(.review(.automationActivity), title: "Automation Activity", systemImage: "doc.text.magnifyingglass")
+            }
+            .accessibilityIdentifier("work-hub-review")
+
+            Section {
+                DisclosureGroup(isExpanded: $isProjectsExpanded) {
+                    projectRows(activeProjects)
+                    addProjectButton
+                        .buttonStyle(.borderless)
+                    showArchivedButton
+                } label: {
+                    workRow(.primary(.projects), title: "Projects", systemImage: "folder")
+                }
+            }
+            .accessibilityIdentifier("work-hub-projects")
+
+            if isProjectsExpanded, !completedProjects.isEmpty {
+                Section("Completed Projects", isExpanded: $isCompletedProjectsExpanded) {
+                    projectRows(completedProjects)
+                }
+                .accessibilityIdentifier("work-hub-projects-completed")
+            }
+
+            if isProjectsExpanded, showsArchivedProjects {
+                Section("Archived Projects", isExpanded: $isArchivedProjectsExpanded) {
+                    projectRows(archivedProjects)
+                }
+                .accessibilityIdentifier("work-hub-projects-archived")
+            }
+
+            Section("Smart Lists") {
+                ForEach(smartLists) { smartList in
+                    smartListRow(smartList)
+                }
+
+                Button(action: onCreateSmartList) {
+                    Label("New Smart List…", systemImage: "plus.circle")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("work-hub-smart-list-new")
+            }
+            .accessibilityIdentifier("work-hub-smart-lists")
         }
+        .listStyle(.sidebar)
+        .accessibilityIdentifier("work-hub-navigation")
+        .accessibilityLabel("Work navigation")
     }
 
     private var compactNavigation: some View {
-        let label = workLabel
-
-        return HStack(spacing: 10) {
+        HStack(spacing: 10) {
             Menu {
                 Section("Work") {
                     compactDestination(.primary(.today), title: "Today")
                     compactDestination(.primary(.inbox), title: "Inbox")
-                    compactDestination(.primary(.projects), title: "Projects")
                     compactDestination(.review(.completed), title: "Completed")
+                }
+                Section("Review") {
+                    compactDestination(.review(.assistantQueue), title: "Pending Actions")
+                        .badge(assistantQueueCount)
+                    compactDestination(.review(.automationActivity), title: "Automation Activity")
+                }
+                Section("Projects") {
+                    compactDestination(.primary(.projects), title: "Projects")
+                    compactProjects(activeProjects)
+                }
+                if !completedProjects.isEmpty {
+                    Section("Completed Projects") {
+                        compactProjects(completedProjects)
+                    }
+                }
+                if showsArchivedProjects, !archivedProjects.isEmpty {
+                    Section("Archived Projects") {
+                        compactProjects(archivedProjects)
+                    }
                 }
                 Section("Smart Lists") {
                     ForEach(smartLists) { smartList in
@@ -100,10 +151,11 @@ struct ProjectBoardWorkHubView<Content: View>: View {
                         Label("New Smart List…", systemImage: "plus.circle")
                     }
                 }
-                Section("Review") {
-                    compactDestination(.review(.automationActivity), title: "Automation Activity")
-                    compactDestination(.review(.assistantQueue), title: "Pending Actions")
+                Divider()
+                Button(action: onToggleArchivedProjects) {
+                    Text(showsArchivedProjects ? "Hide Archived" : "Show Archived")
                 }
+                .accessibilityIdentifier("work-hub-compact-toggle-archived")
                 if let selectedCustomSmartList {
                     Button(role: .destructive) {
                         onDeleteSmartList(selectedCustomSmartList)
@@ -115,9 +167,19 @@ struct ProjectBoardWorkHubView<Content: View>: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "sidebar.left")
+                    Image(systemName: compactSymbol)
                         .accessibilityHidden(true)
-                    Text(label)
+                    // Fixed names stay localizable; user-authored names stay verbatim.
+                    switch ProjectBoardCompactNavigationPresentation.work(
+                        route: route,
+                        projects: projects,
+                        smartLists: smartLists
+                    ).label {
+                    case .localized(let key):
+                        Text(LocalizedStringKey(key))
+                    case .verbatim(let value):
+                        Text(verbatim: value)
+                    }
                     if selectedWorkRoute == .review(.assistantQueue), assistantQueueCount > 0 {
                         Text(verbatim: "\(assistantQueueCount)")
                             .font(.caption.weight(.semibold))
@@ -137,6 +199,10 @@ struct ProjectBoardWorkHubView<Content: View>: View {
             .accessibilityIdentifier("work-hub-compact-navigation")
 
             Spacer()
+
+            if isProjectRoute {
+                addProjectButton
+            }
         }
         .padding(10)
     }
@@ -162,6 +228,59 @@ struct ProjectBoardWorkHubView<Content: View>: View {
         }
         .tag(destination)
         .accessibilityIdentifier(workAccessibilityIdentifier(for: destination))
+    }
+
+    private func projectRows(_ projects: [ProjectBoardProject]) -> some View {
+        ForEach(projects) { project in
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(project.title)
+                        .lineLimit(1)
+                        .help(project.title)
+                    Text(project.isArchived ? "Archived" : localizedTaskCount(project.taskCount))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            } icon: {
+                Image(
+                    systemName: project.isArchived
+                        ? "archivebox"
+                        : project.isCompleted ? "checkmark.circle" : "folder"
+                )
+            }
+            .tag(BoardRoute.project(project.id))
+            .accessibilityIdentifier("project-sidebar-row-\(project.id)")
+            .accessibilityLabel(project.accessibilityProjectsHubLabel)
+            .dropDestination(for: String.self) { rawIDs, _ in
+                onMoveDroppedTasks(rawIDs, project.id)
+            }
+        }
+    }
+
+    private var addProjectButton: some View {
+        Button(action: onCreateProject) {
+            Label("Add Project", systemImage: "folder.badge.plus")
+        }
+        .help("Add a project")
+        .accessibilityIdentifier("project-board-add-project")
+        .accessibilityLabel("Add Project")
+        .accessibilityHint("Creates a new local project and selects it.")
+    }
+
+    private var showArchivedButton: some View {
+        Button(action: onToggleArchivedProjects) {
+            Label(
+                "Show Archived",
+                systemImage: showsArchivedProjects ? "checkmark.square" : "square"
+            )
+        }
+        .buttonStyle(.borderless)
+        .help("Show archived projects")
+        .accessibilityIdentifier("project-board-show-archived")
+        .accessibilityLabel("Show archived projects")
+        .accessibilityValue(showsArchivedProjects ? "On" : "Off")
+        .accessibilityHint("Shows archived projects in the sidebar without deleting local data.")
     }
 
     private func smartListRow(_ smartList: SmartList) -> some View {
@@ -199,6 +318,44 @@ struct ProjectBoardWorkHubView<Content: View>: View {
         .accessibilityIdentifier(workAccessibilityIdentifier(for: destination))
     }
 
+    private func compactProjects(_ projects: [ProjectBoardProject]) -> some View {
+        ForEach(projects) { project in
+            Button {
+                route = .project(project.id)
+            } label: {
+                Text(verbatim: project.title)
+            }
+        }
+    }
+
+    private var activeProjects: [ProjectBoardProject] {
+        projects.filter { !$0.isCompleted && !$0.isArchived }
+    }
+
+    private var completedProjects: [ProjectBoardProject] {
+        projects.filter { $0.isCompleted && !$0.isArchived }
+    }
+
+    private var archivedProjects: [ProjectBoardProject] {
+        projects.filter(\.isArchived)
+    }
+
+    private var isProjectRoute: Bool {
+        switch route {
+        case .primary(.projects), .project: true
+        case .primary, .smartList, .review, .settings, .voiceCommand: false
+        }
+    }
+
+    /// Runs only when the route changes, so a list the user collapses stays collapsed.
+    private func revealSelectedProject() {
+        guard isProjectRoute else { return }
+        isProjectsExpanded = true
+        if case .project(let id) = route, completedProjects.contains(where: { $0.id == id }) {
+            isCompletedProjectsExpanded = true
+        }
+    }
+
     private var selectedCustomSmartList: SmartList? {
         guard case .smartList(let id) = route else { return nil }
         return smartLists.first(where: { $0.id == id && !$0.isPreset })
@@ -213,12 +370,9 @@ struct ProjectBoardWorkHubView<Content: View>: View {
 
     private var selectedWorkRoute: BoardRoute? {
         switch route {
-        case .primary(.today): .primary(.today)
-        case .primary(.inbox): .primary(.inbox)
-        case .primary(.projects), .project: .primary(.projects)
-        case .smartList: route
-        case .review(.completed): .review(.completed)
-        case .review(.automationActivity): route
+        case .primary(.today), .primary(.inbox), .primary(.projects), .project, .smartList,
+             .review(.completed), .review(.automationActivity):
+            route
         case .review(.assistantQueue), .primary(.review):
             .review(.assistantQueue)
         case .review(.schedule), .settings, .voiceCommand:
@@ -226,16 +380,16 @@ struct ProjectBoardWorkHubView<Content: View>: View {
         }
     }
 
-    private var workLabel: LocalizedStringKey {
-        switch selectedWorkRoute {
-        case .primary(.today): "Today"
-        case .primary(.inbox): "Inbox"
-        case .primary(.projects), .project: "Projects"
-        case .smartList: "Smart Lists"
-        case .review(.completed): "Completed"
-        case .review(.automationActivity): "Automation Activity"
-        case .review(.assistantQueue), .primary(.review): "Pending Actions"
-        default: "Work"
+    private var compactSymbol: String {
+        switch route {
+        case .primary(.today): "sun.max"
+        case .primary(.inbox): "tray"
+        case .primary(.projects), .project: "folder"
+        case .smartList: "line.3.horizontal.decrease.circle"
+        case .review(.completed): "checkmark.circle"
+        case .review(.automationActivity): "doc.text.magnifyingglass"
+        case .review(.assistantQueue), .primary(.review): "tray.full"
+        case .review(.schedule), .settings, .voiceCommand: "checklist"
         }
     }
 
@@ -252,5 +406,12 @@ struct ProjectBoardWorkHubView<Content: View>: View {
         case .project, .review(.schedule), .settings, .voiceCommand:
             "work-destination"
         }
+    }
+}
+
+private extension ProjectBoardProject {
+    var accessibilityProjectsHubLabel: String {
+        let state = localizedDisplay(isArchived ? "Archived" : isCompleted ? "Completed" : "Active")
+        return "\(title), \(state), \(localizedTaskCount(taskCount))"
     }
 }

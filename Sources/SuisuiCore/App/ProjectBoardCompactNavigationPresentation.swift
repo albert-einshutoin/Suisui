@@ -5,47 +5,29 @@ public struct ProjectBoardCompactNavigationPresentation: Equatable, Sendable {
     }
 
     public let label: Label
-    public let badgeCount: Int?
 
-    init(label: Label, badgeCount: Int? = nil) {
+    init(label: Label) {
         self.label = label
-        self.badgeCount = badgeCount
     }
 
-    public static func review(
-        route: BoardRoute,
-        assistantQueueCount: Int
-    ) -> ProjectBoardCompactNavigationPresentation {
-        switch route {
-        case .primary(.review):
-            return ProjectBoardCompactNavigationPresentation(label: .localized("Review"))
-        case .review(let destination):
-            switch destination {
-            case .schedule:
-                return ProjectBoardCompactNavigationPresentation(label: .localized("Schedule"))
-            case .completed:
-                return ProjectBoardCompactNavigationPresentation(label: .localized("Completed"))
-            case .automationActivity:
-                return ProjectBoardCompactNavigationPresentation(label: .localized("Automation Activity"))
-            case .assistantQueue:
-                return ProjectBoardCompactNavigationPresentation(
-                    label: .localized("Pending Actions"),
-                    badgeCount: assistantQueueCount > 0 ? assistantQueueCount : nil
-                )
-            }
-        case .primary, .project, .smartList, .settings, .voiceCommand:
-            return ProjectBoardCompactNavigationPresentation(label: .localized("Review"))
-        }
-    }
-
-    public static func projects(
+    public static func work(
         route: BoardRoute,
         projects: [ProjectBoardProject],
         smartLists: [SmartList]
     ) -> ProjectBoardCompactNavigationPresentation {
         switch route {
+        case .primary(.today):
+            return ProjectBoardCompactNavigationPresentation(label: .localized("Today"))
+        case .primary(.inbox):
+            return ProjectBoardCompactNavigationPresentation(label: .localized("Inbox"))
         case .primary(.projects):
-            return ProjectBoardCompactNavigationPresentation(label: .localized("Portfolio"))
+            return ProjectBoardCompactNavigationPresentation(label: .localized("Projects"))
+        case .review(.completed):
+            return ProjectBoardCompactNavigationPresentation(label: .localized("Completed"))
+        case .review(.automationActivity):
+            return ProjectBoardCompactNavigationPresentation(label: .localized("Automation Activity"))
+        case .review(.assistantQueue), .primary(.review):
+            return ProjectBoardCompactNavigationPresentation(label: .localized("Pending Actions"))
         case .project(let projectID):
             guard let project = projects.first(where: { $0.id == projectID }) else {
                 return ProjectBoardCompactNavigationPresentation(label: .localized("Project Not Found"))
@@ -62,8 +44,8 @@ public struct ProjectBoardCompactNavigationPresentation: Equatable, Sendable {
             }
             // Custom smart-list names are user-authored for the same reason as project titles.
             return ProjectBoardCompactNavigationPresentation(label: .verbatim(smartList.name))
-        default:
-            return ProjectBoardCompactNavigationPresentation(label: .localized("Project Not Found"))
+        case .review(.schedule), .settings, .voiceCommand:
+            return ProjectBoardCompactNavigationPresentation(label: .localized("Work"))
         }
     }
 }

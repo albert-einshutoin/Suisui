@@ -88,7 +88,6 @@ REQUIRED_MARKERS=(
   "work-destination-pending-actions"
   "inbox-selected-context"
   "inbox-action-grid"
-  "projects-hub-compact-navigation"
   "assistant-queue-workflow"
   "assistant-queue-approve"
   "assistant-queue-run"
@@ -127,7 +126,6 @@ SIDEBAR_DESTINATION_SOURCE="$ROOT_DIR/Sources/SuisuiCore/App/ProjectBoardSelecti
 INBOX_WORKFLOW_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectWorkflowInboxView.swift"
 ASSISTANT_QUEUE_WORKFLOW_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectWorkflowAssistantQueueView.swift"
 WORK_HUB_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift"
-PROJECTS_HUB_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectBoardProjectsHubView.swift"
 
 INBOX_APPROVAL_FLOW_MARKERS=(
   '.accessibilityIdentifier("inbox-selected-context")'
@@ -138,10 +136,6 @@ WORK_HUB_APPROVAL_FLOW_MARKERS=(
   '.accessibilityIdentifier("work-hub")'
   '.accessibilityIdentifier("work-hub-navigation")'
   '.accessibilityIdentifier(workAccessibilityIdentifier(for: destination))'
-)
-
-PROJECTS_HUB_APPROVAL_FLOW_MARKERS=(
-  '.accessibilityIdentifier("projects-hub-compact-navigation")'
 )
 
 ASSISTANT_QUEUE_APPROVAL_FLOW_MARKERS=(
@@ -166,7 +160,6 @@ SOURCES=(
   "$INBOX_WORKFLOW_SOURCE"
   "$ASSISTANT_QUEUE_WORKFLOW_SOURCE"
   "$WORK_HUB_SOURCE"
-  "$PROJECTS_HUB_SOURCE"
   "$ROOT_DIR/docs/quality/accessibility-focus-paths.md"
 )
 
@@ -216,12 +209,6 @@ if ! check_source_markers \
   "$WORK_HUB_SOURCE" \
   "ProjectBoardWorkHubView.swift" \
   "${WORK_HUB_APPROVAL_FLOW_MARKERS[@]}"; then
-  missing=$((missing + 1))
-fi
-if ! check_source_markers \
-  "$PROJECTS_HUB_SOURCE" \
-  "ProjectBoardProjectsHubView.swift" \
-  "${PROJECTS_HUB_APPROVAL_FLOW_MARKERS[@]}"; then
   missing=$((missing + 1))
 fi
 if ! check_source_markers \

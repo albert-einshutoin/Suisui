@@ -183,15 +183,14 @@ struct ProjectBoardView: View {
                     inbox: sidebarMetrics.inboxCount,
                     projects: sidebarMetrics.projectsCount,
                     schedule: sidebarMetrics.scheduleCount,
-                    completed: sidebarMetrics.doneCount
+                    completed: sidebarMetrics.doneCount,
+                    needsAttention: viewModel.assistantQueueSnapshot.needsAttentionCount
                 ),
                 profileDisplayName: appSettings().normalizedForRuntime.profileDisplayName ?? "",
                 planLabel: nil,
                 onOpenSearch: { isCommandPaletteVisible = true },
                 onAddTask: beginInboxQuickAddFromSidebar,
-                onAddByVoice: openVoiceCommandFromBoardContext,
-                onBlockTime: prepareScheduleDraftFromSidebar,
-                onImportTasks: { isImportingTaskInterop = true }
+                onBlockTime: prepareScheduleDraftFromSidebar
             )
             .id(toolbarLayoutRefreshToken)
             .projectBoardSynchronizedColumnBounds()
@@ -433,6 +432,19 @@ struct ProjectBoardView: View {
                 switch request.action {
                 case .commandPalette:
                     isCommandPaletteVisible = true
+                case .createProject:
+                    createAndOpenProject()
+                case .toggleSidebar:
+                    toggleSidebarVisibility()
+                // The menu can lag behind the board, so availability is decided here.
+                case .toggleInspector:
+                    if projectBoardToolbarContext.showsInspectorToggle {
+                        toggleInspectorPresentation()
+                    }
+                case .toggleTerminal:
+                    if projectBoardToolbarContext.showsDeveloperTerminal {
+                        isTerminalPanelPresented.toggle()
+                    }
                 case let .route(route):
                     if route == .voiceCommand {
                         openVoiceCommandFromBoardContext()
@@ -527,6 +539,7 @@ struct ProjectBoardView: View {
             // window through this focused scene value; text-field undo keeps the
             // standard responder-chain Undo item.
             .focusedSceneValue(\.projectBoardUndo, ProjectBoardUndoCommandAction(viewModel: viewModel))
+            .focusedSceneValue(\.projectBoardWindow, projectBoardWindowCommandActions)
             .toolbar {
                 ProjectBoardToolbarContent(
                     context: projectBoardToolbarContext,
@@ -540,27 +553,11 @@ struct ProjectBoardView: View {
                     onExportTasks: beginTaskInteropExport,
                     onImportTasks: { isImportingTaskInterop = true },
                     onRequestGoogleCalendarSync: { isGoogleCalendarSyncApprovalPresented = true },
-                    onReviewTaskAutomation: {
-                        // Preparing the deterministic review decision does not
-                        // consume LLM budget; reveal the selected task inspector
-                        // so the toolbar action always lands on reviewable output.
-                        let decision = viewModel.prepareTaskAutomationReview(settings: taskAutomationSettings())
-                        if decision.status == .readyForReview,
-                           let taskID = decision.selectedTasks.first?.id {
-                            openTaskInspector(taskID)
-                        }
-                    },
+                    onReviewTaskAutomation: reviewTaskAutomation,
                     onToggleTerminal: { isTerminalPanelPresented.toggle() }
                 )
             }
             .toolbar(removing: .sidebarToggle)
-            // The Inbox reference surface owns its sort/filter controls in the
-            // content header; hiding the global command toolbar keeps that review
-            // surface aligned with the compact reference composition.
-            .toolbar(
-                selectedDestination == .inbox ? .hidden : .automatic,
-                for: .windowToolbar
-            )
             .background(
                 ProjectBoardToolbarLayoutBridge(
                     columnVisibility: columnVisibility,
@@ -677,8 +674,17 @@ struct ProjectBoardView: View {
              .review(.automationActivity):
             ProjectBoardWorkHubView(
                 route: boardRouteBinding,
+                projects: sidebarProjects,
                 smartLists: allSmartLists,
                 assistantQueueCount: viewModel.assistantQueueSnapshot.needsAttentionCount,
+                showsArchivedProjects: viewModel.showsArchivedProjects,
+                onCreateProject: createAndOpenProject,
+                onToggleArchivedProjects: {
+                    viewModel.setShowsArchivedProjects(!viewModel.showsArchivedProjects)
+                },
+                onMoveDroppedTasks: { rawIDs, projectID in
+                    viewModel.moveDroppedTasks(ids: rawIDs, toProjectID: projectID)
+                },
                 onCreateSmartList: { isPresentingSmartListEditor = true },
                 onDeleteSmartList: requestSmartListDeletion
             ) {
@@ -728,23 +734,7 @@ struct ProjectBoardView: View {
                 }
             )
         case .primary(.projects), .project:
-            ProjectBoardProjectsHubView(
-                route: boardRouteBinding,
-                projects: sidebarProjects,
-                smartLists: allSmartLists,
-                showsArchivedProjects: viewModel.showsArchivedProjects,
-                onCreateProject: createAndOpenProject,
-                onCreateSmartList: { isPresentingSmartListEditor = true },
-                onDeleteSmartList: requestSmartListDeletion,
-                onToggleArchivedProjects: {
-                    viewModel.setShowsArchivedProjects(!viewModel.showsArchivedProjects)
-                },
-                onMoveDroppedTasks: { rawIDs, projectID in
-                    viewModel.moveDroppedTasks(ids: rawIDs, toProjectID: projectID)
-                }
-            ) {
-                projectsHubContent
-            }
+            projectsHubContent
         case .smartList(let smartListID):
             if let smartList = allSmartLists.first(where: { $0.id == smartListID }) {
                 SmartListWorkflowView(
@@ -789,17 +779,7 @@ struct ProjectBoardView: View {
             } else {
                 ContentUnavailableView("Project Not Found", systemImage: "folder.badge.questionmark")
             }
-        case .smartList(let smartListID):
-            if let smartList = allSmartLists.first(where: { $0.id == smartListID }) {
-                SmartListWorkflowView(
-                    smartList: smartList,
-                    viewModel: viewModel,
-                    timeZoneIdentifier: appSettings().timeZoneIdentifier
-                )
-            } else {
-                ContentUnavailableView("Smart List Not Found", systemImage: "line.3.horizontal.decrease.circle")
-            }
-        case .primary, .review, .settings, .voiceCommand:
+        case .primary, .smartList, .review, .settings, .voiceCommand:
             EmptyView()
         }
     }
@@ -1108,7 +1088,7 @@ struct ProjectBoardView: View {
     }
 
     private var sidebarToggleHelp: String {
-        columnVisibility == .detailOnly ? "Show Sidebar" : "Hide Sidebar"
+        localizedDisplay(columnVisibility == .detailOnly ? "Show Sidebar" : "Hide Sidebar")
     }
 
     private func presentDevelopmentAutomationReview(_ plan: ActionPlan) {
@@ -1199,6 +1179,32 @@ struct ProjectBoardView: View {
             .settings
         case .voiceCommand:
             .voiceCommand
+        }
+    }
+
+    private var projectBoardWindowCommandActions: ProjectBoardWindowCommandActions {
+        ProjectBoardWindowCommandActions(
+            viewModelID: ObjectIdentifier(viewModel),
+            context: projectBoardToolbarContext,
+            isSidebarVisible: columnVisibility != .detailOnly,
+            isInspectorPresented: isInspectorEffectivelyPresented,
+            isTerminalPresented: isTerminalPanelPresented,
+            canSyncGoogleCalendar: viewModel.canSyncGoogleCalendar,
+            importTasks: { isImportingTaskInterop = true },
+            exportTasks: beginTaskInteropExport,
+            requestGoogleCalendarSync: { isGoogleCalendarSyncApprovalPresented = true },
+            reviewTaskAutomation: reviewTaskAutomation
+        )
+    }
+
+    private func reviewTaskAutomation() {
+        // Preparing the deterministic review decision does not
+        // consume LLM budget; reveal the selected task inspector
+        // so the action always lands on reviewable output.
+        let decision = viewModel.prepareTaskAutomationReview(settings: taskAutomationSettings())
+        if decision.status == .readyForReview,
+           let taskID = decision.selectedTasks.first?.id {
+            openTaskInspector(taskID)
         }
     }
 

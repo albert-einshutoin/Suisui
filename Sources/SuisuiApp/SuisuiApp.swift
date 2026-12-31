@@ -60,6 +60,7 @@ struct Suisui: App {
             OpenBoardSettingsCommand()
             SuisuiWindowCommands()
             SuisuiProjectBoardUndoCommands()
+            SuisuiProjectBoardWindowCommands(isDeveloperModeEnabled: settingsViewModel.settings.isDeveloperModeEnabled)
         }
 
         MenuBarExtra {
@@ -174,61 +175,44 @@ private struct OpenBoardSettingsCommand: Commands {
     }
 }
 
-/// App-menu window commands so the primary surfaces are reachable from the
-/// keyboard anywhere in the app (File menu, next to New Suisui Window).
+/// App-menu window commands: one item and one shortcut per primary destination.
+/// They open a window when none exists. None is ever disabled: a disabled item
+/// swallows its shortcut until the menu is next opened.
 private struct SuisuiWindowCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     @ObservedObject private var projectBoardSceneCoordinator = ProjectBoardSceneCoordinator.shared
 
     var body: some Commands {
-        CommandGroup(after: .newItem) {
-            Divider()
-
-            Button {
-                projectBoardSceneCoordinator.openInActiveSceneOrRequestNew(route: .primary(.today)) {
-                    openWindow(id: "project-board")
-                }
-            } label: {
-                Label("Work", systemImage: "checklist")
-            }
-            .keyboardShortcut("0", modifiers: [.command])
-
-            Button {
-                ProjectBoardSceneCoordinator.shared.openInActiveSceneOrRequestNew(route: .voiceCommand) {
-                    openWindow(id: "project-board")
-                }
-            } label: {
-                Label("Secretary", systemImage: "person.crop.circle")
-            }
-            .keyboardShortcut("v", modifiers: [.command, .shift])
-        }
-
         CommandMenu(localizedDisplay("Primary navigation")) {
             Button(localizedDisplay("Search")) {
-                projectBoardSceneCoordinator.requestShortcut(.commandPalette)
+                projectBoardSceneCoordinator.requestShortcutOrOpenWindow(.commandPalette) {
+                    openWindow(id: "project-board")
+                }
             }
             .keyboardShortcut("k", modifiers: [.command])
-            .disabled(projectBoardSceneCoordinator.activeSceneID == nil)
 
             Divider()
 
             Button(localizedDisplay("Secretary")) {
-                projectBoardSceneCoordinator.requestShortcut(.route(.voiceCommand))
+                open(.voiceCommand)
             }
             .keyboardShortcut("1", modifiers: [.command])
-            .disabled(projectBoardSceneCoordinator.activeSceneID == nil)
 
             Button(localizedDisplay("Schedule")) {
-                projectBoardSceneCoordinator.requestShortcut(.route(.review(.schedule)))
+                open(.review(.schedule))
             }
             .keyboardShortcut("2", modifiers: [.command])
-            .disabled(projectBoardSceneCoordinator.activeSceneID == nil)
 
             Button(localizedDisplay("Work")) {
-                projectBoardSceneCoordinator.requestShortcut(.route(.primary(.today)))
+                open(.primary(.today))
             }
             .keyboardShortcut("3", modifiers: [.command])
-            .disabled(projectBoardSceneCoordinator.activeSceneID == nil)
+        }
+    }
+
+    private func open(_ route: BoardRoute) {
+        projectBoardSceneCoordinator.openInActiveSceneOrRequestNew(route: route) {
+            openWindow(id: "project-board")
         }
     }
 }

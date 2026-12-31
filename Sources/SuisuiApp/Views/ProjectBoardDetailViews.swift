@@ -652,7 +652,7 @@ private struct ProjectPortfolioSummaryRail: View {
     var body: some View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
-                Label("Selected project", systemImage: "sidebar.right")
+                Label("Selected project", systemImage: "folder")
                     .font(SuisuiTypography.sectionTitle)
                 Text(summary.title)
                     .font(.headline)
@@ -1730,7 +1730,7 @@ private struct ProjectLocalSuggestionPanel: View {
                     Button {
                         onOpenTaskInspector(suggestedTask.id)
                     } label: {
-                        Label("Open Task", systemImage: "sidebar.right")
+                        Label("Open Task", systemImage: "info.circle")
                     }
                     .controlSize(.small)
                     .help("Open the suggested task")
@@ -2217,7 +2217,7 @@ private struct BoardColumnView: View {
         Button {
             onOpenTaskDetails(task.id)
         } label: {
-            Label("Open Details", systemImage: "sidebar.right")
+            Label("Open Details", systemImage: "info.circle")
         }
 
         Menu {
@@ -2778,7 +2778,7 @@ private struct ProjectTaskList: View {
                 Button {
                     onOpenTaskInspector(task.id)
                 } label: {
-                    Label("Open Details", systemImage: "sidebar.right")
+                    Label("Open Details", systemImage: "info.circle")
                         .labelStyle(.iconOnly)
                 }
                 .buttonStyle(.borderless)

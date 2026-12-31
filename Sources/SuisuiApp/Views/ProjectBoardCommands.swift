@@ -59,6 +59,100 @@ struct SuisuiProjectBoardUndoCommands: Commands {
     }
 }
 
+/// Focused-scene handle for the window's toolbar and File actions. Equality
+/// tracks everything the menu titles and availability depend on.
+struct ProjectBoardWindowCommandActions: Equatable {
+    let viewModelID: ObjectIdentifier
+    let context: ProjectBoardToolbarContext
+    let isSidebarVisible: Bool
+    let isInspectorPresented: Bool
+    let isTerminalPresented: Bool
+    let canSyncGoogleCalendar: Bool
+    let importTasks: @MainActor () -> Void
+    let exportTasks: @MainActor () -> Void
+    let requestGoogleCalendarSync: @MainActor () -> Void
+    let reviewTaskAutomation: @MainActor () -> Void
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.viewModelID == rhs.viewModelID
+            && lhs.context == rhs.context
+            && lhs.isSidebarVisible == rhs.isSidebarVisible
+            && lhs.isInspectorPresented == rhs.isInspectorPresented
+            && lhs.isTerminalPresented == rhs.isTerminalPresented
+            && lhs.canSyncGoogleCalendar == rhs.canSyncGoogleCalendar
+    }
+}
+
+private struct ProjectBoardWindowFocusedValueKey: FocusedValueKey {
+    typealias Value = ProjectBoardWindowCommandActions
+}
+
+extension FocusedValues {
+    var projectBoardWindow: ProjectBoardWindowCommandActions? {
+        get { self[ProjectBoardWindowFocusedValueKey.self] }
+        set { self[ProjectBoardWindowFocusedValueKey.self] = newValue }
+    }
+}
+
+/// Menu-bar home for every toolbar action, so features hidden behind Utilities
+/// or a narrow window stay discoverable. Shortcuts are declared only here.
+///
+/// AppKit keeps the enabled state from the last time a menu was opened, so an
+/// item disabled at launch swallows its shortcut until then. Items with a
+/// shortcut stay enabled and resolve the target board when pressed; the focused
+/// value only supplies titles and the availability of shortcut-free items.
+struct SuisuiProjectBoardWindowCommands: Commands {
+    let isDeveloperModeEnabled: Bool
+    @Environment(\.openWindow) private var openWindow
+    @FocusedValue(\.projectBoardWindow) private var window
+
+    var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button("New Project") { request(.createProject) }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+        }
+
+        CommandGroup(after: .importExport) {
+            Button("Import Tasks") { window?.importTasks() }
+                .disabled(window == nil)
+            Button("Export Tasks") { window?.exportTasks() }
+                .disabled(window == nil)
+            Button("Google Calendar Sync") { window?.requestGoogleCalendarSync() }
+                .disabled(window?.canSyncGoogleCalendar != true)
+            Button("Review Task Automation") { window?.reviewTaskAutomation() }
+                .disabled(window?.context.showsAutomation != true)
+        }
+
+        // `.sidebar` also holds Enter Full Screen, so add before it, never replace it.
+        CommandGroup(before: .sidebar) {
+            Button(window?.isSidebarVisible == false ? "Show Sidebar" : "Hide Sidebar") {
+                request(.toggleSidebar)
+            }
+            .keyboardShortcut("s", modifiers: [.command, .control])
+
+            Button(window?.isInspectorPresented == true ? "Hide Details" : "Show Details") {
+                request(.toggleInspector)
+            }
+            .keyboardShortcut("i", modifiers: [.command, .control])
+
+            if isDeveloperModeEnabled {
+                Button(window?.isTerminalPresented == true ? "Hide Terminal" : "Show Terminal") {
+                    request(.toggleTerminal)
+                }
+                .keyboardShortcut("`", modifiers: [.control])
+            }
+
+            Divider()
+        }
+    }
+
+    private func request(_ action: ProjectBoardShortcutAction) {
+        ProjectBoardSceneCoordinator.shared.requestShortcutOrOpenWindow(action) {
+            openWindow(id: "project-board")
+        }
+    }
+}
+
 extension Notification.Name {
     // .suisuiProjectBoardDidChange moved to SuisuiCore (FirstRunOnboarding.swift)
     // so core store writers can post it without duplicating the raw name.

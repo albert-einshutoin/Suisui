@@ -1735,8 +1735,6 @@
 "Smart Lists" = "スマートリスト";
 "Automation Activity" = "自動化アクティビティ";
 "Choose Schedule, Completed, Automation Activity, or Assistant Queue." = "予定、完了済み、自動化アクティビティ、またはアシスタントキューを選択してください。";
-"Portfolio" = "ポートフォリオ";
-"Projects navigation" = "プロジェクトナビゲーション";
 "Review navigation" = "確認ナビゲーション";
 "Review receipt-derived AI usage and redacted execution history. This audit activity does not change completed task or project state." = "レシートに基づくAI使用量と編集済みの実行履歴を確認します。この監査アクティビティは、タスクやプロジェクトの完了状態を変更しません。";
 "Select Today, Inbox, Projects, or Review." = "今日、インボックス、プロジェクト、または確認を選択します。";
@@ -1801,9 +1799,7 @@
 "Capture with Voice" = "音声でキャプチャ";
 
 /* Today sidebar navigation and quick actions */
-"Add by Voice" = "音声で追加";
 "Block Time" = "時間をブロック";
-"Imports tasks from a local JSON file." = "ローカルのJSONファイルからタスクをインポートします。";
 "Local profile" = "ローカルプロフィール";
 "Navigate work or open a quick action." = "作業画面へ移動するか、クイックアクションを開きます。";
 "Opens the command palette." = "コマンドパレットを開きます。";
@@ -1908,7 +1904,6 @@
 "%d missed" = "期限超過 %d";
 "Choose Project View" = "プロジェクト表示を選択";
 "Choose Review View" = "確認項目を選択";
-"Project Actions" = "プロジェクト操作";
 "Deletes only the currently selected custom smart list." = "現在選択中のカスタムスマートリストのみ削除します。";
 "Hide Archived" = "アーカイブを非表示";
 "Delete Selected Smart List" = "選択中のスマートリストを削除";
@@ -2155,7 +2150,6 @@
 "This item changed in another window. Reload the latest details before saving." = "この項目は別のウィンドウで変更されました。保存前に最新の内容を再読み込みしてください。";
 "Reload latest" = "最新を再読み込み";
 "Choose Review destination." = "レビューの移動先を選択します。";
-"Choose Project destination." = "プロジェクトの移動先を選択します。";
 "This item can no longer be edited. Cancel to keep the latest queue state." = "この項目は編集できなくなりました。キャンセルして最新のキュー状態を維持してください。";
 "This reviewed automation is already in Assistant Queue. Review the existing item before running it." = "このレビュー済み自動化はすでにアシスタントキューにあります。実行前に既存項目を確認してください。";
 
@@ -2466,3 +2460,7 @@
 "Suisui can't recover this value after it is deleted. To use it again, enter it again." = "削除した値はSuisuiから復元できません。再び使うには、もう一度入力してください。";
 "Delete this smart list?" = "このスマートリストを削除しますか?";
 "This removes the smart list “%@”. Tasks are not changed." = "スマートリスト「%@」を削除します。タスクは変更されません。";
+"Hide Terminal" = "ターミナルを非表示";
+"Show Terminal" = "ターミナルを表示";
+"New Project" = "新規プロジェクト";
+"Archived Projects" = "アーカイブ済みプロジェクト";

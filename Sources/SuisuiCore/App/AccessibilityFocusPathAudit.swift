@@ -160,7 +160,6 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
         "inbox-selected-context",
         "inbox-action-grid",
         "work-hub-compact-navigation",
-        "projects-hub-compact-navigation",
         "assistant-queue-workflow"
     ]
 
@@ -188,7 +187,6 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
             "inbox-selected-context": .group,
             "inbox-action-grid": .group,
             "work-hub-compact-navigation": .button,
-            "projects-hub-compact-navigation": .button,
             "assistant-queue-workflow": .group,
             "assistant-queue-approve": .button,
             "assistant-queue-more": .button,
@@ -199,7 +197,6 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
         ],
         requiredHelpNodeIDs: [
             "work-hub-compact-navigation",
-            "projects-hub-compact-navigation",
             "assistant-queue-approve",
             "assistant-queue-more",
             "assistant-queue-edit",
@@ -230,7 +227,6 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
             "inbox-selected-context": .group,
             "inbox-action-grid": .group,
             "work-hub-compact-navigation": .button,
-            "projects-hub-compact-navigation": .button,
             "assistant-queue-workflow": .group,
             "assistant-queue-run": .button,
             "assistant-queue-more": .button,
@@ -241,7 +237,6 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
         ],
         requiredHelpNodeIDs: [
             "work-hub-compact-navigation",
-            "projects-hub-compact-navigation",
             "assistant-queue-run",
             "assistant-queue-more",
             "assistant-queue-edit",
@@ -265,13 +260,11 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
             "inbox-selected-context": .group,
             "inbox-action-grid": .group,
             "work-hub-compact-navigation": .button,
-            "projects-hub-compact-navigation": .button,
             "assistant-queue-workflow": .group,
             "assistant-queue-retry": .button
         ],
         requiredHelpNodeIDs: [
             "work-hub-compact-navigation",
-            "projects-hub-compact-navigation",
             "assistant-queue-retry"
         ],
         dynamicNodeIDGroupAnchor: "assistant-queue-retry"

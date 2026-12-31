@@ -152,9 +152,10 @@ final class AppExperienceSourceTests: XCTestCase {
         )
         XCTAssertTrue(sidebarSource.contains("sidebar-open-search"))
         XCTAssertTrue(sidebarSource.contains("sidebar-quick-add-task"))
-        XCTAssertTrue(sidebarSource.contains("sidebar-quick-add-by-voice"))
+        // Secretary and Utilities already own these; the sidebar must not repeat them.
+        XCTAssertFalse(sidebarSource.contains("sidebar-quick-add-by-voice"))
         XCTAssertTrue(sidebarSource.contains("sidebar-quick-block-time"))
-        XCTAssertTrue(sidebarSource.contains("sidebar-quick-import-tasks"))
+        XCTAssertFalse(sidebarSource.contains("sidebar-quick-import-tasks"))
         XCTAssertTrue(sidebarSource.contains("sidebar-profile"))
         XCTAssertFalse(sidebarSource.contains("sidebar-destination-review"))
     }
@@ -249,7 +250,6 @@ final class AppExperienceSourceTests: XCTestCase {
             "Quick Actions": "Quick Actions",
             "Search": "Search",
             "Completed": "Completed",
-            "Add by Voice": "Add by Voice",
             "Block Time": "Block Time",
             "Navigate secretary, schedule, or work.": "Navigate secretary, schedule, or work.",
             "Opens the command palette.": "Opens the command palette.",
@@ -269,7 +269,6 @@ final class AppExperienceSourceTests: XCTestCase {
             "Quick Actions": "クイックアクション",
             "Search": "検索",
             "Completed": "完了",
-            "Add by Voice": "音声で追加",
             "Block Time": "時間をブロック",
             "Navigate secretary, schedule, or work.":
                 "秘書・予定・仕事へ移動します。",
@@ -427,11 +426,6 @@ final class AppExperienceSourceTests: XCTestCase {
                 "case .blockTime:\n            \"Creates a local schedule draft without writing Calendar.\""
             )
         )
-        XCTAssertTrue(
-            sidebar.contains(
-                "case .importTasks:\n            \"Imports tasks from a local JSON file.\""
-            )
-        )
         for mapping in [
             "case .schedule: localizedDisplay(\"No scheduled items\")",
         ] {
@@ -534,20 +528,11 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertFalse(
             sidebarCall.contains("onOpenVoiceCommand: openVoiceCommandFromBoardContext")
         )
-        XCTAssertTrue(
-            sidebarCall.contains("onAddByVoice: openVoiceCommandFromBoardContext")
-        )
         XCTAssertEqual(
             boardSource.components(
                 separatedBy: "onOpenVoiceCommand: openVoiceCommandFromBoardContext"
             ).count - 1,
             0
-        )
-        XCTAssertEqual(
-            boardSource.components(
-                separatedBy: "onAddByVoice: openVoiceCommandFromBoardContext"
-            ).count - 1,
-            1
         )
     }
 
@@ -776,101 +761,130 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertFalse(block.contains("applyLegacyDestinationWithinScene"))
     }
 
-    func testNestedHubsUseCompactPresentationPolicyAtNarrowWidths() throws {
-        let projects = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardProjectsHubView.swift")
+    func testWorkHubIsTheOnlyNestedNavigationList() throws {
         let work = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift")
 
-        for source in [projects, work] {
-            XCTAssertTrue(source.contains("GeometryReader"))
-            XCTAssertTrue(source.contains("ProjectBoardHubPresentationPolicy.presentation"))
-            XCTAssertTrue(source.contains("case .compact:"))
-            XCTAssertTrue(source.contains("case .wide:"))
+        // A second hub inside Work showed Smart Lists twice and added a third column.
+        XCTAssertFalse(
+            FileManager.default.fileExists(
+                atPath: packageRoot()
+                    .appendingPathComponent("Sources/SuisuiApp/Views/ProjectBoardProjectsHubView.swift")
+                    .path
+            )
+        )
+        XCTAssertFalse(try readProjectBoardShellImplementation().contains("ProjectBoardProjectsHubView("))
+        XCTAssertTrue(work.contains("ProjectBoardHubPresentationPolicy.presentation"))
+        XCTAssertTrue(work.contains("case .compact:"))
+        XCTAssertTrue(work.contains("case .wide:"))
+        XCTAssertTrue(work.contains("DisclosureGroup(isExpanded: $isProjectsExpanded)"))
+        XCTAssertTrue(work.contains("@State private var isProjectsExpanded = false"))
+        for identifier in [
+            "work-hub-projects", "work-hub-projects-completed", "work-hub-projects-archived",
+            "work-hub-smart-lists", "work-destination-today", "work-destination-inbox",
+            "work-destination-projects", "work-destination-completed", "work-destination-pending-actions",
+        ] {
+            XCTAssertTrue(work.contains(identifier), identifier)
         }
-        XCTAssertTrue(projects.contains("projects-hub-compact-navigation"))
-        XCTAssertTrue(work.contains("work-hub-compact-navigation"))
-        XCTAssertTrue(work.contains("work-destination-pending-actions"))
+        XCTAssertFalse(work.contains("review-destination-automation-activity"))
     }
 
-    func testCompactProjectsHubPreservesWideNavigationAndActionParity() throws {
-        let source = try readPackageFile(
-            "Sources/SuisuiApp/Views/ProjectBoardProjectsHubView.swift"
-        )
-        let start = try XCTUnwrap(source.range(of: "private var compactNavigation: some View"))
-        let end = try XCTUnwrap(
-            source.range(
-                of: "private var selectedCustomSmartList:",
-                range: start.lowerBound..<source.endIndex
-            )
-        )
-        let block = String(source[start.lowerBound..<end.lowerBound])
-
-        XCTAssertTrue(block.contains("route = .primary(.projects)"))
-        XCTAssertTrue(block.contains("ForEach(smartLists)"))
-        XCTAssertTrue(block.contains("route = .smartList(smartList.id)"))
-        XCTAssertTrue(block.contains("ForEach(activeProjects)"))
-        XCTAssertTrue(block.contains("ForEach(completedProjects)"))
-        XCTAssertTrue(block.contains("if showsArchivedProjects,"))
-        XCTAssertTrue(block.contains("ForEach(archivedProjects)"))
-        XCTAssertTrue(block.contains("onCreateSmartList"))
-        XCTAssertTrue(block.contains("onToggleArchivedProjects"))
-        XCTAssertTrue(block.contains("\"Hide Archived\" : \"Show Archived\""))
-        XCTAssertTrue(block.contains("onCreateProject"))
-        XCTAssertTrue(block.contains("if let selectedCustomSmartList"))
-        XCTAssertTrue(block.contains("onDeleteSmartList(selectedCustomSmartList)"))
-        XCTAssertTrue(block.contains("role: .destructive"))
-        XCTAssertTrue(block.contains("Delete Selected Smart List"))
-        XCTAssertTrue(block.contains("projects-hub-compact-new-smart-list"))
-        XCTAssertTrue(block.contains("projects-hub-compact-toggle-archived"))
-        XCTAssertTrue(block.contains("projects-hub-compact-delete-smart-list"))
-        XCTAssertTrue(block.contains("projects-hub-compact-add-project"))
-    }
-
-    func testCompactHubLabelsPreserveDestinationParity() throws {
-        let work = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift")
-        let projects = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardProjectsHubView.swift")
-
-        let workCompactStart = try XCTUnwrap(work.range(of: "private var compactNavigation"))
-        let workCompactEnd = try XCTUnwrap(
-            work.range(of: "private func compactDestination", range: workCompactStart.upperBound..<work.endIndex)
-        )
-        let workCompact = String(work[workCompactStart.lowerBound..<workCompactEnd.lowerBound])
-        let projectsCompactStart = try XCTUnwrap(
-            projects.range(of: "private var compactNavigation")
-        )
-        let projectsCompactEnd = try XCTUnwrap(
-            projects.range(
-                of: "private var selectedCustomSmartList",
-                range: projectsCompactStart.upperBound..<projects.endIndex
-            )
-        )
-        let projectsCompact = String(
-            projects[projectsCompactStart.lowerBound..<projectsCompactEnd.lowerBound]
-        )
-
-        XCTAssertTrue(
-            projectsCompact.contains("ProjectBoardCompactNavigationPresentation.projects(")
-        )
-        XCTAssertTrue(projectsCompact.contains("compactLabel(presentation)"))
-        XCTAssertTrue(projectsCompact.contains("case .localized"))
-        XCTAssertTrue(projectsCompact.contains("case .verbatim"))
-        XCTAssertTrue(workCompact.contains(".help(\"Choose Work destination.\")"))
-        XCTAssertTrue(projectsCompact.contains(".help(\"Choose Project destination.\")"))
-        XCTAssertFalse(projectsCompact.contains("Label(\"Choose Project View\""))
-        XCTAssertTrue(work.contains("Pending Actions"))
-        XCTAssertTrue(work.contains("work-destination-completed"))
-    }
-
-    func testCompactWorkBadgeBelongsOnlyToPendingActions() throws {
+    func testCompactWorkMenuKeepsWideNavigationParity() throws {
         let source = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift")
         let start = try XCTUnwrap(source.range(of: "private var compactNavigation: some View"))
         let end = try XCTUnwrap(source.range(of: "private func workRow("))
         let compact = String(source[start.lowerBound..<end.lowerBound])
 
-        XCTAssertTrue(compact.contains("if selectedWorkRoute == .review(.assistantQueue), assistantQueueCount > 0 {"))
-        XCTAssertTrue(compact.contains(".accessibilityLabel("))
-        XCTAssertTrue(compact.contains("localizedCount("))
-        XCTAssertTrue(compact.contains("one: \"%d item needs attention\""))
-        XCTAssertTrue(compact.contains("other: \"%d items need attention\""))
+        for fragment in [
+            "compactDestination(.primary(.projects)",
+            "compactProjects(activeProjects)",
+            "compactProjects(completedProjects)",
+            "compactProjects(archivedProjects)",
+            "ForEach(smartLists)",
+            "route = .smartList(smartList.id)",
+            "onCreateSmartList",
+            "onToggleArchivedProjects",
+            "\"Hide Archived\" : \"Show Archived\"",
+            "addProjectButton",
+            "if let selectedCustomSmartList",
+            "onDeleteSmartList(selectedCustomSmartList)",
+            "role: .destructive",
+            "ProjectBoardCompactNavigationPresentation.work(",
+            "case .localized",
+            "case .verbatim",
+            ".help(\"Choose Work destination.\")",
+            "work-hub-compact-navigation",
+            ".badge(assistantQueueCount)",
+        ] {
+            XCTAssertTrue(compact.contains(fragment), fragment)
+        }
+    }
+
+    func testSidebarSymbolsBelongOnlyToTheirToggles() throws {
+        let views = packageRoot().appendingPathComponent("Sources/SuisuiApp/Views")
+        var owners: [String: [String]] = [:]
+        for file in try FileManager.default.contentsOfDirectory(atPath: views.path) where file.hasSuffix(".swift") {
+            let source = try String(contentsOf: views.appendingPathComponent(file), encoding: .utf8)
+            for symbol in ["sidebar.left", "sidebar.right", "sidebar.trailing"]
+            where source.contains("\"\(symbol)\"") {
+                owners[symbol, default: []].append(file)
+            }
+        }
+
+        // Launch Recovery replaces the whole window, so its toggle never sits beside the board's.
+        XCTAssertEqual(
+            owners["sidebar.left"]?.sorted(),
+            ["ProjectBoardLaunchRecoveryViews.swift", "ProjectBoardToolbarContent.swift"]
+        )
+        XCTAssertNil(owners["sidebar.right"])
+        XCTAssertEqual(owners["sidebar.trailing"], ["ProjectBoardToolbarContent.swift"])
+    }
+
+    func testEveryToolbarActionIsAlsoReachableFromTheMenuBar() throws {
+        let commands = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardCommands.swift")
+        let app = try readPackageFile("Sources/SuisuiApp/SuisuiApp.swift")
+        let board = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardView.swift")
+        let toolbar = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardToolbarContent.swift")
+
+        XCTAssertTrue(app.contains("SuisuiProjectBoardWindowCommands(isDeveloperModeEnabled:"))
+        XCTAssertTrue(board.contains(".focusedSceneValue(\\.projectBoardWindow,"))
+        // `.sidebar` also owns Enter Full Screen, so replacing that group would remove it.
+        XCTAssertTrue(commands.contains("CommandGroup(before: .sidebar)"))
+        XCTAssertFalse(commands.contains("CommandGroup(replacing: .sidebar)"))
+        for title in [
+            "Hide Sidebar", "Show Sidebar", "Hide Details", "Show Details", "Hide Terminal", "Show Terminal",
+            "New Project", "Import Tasks", "Export Tasks", "Google Calendar Sync", "Review Task Automation",
+        ] {
+            XCTAssertTrue(commands.contains("\"\(title)\""), title)
+        }
+        XCTAssertTrue(commands.contains(".keyboardShortcut(\"s\", modifiers: [.command, .control])"))
+        XCTAssertTrue(commands.contains(".keyboardShortcut(\"i\", modifiers: [.command, .control])"))
+        XCTAssertTrue(commands.contains(".keyboardShortcut(\"n\", modifiers: [.command, .shift])"))
+        XCTAssertTrue(commands.contains(".keyboardShortcut(\"`\", modifiers: [.control])"))
+        // A disabled item swallows its shortcut until the menu is next opened.
+        for item in commands.components(separatedBy: ".keyboardShortcut(").dropFirst() {
+            let nextModifier = item.split(separator: "\n").dropFirst().first ?? ""
+            XCTAssertFalse(nextModifier.contains(".disabled("), String(item.prefix(40)))
+        }
+        // One owner per shortcut: a second registration makes the key ambiguous.
+        XCTAssertFalse(toolbar.contains(".keyboardShortcut("))
+        // The toggle must stay in one place on every destination, Inbox included.
+        XCTAssertFalse(board.contains("for: .windowToolbar"))
+    }
+
+    func testPrimaryDestinationsHaveOneShortcutEachAndWorkWithoutAWindow() throws {
+        let app = try readPackageFile("Sources/SuisuiApp/SuisuiApp.swift")
+        let start = try XCTUnwrap(app.range(of: "private struct SuisuiWindowCommands: Commands"))
+        let end = try XCTUnwrap(app.range(of: "private struct ProjectBoardWindowRootView: View"))
+        let commands = String(app[start.lowerBound..<end.lowerBound])
+
+        XCTAssertFalse(commands.contains(".keyboardShortcut(\"0\""))
+        XCTAssertFalse(commands.contains(".keyboardShortcut(\"v\""))
+        for title in ["Secretary", "Schedule", "Work"] {
+            XCTAssertEqual(commands.components(separatedBy: "localizedDisplay(\"\(title)\")").count - 1, 1, title)
+        }
+        XCTAssertTrue(commands.contains("openInActiveSceneOrRequestNew(route: route)"))
+        // A disabled item swallows its shortcut until the menu is next opened.
+        XCTAssertFalse(commands.contains(".disabled("))
     }
 
     func testWorkPreservesReceiptHistoryAndCompactSmartListDeletion() throws {
@@ -883,27 +897,6 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(hub.contains("onDeleteSmartList(selectedCustomSmartList)"))
         XCTAssertTrue(board.contains("ProjectWorkflowAutomationActivityView(viewModel: viewModel, appSettings: appSettings())"))
         XCTAssertFalse(board.contains("case .primary(.review), .review(.automationActivity):"))
-    }
-
-    func testWorkHubExposesRelocatedDestinations() throws {
-        let projectsSource = try readPackageFile(
-            "Sources/SuisuiApp/Views/ProjectBoardProjectsHubView.swift"
-        )
-        let workSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift")
-
-        XCTAssertTrue(projectsSource.contains("projects-hub-portfolio"))
-        XCTAssertTrue(projectsSource.contains("projects-hub-smart-lists"))
-        XCTAssertTrue(projectsSource.contains("projects-hub-active"))
-        XCTAssertTrue(projectsSource.contains("projects-hub-completed"))
-        XCTAssertTrue(projectsSource.contains("projects-hub-archived"))
-
-        XCTAssertTrue(workSource.contains("work-hub"))
-        XCTAssertTrue(workSource.contains("work-destination-today"))
-        XCTAssertTrue(workSource.contains("work-destination-inbox"))
-        XCTAssertTrue(workSource.contains("work-destination-projects"))
-        XCTAssertTrue(workSource.contains("work-destination-completed"))
-        XCTAssertTrue(workSource.contains("work-destination-pending-actions"))
-        XCTAssertFalse(workSource.contains("review-destination-automation-activity"))
     }
 
     func testEvidenceRouteOverrideRemainsProcessLocalWhileNavigationStaysTyped() throws {
@@ -1540,8 +1533,7 @@ final class AppExperienceSourceTests: XCTestCase {
             "Transcript pending",
             "AI interpreted",
             "More Assistant Queue actions",
-            "Choose Review destination.",
-            "Choose Project destination."
+            "Choose Review destination."
         ]
 
         for key in keys {
@@ -1608,7 +1600,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(persistenceSource.contains("case .projects:"))
         XCTAssertTrue(persistenceSource.contains("return \"projects\""))
         XCTAssertTrue(boardSource.contains("work-destination-projects"))
-        XCTAssertTrue(boardSource.contains(".tag(BoardRoute.primary(.projects))"))
+        XCTAssertTrue(boardSource.contains("workRow(.primary(.projects), title: \"Projects\", systemImage: \"folder\")"))
         XCTAssertTrue(boardSource.contains("ProjectsPortfolioOverview("))
         XCTAssertTrue(boardSource.contains(".tag(BoardRoute.project(project.id))"))
         XCTAssertTrue(boardSource.contains("case .project(let projectID):"))
@@ -2048,7 +2040,7 @@ final class AppExperienceSourceTests: XCTestCase {
         let doneSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectWorkflowDoneView.swift")
         let voiceSource = try readPackageFile("Sources/SuisuiApp/Views/VoiceCaptureView.swift")
         let commandPaletteSource = try readPackageFile("Sources/SuisuiApp/Views/CommandPaletteView.swift")
-        let projectsHubSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardProjectsHubView.swift")
+        let workHubSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift")
         let boardDetailSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardDetailViews.swift")
 
         XCTAssertTrue(settingsSource.contains("Image(systemName: row.state.systemImage)"))
@@ -2062,7 +2054,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(voiceSource.contains("SuisuiMotion.animation"))
         XCTAssertTrue(voiceSource.contains("Image(systemName: stateSystemImage)"))
         XCTAssertTrue(commandPaletteSource.contains(".accessibilityAddTraits(isSelected ? .isSelected : [])"))
-        XCTAssertTrue(projectsHubSource.contains(".accessibilityAddTraits(isSelected ? .isSelected : [])"))
+        XCTAssertTrue(workHubSource.contains(".accessibilityAddTraits(isSelected ? .isSelected : [])"))
         XCTAssertTrue(boardDetailSource.contains("@Environment(\\.accessibilityReduceMotion) private var reduceMotion"))
         XCTAssertTrue(boardDetailSource.contains("reduceMotion ? nil : .snappy(duration: 0.16)"))
         XCTAssertTrue(boardDetailSource.contains("GridItem(.adaptive(minimum: 220, maximum: 340), spacing: 12)"))
@@ -3285,7 +3277,11 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(boardSource.contains("workingDirectory: terminalWorkingDirectory"))
         XCTAssertTrue(toolbarSource.contains(".accessibilityIdentifier(\"project-board-terminal-toggle\")"))
         XCTAssertTrue(toolbarSource.contains("if context.showsDeveloperTerminal"))
-        XCTAssertTrue(toolbarSource.contains(".keyboardShortcut(\"`\", modifiers: [.control])"))
+        // The menu bar owns the shortcut, so it also works while Utilities is closed.
+        XCTAssertTrue(
+            try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardCommands.swift")
+                .contains(".keyboardShortcut(\"`\", modifiers: [.control])")
+        )
         XCTAssertTrue(policySource.contains("isDeveloperModeEnabled && routeKind == .project"))
         XCTAssertTrue(boardSource.contains("appSettings().defaultWorkspacePath?.trimmingCharacters(in: .whitespacesAndNewlines)"))
         let terminalButtonStart = try XCTUnwrap(toolbarSource.range(of: "if context.showsDeveloperTerminal"))
@@ -3363,12 +3359,12 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(settingsCommand.contains("openInActiveSceneOrRequestNew(route: .settings)"))
         XCTAssertTrue(settingsCommand.contains(".keyboardShortcut(\",\", modifiers: [.command])"))
 
-        let addProjectButton = try sourceBlock(
-            in: boardSource,
-            from: "Button(action: onCreateProject)",
-            to: ".accessibilityIdentifier(\"project-board-add-project\")"
+        let newProjectCommand = try sourceBlock(
+            in: readPackageFile("Sources/SuisuiApp/Views/ProjectBoardCommands.swift"),
+            from: "Button(\"New Project\")",
+            to: ".disabled(window == nil)"
         )
-        XCTAssertTrue(addProjectButton.contains(".keyboardShortcut(\"n\", modifiers: [.command, .shift])"))
+        XCTAssertTrue(newProjectCommand.contains(".keyboardShortcut(\"n\", modifiers: [.command, .shift])"))
 
         let addTaskButton = try sourceBlock(
             in: boardSource,
@@ -3631,9 +3627,8 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertFalse(sidebarSource.contains("sidebar-destination-catch-up"))
         XCTAssertFalse(sidebarSource.contains("sidebar-destination-assistant-queue"))
         let projectsSource = try readPackageFile(
-            "Sources/SuisuiApp/Views/ProjectBoardProjectsHubView.swift"
+            "Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift"
         )
-        XCTAssertTrue(projectsSource.contains(".tag(BoardRoute.primary(.projects))"))
         XCTAssertTrue(projectsSource.contains(".tag(BoardRoute.project(project.id))"))
         XCTAssertTrue(projectsSource.contains("Label(\"Add Project\", systemImage: \"folder.badge.plus\")"))
         XCTAssertTrue(projectsSource.contains("\"Show Archived\""))
@@ -3649,7 +3644,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertFalse(boardSource.contains("ProjectBoardKeyboardShortcutBridge"))
         XCTAssertTrue(boardSource.contains(".suisuiProjectBoardShortcutRequested"))
         XCTAssertTrue(appSource.contains("@ObservedObject private var projectBoardSceneCoordinator"))
-        XCTAssertTrue(appSource.contains("projectBoardSceneCoordinator.requestShortcut(.commandPalette)"))
+        XCTAssertTrue(appSource.contains("projectBoardSceneCoordinator.requestShortcutOrOpenWindow(.commandPalette)"))
         XCTAssertTrue(appSource.contains("CommandMenu(localizedDisplay(\"Primary navigation\"))"))
         XCTAssertFalse(appSource.contains("CommandMenu(\"Navigate\")"))
         for title in ["Search", "Secretary", "Schedule", "Work"] {

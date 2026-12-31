@@ -93,7 +93,6 @@ struct ProjectBoardToolbarContent: ToolbarContent {
                     Button(action: onToggleTerminal) {
                         Label("Terminal", systemImage: "terminal")
                     }
-                    .keyboardShortcut("`", modifiers: [.control])
                     .accessibilityIdentifier("project-board-terminal-toggle")
                 }
             } label: {

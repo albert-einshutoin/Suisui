@@ -124,7 +124,7 @@ struct SettingsOverviewFeatureView: View {
     @ViewBuilder
     private var overviewDetailRail: some View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
-            Label("Selected readiness", systemImage: "sidebar.right")
+            Label("Selected readiness", systemImage: "checkmark.seal")
                 .font(SuisuiTypography.sectionTitle)
 
             if let selectedRow {

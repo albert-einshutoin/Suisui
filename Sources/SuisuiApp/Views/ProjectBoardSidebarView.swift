@@ -8,25 +8,30 @@ struct ProjectBoardSidebarCounts: Equatable {
     let projects: Int
     let schedule: Int
     let completed: Int
+    let needsAttention: Int
 
     init(
         today: Int,
         inbox: Int,
         projects: Int,
         schedule: Int,
-        completed: Int
+        completed: Int,
+        needsAttention: Int
     ) {
         self.today = today
         self.inbox = inbox
         self.projects = projects
         self.schedule = schedule
         self.completed = completed
+        self.needsAttention = needsAttention
     }
 
     func count(for itemID: ProjectBoardSidebarItemID) -> Int? {
         switch itemID {
         case .schedule: schedule
-        case .secretary, .work, .settings: nil
+        // Approvals live inside Work, so their count has to be visible before Work opens.
+        case .work: needsAttention
+        case .secretary, .settings: nil
         }
     }
 }
@@ -38,9 +43,7 @@ struct ProjectBoardSidebarView: View {
     private let planLabel: String?
     private let onOpenSearch: () -> Void
     private let onAddTask: () -> Void
-    private let onAddByVoice: () -> Void
     private let onBlockTime: () -> Void
-    private let onImportTasks: () -> Void
 
     init(
         route: Binding<BoardRoute>,
@@ -49,9 +52,7 @@ struct ProjectBoardSidebarView: View {
         planLabel: String? = nil,
         onOpenSearch: @escaping () -> Void,
         onAddTask: @escaping () -> Void,
-        onAddByVoice: @escaping () -> Void,
-        onBlockTime: @escaping () -> Void,
-        onImportTasks: @escaping () -> Void
+        onBlockTime: @escaping () -> Void
     ) {
         _route = route
         self.counts = counts
@@ -59,9 +60,7 @@ struct ProjectBoardSidebarView: View {
         self.planLabel = planLabel
         self.onOpenSearch = onOpenSearch
         self.onAddTask = onAddTask
-        self.onAddByVoice = onAddByVoice
         self.onBlockTime = onBlockTime
-        self.onImportTasks = onImportTasks
     }
 
     private var resolvedProfileDisplayName: String {
@@ -129,9 +128,7 @@ struct ProjectBoardSidebarView: View {
                         .foregroundStyle(.secondary)
 
                     quickAction(.addTask, handler: onAddTask)
-                    quickAction(.addByVoice, handler: onAddByVoice)
                     quickAction(.blockTime, handler: onBlockTime)
-                    quickAction(.importTasks, handler: onImportTasks)
                 }
                 .padding(SuisuiSpacing.sm)
                 .suisuiLiquidGlassControlSurface(cornerRadius: 12)
@@ -307,6 +304,9 @@ struct ProjectBoardSidebarView: View {
             case .secretary, .work, .settings: ""
             }
         }
+        if itemID == .work {
+            return localizedCount(count, one: "%d item needs attention", other: "%d items need attention")
+        }
         return localizedCount(count, one: "%d item", other: "%d items")
     }
 
@@ -316,12 +316,8 @@ struct ProjectBoardSidebarView: View {
         switch action {
         case .addTask:
             "Opens the inline composer for a new local task."
-        case .addByVoice:
-            "Opens Secretary."
         case .blockTime:
             "Creates a local schedule draft without writing Calendar."
-        case .importTasks:
-            "Imports tasks from a local JSON file."
         }
     }
 
@@ -339,9 +335,7 @@ struct ProjectBoardSidebarView: View {
     ) -> String {
         switch action {
         case .addTask: "sidebar-quick-add-task"
-        case .addByVoice: "sidebar-quick-add-by-voice"
         case .blockTime: "sidebar-quick-block-time"
-        case .importTasks: "sidebar-quick-import-tasks"
         }
     }
 }

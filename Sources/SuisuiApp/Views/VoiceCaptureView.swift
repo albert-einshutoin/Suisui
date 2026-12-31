@@ -1290,7 +1290,7 @@ private struct VoiceQuickCommandContextRail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
-            Label("Context", systemImage: "sidebar.right")
+            Label("Context", systemImage: "list.bullet.rectangle")
                 .font(SuisuiTypography.sectionTitle)
 
             contextChip(title: destinationTitle, systemImage: "mappin.and.ellipse")

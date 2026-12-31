@@ -228,12 +228,10 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
     func testCustomSmartListDeleteAsksFirstFromEveryTrigger() throws {
         let board = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardView.swift")
         let work = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift")
-        let projects = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardProjectsHubView.swift")
 
-        // Both hubs route every Delete Smart List item through onDeleteSmartList.
+        // The wide list and the compact menu both route Delete Smart List through onDeleteSmartList.
         XCTAssertEqual(occurrences(of: "onDeleteSmartList(", in: work), 2)
-        XCTAssertEqual(occurrences(of: "onDeleteSmartList(", in: projects), 2)
-        XCTAssertEqual(occurrences(of: "onDeleteSmartList: requestSmartListDeletion", in: board), 2)
+        XCTAssertEqual(occurrences(of: "onDeleteSmartList: requestSmartListDeletion", in: board), 1)
         XCTAssertFalse(board.contains("onDeleteSmartList: deleteSmartList"))
         let request = try slice(board, from: "private func requestSmartListDeletion(", to: "private func deleteSmartList(")
         XCTAssertTrue(request.contains("pendingSmartListDeletion = smartList"))

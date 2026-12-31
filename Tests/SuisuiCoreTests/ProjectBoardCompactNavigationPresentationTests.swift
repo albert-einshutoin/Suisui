@@ -2,111 +2,32 @@
 import XCTest
 
 final class ProjectBoardCompactNavigationPresentationTests: XCTestCase {
-    private let reviewLabelsByDestination: [ReviewRoute: String] = [
-        .schedule: "Schedule",
-        .completed: "Completed",
-        .automationActivity: "Automation Activity",
-        .assistantQueue: "Pending Actions",
-    ]
-
-    func testReviewFixtureCoversEveryDestination() {
-        XCTAssertEqual(reviewLabelsByDestination.count, ReviewRoute.allCases.count)
-        XCTAssertEqual(Set(reviewLabelsByDestination.keys), Set(ReviewRoute.allCases))
-    }
-
-    func testReviewMapsEveryReviewDestinationToItsLocalizedLabel() throws {
-        for destination in ReviewRoute.allCases {
-            let expectedLabel = try XCTUnwrap(reviewLabelsByDestination[destination])
-
-            XCTAssertEqual(
-                ProjectBoardCompactNavigationPresentation.review(
-                    route: .review(destination),
-                    assistantQueueCount: 0
-                ),
-                ProjectBoardCompactNavigationPresentation(
-                    label: .localized(expectedLabel)
-                )
-            )
-        }
-    }
-
-    func testReviewPrimaryRouteUsesLocalizedReviewLabel() {
-        XCTAssertEqual(
-            ProjectBoardCompactNavigationPresentation.review(
-                route: .primary(.review),
-                assistantQueueCount: 0
-            ),
-            ProjectBoardCompactNavigationPresentation(
-                label: .localized("Review")
-            )
-        )
-    }
-
-    func testReviewShowsPositiveAssistantQueueBadge() {
-        XCTAssertEqual(
-            ProjectBoardCompactNavigationPresentation.review(
-                route: .review(.assistantQueue),
-                assistantQueueCount: 3
-            ),
-            ProjectBoardCompactNavigationPresentation(
-                label: .localized("Pending Actions"),
-                badgeCount: 3
-            )
-        )
-    }
-
-    func testReviewHidesZeroAndNegativeAssistantQueueBadges() {
-        for count in [0, -1, -20] {
-            XCTAssertNil(
-                ProjectBoardCompactNavigationPresentation.review(
-                    route: .review(.assistantQueue),
-                    assistantQueueCount: count
-                ).badgeCount
-            )
-        }
-    }
-
-    func testReviewFallbackRoutesUseReviewWithoutBadge() {
-        let fallbackRoutes: [BoardRoute] = [
-            .primary(.today),
-            .primary(.inbox),
-            .primary(.projects),
-            .project(42),
-            .smartList("custom"),
-            .settings,
+    func testFixedDestinationsUseTheSameNamesAsTheWideList() {
+        let expected: [(BoardRoute, String)] = [
+            (.primary(.today), "Today"),
+            (.primary(.inbox), "Inbox"),
+            (.primary(.projects), "Projects"),
+            (.primary(.review), "Pending Actions"),
+            (.review(.completed), "Completed"),
+            (.review(.automationActivity), "Automation Activity"),
+            (.review(.assistantQueue), "Pending Actions"),
+            (.review(.schedule), "Work"),
+            (.settings, "Work"),
+            (.voiceCommand, "Work"),
         ]
-
-        for route in fallbackRoutes {
+        for (route, name) in expected {
             XCTAssertEqual(
-                ProjectBoardCompactNavigationPresentation.review(
-                    route: route,
-                    assistantQueueCount: 9
-                ),
-                ProjectBoardCompactNavigationPresentation(
-                    label: .localized("Review")
-                )
+                ProjectBoardCompactNavigationPresentation.work(route: route, projects: [], smartLists: []),
+                ProjectBoardCompactNavigationPresentation(label: .localized(name))
             )
         }
-    }
-
-    func testProjectsPrimaryRouteUsesLocalizedPortfolioLabel() {
-        XCTAssertEqual(
-            ProjectBoardCompactNavigationPresentation.projects(
-                route: .primary(.projects),
-                projects: [],
-                smartLists: []
-            ),
-            ProjectBoardCompactNavigationPresentation(
-                label: .localized("Portfolio")
-            )
-        )
     }
 
     func testProjectsUsesExactVerbatimProjectTitleWhenFound() {
         let project = makeProject(id: 42, title: "  発売準備 🚀  ")
 
         XCTAssertEqual(
-            ProjectBoardCompactNavigationPresentation.projects(
+            ProjectBoardCompactNavigationPresentation.work(
                 route: .project(42),
                 projects: [project],
                 smartLists: []
@@ -119,7 +40,7 @@ final class ProjectBoardCompactNavigationPresentationTests: XCTestCase {
 
     func testProjectsUsesLocalizedProjectNotFoundWhenProjectIsMissing() {
         XCTAssertEqual(
-            ProjectBoardCompactNavigationPresentation.projects(
+            ProjectBoardCompactNavigationPresentation.work(
                 route: .project(404),
                 projects: [makeProject(id: 42, title: "Launch")],
                 smartLists: []
@@ -132,7 +53,7 @@ final class ProjectBoardCompactNavigationPresentationTests: XCTestCase {
 
     func testProjectsUsesFirstProjectWhenIDsAreDuplicated() {
         XCTAssertEqual(
-            ProjectBoardCompactNavigationPresentation.projects(
+            ProjectBoardCompactNavigationPresentation.work(
                 route: .project(42),
                 projects: [
                     makeProject(id: 42, title: "First project"),
@@ -150,7 +71,7 @@ final class ProjectBoardCompactNavigationPresentationTests: XCTestCase {
         let preset = SmartList.presets[0]
 
         XCTAssertEqual(
-            ProjectBoardCompactNavigationPresentation.projects(
+            ProjectBoardCompactNavigationPresentation.work(
                 route: .smartList(preset.id),
                 projects: [],
                 smartLists: [preset]
@@ -169,7 +90,7 @@ final class ProjectBoardCompactNavigationPresentationTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            ProjectBoardCompactNavigationPresentation.projects(
+            ProjectBoardCompactNavigationPresentation.work(
                 route: .smartList(custom.id),
                 projects: [],
                 smartLists: [custom]
@@ -182,7 +103,7 @@ final class ProjectBoardCompactNavigationPresentationTests: XCTestCase {
 
     func testProjectsUsesLocalizedSmartListNotFoundWhenSmartListIsMissing() {
         XCTAssertEqual(
-            ProjectBoardCompactNavigationPresentation.projects(
+            ProjectBoardCompactNavigationPresentation.work(
                 route: .smartList("missing"),
                 projects: [],
                 smartLists: []
@@ -208,7 +129,7 @@ final class ProjectBoardCompactNavigationPresentationTests: XCTestCase {
         ]
 
         XCTAssertEqual(
-            ProjectBoardCompactNavigationPresentation.projects(
+            ProjectBoardCompactNavigationPresentation.work(
                 route: .smartList("duplicate"),
                 projects: [],
                 smartLists: smartLists
@@ -217,32 +138,6 @@ final class ProjectBoardCompactNavigationPresentationTests: XCTestCase {
                 label: .verbatim("First smart list")
             )
         )
-    }
-
-    func testProjectsFallbackRoutesUseLocalizedProjectNotFound() {
-        let fallbackRoutes: [BoardRoute] = [
-            .primary(.today),
-            .primary(.inbox),
-            .primary(.review),
-            .review(.schedule),
-            .review(.completed),
-            .review(.automationActivity),
-            .review(.assistantQueue),
-            .settings,
-        ]
-
-        for route in fallbackRoutes {
-            XCTAssertEqual(
-                ProjectBoardCompactNavigationPresentation.projects(
-                    route: route,
-                    projects: [],
-                    smartLists: []
-                ),
-                ProjectBoardCompactNavigationPresentation(
-                    label: .localized("Project Not Found")
-                )
-            )
-        }
     }
 
     private func makeProject(id: Int64, title: String) -> ProjectBoardProject {

@@ -848,12 +848,6 @@ final class SuisuiHarnessTests: XCTestCase {
                 label: "Work view chooser",
                 help: "Choose Work destination."
             ),
-            node(
-                "projects-hub-compact-navigation",
-                role: .button,
-                label: "Project view chooser",
-                help: "Choose Project destination."
-            ),
             node("assistant-queue-workflow", role: .group, label: "Assistant Queue"),
             node(
                 primaryID,

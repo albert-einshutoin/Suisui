@@ -1753,8 +1753,6 @@
 "Smart Lists" = "Smart Lists";
 "Automation Activity" = "Automation Activity";
 "Choose Schedule, Completed, Automation Activity, or Assistant Queue." = "Choose Schedule, Completed, Automation Activity, or Assistant Queue.";
-"Portfolio" = "Portfolio";
-"Projects navigation" = "Projects navigation";
 "Review navigation" = "Review navigation";
 "Review receipt-derived AI usage and redacted execution history. This audit activity does not change completed task or project state." = "Review receipt-derived AI usage and redacted execution history. This audit activity does not change completed task or project state.";
 "Select Today, Inbox, Projects, or Review." = "Select Today, Inbox, Projects, or Review.";
@@ -1819,9 +1817,7 @@
 "Capture with Voice" = "Capture with Voice";
 
 /* Today sidebar navigation and quick actions */
-"Add by Voice" = "Add by Voice";
 "Block Time" = "Block Time";
-"Imports tasks from a local JSON file." = "Imports tasks from a local JSON file.";
 "Local profile" = "Local profile";
 "Navigate work or open a quick action." = "Navigate work or open a quick action.";
 "Opens the command palette." = "Opens the command palette.";
@@ -1926,7 +1922,6 @@
 "%d missed" = "%d missed";
 "Choose Project View" = "Choose Project View";
 "Choose Review View" = "Choose Review View";
-"Project Actions" = "Project Actions";
 "Deletes only the currently selected custom smart list." = "Deletes only the currently selected custom smart list.";
 "Hide Archived" = "Hide Archived";
 "Delete Selected Smart List" = "Delete Selected Smart List";
@@ -2155,7 +2150,6 @@
 "This item changed in another window. Reload the latest details before saving." = "This item changed in another window. Reload the latest details before saving.";
 "Reload latest" = "Reload latest";
 "Choose Review destination." = "Choose Review destination.";
-"Choose Project destination." = "Choose Project destination.";
 "This item can no longer be edited. Cancel to keep the latest queue state." = "This item can no longer be edited. Cancel to keep the latest queue state.";
 "This reviewed automation is already in Assistant Queue. Review the existing item before running it." = "This reviewed automation is already in Assistant Queue. Review the existing item before running it.";
 
@@ -2466,3 +2460,7 @@
 "Suisui can't recover this value after it is deleted. To use it again, enter it again." = "Suisui can't recover this value after it is deleted. To use it again, enter it again.";
 "Delete this smart list?" = "Delete this smart list?";
 "This removes the smart list “%@”. Tasks are not changed." = "This removes the smart list “%@”. Tasks are not changed.";
+"Hide Terminal" = "Hide Terminal";
+"Show Terminal" = "Show Terminal";
+"New Project" = "New Project";
+"Archived Projects" = "Archived Projects";
