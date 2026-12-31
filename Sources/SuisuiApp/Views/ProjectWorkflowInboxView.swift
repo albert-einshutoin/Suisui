@@ -122,10 +122,13 @@ struct InboxWorkflowView: View {
                         VStack(alignment: .leading, spacing: 14) {
                             inboxHeader(referenceContentTopPadding: 10)
                                 .padding(.horizontal, 18)
-                                .padding(.top, -12)
+                                // The shared Work Hub bar sits directly above this view,
+                                // so a negative inset would draw the header over it.
+                                .padding(.top, 18)
                             HStack(alignment: .top, spacing: CGFloat(CockpitLayoutPolicy.splitSpacing)) {
                                 inboxTaskList()
                                     .padding(.leading, 18)
+                                    .padding(.bottom, 18)
                                     .cockpitSplitPrimaryColumn()
                                 InboxTriageRail(
                                     task: viewModel.selectedTask,
@@ -140,11 +143,10 @@ struct InboxWorkflowView: View {
                                 .padding(.trailing, 18)
                                 .padding(.bottom, 18)
                             }
-                            .frame(
-                                width: layoutWidth,
-                                height: max(proxy.size.height - 14, 1),
-                                alignment: .topLeading
-                            )
+                            // Take the height left under the header; sizing from the full
+                            // proxy pushes the rail's bottom edge past the window.
+                            .frame(width: layoutWidth, alignment: .topLeading)
+                            .frame(minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         // Distinct identities prevent SwiftUI from reusing AppKit-backed
@@ -232,9 +234,8 @@ struct InboxWorkflowView: View {
             inboxHeader(referenceContentTopPadding: referenceContentTopPadding)
             inboxTaskList()
         }
-        .padding(.horizontal, 18)
-        .padding(.top, -12)
-        .padding(.bottom, 18)
+        // The top inset also keeps the header clear of the shared Work Hub bar.
+        .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
@@ -420,6 +421,21 @@ private struct InboxReferenceHeader: View {
     }
 }
 
+/// Gives a scroll view its content height, but never more than the height on offer.
+/// Beside the rail a long list therefore scrolls above quick add; in the stacked
+/// layout the page offers unlimited height, so only the page scrolls.
+private struct ContentHeightLimitedLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let ideal = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: ideal.width, height: min(ideal.height, proposal.height ?? .infinity))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 private struct InboxReferenceTaskList: View {
     let tasks: [ProjectBoardTask]
     @ObservedObject var viewModel: ProjectBoardViewModel
@@ -440,27 +456,28 @@ private struct InboxReferenceTaskList: View {
                 )
                 .frame(maxWidth: .infinity, minHeight: 260)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
-                            InboxReferenceTaskRow(
-                                task: task,
-                                summary: viewModel.inboxTriageSummary(for: task),
-                                category: viewModel.inboxReferenceCategory(for: task),
-                                triageRecord: viewModel.inboxTriageRecord(for: task),
-                                referenceDate: referenceDate,
-                                projectTitle: viewModel.projectTitle(for: task),
-                                isSelected: viewModel.selectedTaskID == task.id,
-                                onSelect: { onSelectTask(task) }
-                            )
-                            if index < tasks.count - 1 {
-                                Divider()
+                ContentHeightLimitedLayout {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
+                                InboxReferenceTaskRow(
+                                    task: task,
+                                    summary: viewModel.inboxTriageSummary(for: task),
+                                    category: viewModel.inboxReferenceCategory(for: task),
+                                    triageRecord: viewModel.inboxTriageRecord(for: task),
+                                    referenceDate: referenceDate,
+                                    projectTitle: viewModel.projectTitle(for: task),
+                                    isSelected: viewModel.selectedTaskID == task.id,
+                                    onSelect: { onSelectTask(task) }
+                                )
+                                if index < tasks.count - 1 {
+                                    Divider()
+                                }
                             }
                         }
                     }
+                    .scrollIndicators(.visible)
                 }
-                .scrollIndicators(.visible)
-                .fixedSize(horizontal: false, vertical: true)
             }
 
             Divider()
