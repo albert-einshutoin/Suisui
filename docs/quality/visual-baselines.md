@@ -124,3 +124,33 @@ contains the `ui-visual-en-US-34136033593-1` and
 baseline, current image, diff, and metrics; `current/` holds the captures and
 their source-bound AX receipts. This approval updates only the hosted profile;
 local-display reference pixels are not replaced with virtual-display captures.
+
+### Access redesign hosted baseline approval
+
+The English and Japanese `apple-virtual-display` baselines now register product
+source `210e2aa298d2d90e49f8379b3a38005fcc29155f`. The intended differences are the
+single Work destination menu, the Work badge count, the shorter Quick Actions list,
+the added Flow project view, and the Inbox header no longer overlapping the
+navigation divider. No receipt timestamps, image-health requirements, or raster
+thresholds were changed.
+
+[CI run 52941180901](https://github.com/albert-einshutoin/Suisui/actions/runs/52941180901)
+contains the `ui-visual-en-US-52941180901-1` and
+`ui-visual-ja-JP-52941180901-1` artifacts. All 47 committed PNGs per locale are
+byte-identical to those captures.
+
+- English was imported with `--update-baselines --allow-update` while its original
+  runtime AX receipt was fresh.
+- Japanese was imported outside the normal update command, with owner approval. On
+  the importing Mac (macOS 27), Japanese text recognition read `project` as
+  `prolect` and rejected `project-board` light; the previously approved baseline
+  was misread the same way. A temporary, uncommitted copy of the checker also
+  accepted English recognition for required text. Its other checks were unchanged
+  and passed while the receipt was fresh. The repository checker is unmodified, and
+  hosted CI remains the deciding comparison.
+
+Known defect retained with owner approval: at the captured window size, Projects
+overview, Schedule week, and AI settings are clipped at the right edge, and Projects
+overview has excess space above its header. The previous English baselines show the
+same layout. A matching raster result does not show that this layout is correct;
+fix it separately and recapture these screens.
