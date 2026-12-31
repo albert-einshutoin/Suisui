@@ -14,16 +14,11 @@ final class UIGateScriptsTests: XCTestCase {
         XCTAssertTrue(script.contains("launchctl print \"gui/$UID_VALUE\""))
         XCTAssertTrue(script.contains("pgrep -x WindowServer"))
         XCTAssertTrue(script.contains("required_commands=(id launchctl pgrep swift swiftc osascript)"))
-        XCTAssertTrue(script.contains("required_commands+=(sqlite3 screencapture)"))
-        XCTAssertTrue(script.contains("performance)\n    required_commands+=(sqlite3)"))
-        XCTAssertTrue(script.contains("required_commands+=(sqlite3 sips screencapture)"))
+        XCTAssertTrue(script.contains("runtime|performance|visual) required_commands+=(sqlite3)"))
+        XCTAssertFalse(script.contains("screencapture"))
         XCTAssertTrue(script.contains("system-events-automation-unavailable"))
         XCTAssertTrue(script.contains("get unix id of first application process"))
-        XCTAssertTrue(script.contains("ui_evidence_content_check.swift"))
-        XCTAssertTrue(script.contains("screencapture -x"))
-        XCTAssertTrue(script.contains("VISIBLE_PIXEL_PROBE_ATTEMPTS=3"))
-        XCTAssertTrue(script.contains("while (( visible_pixel_probe_attempt <= VISIBLE_PIXEL_PROBE_ATTEMPTS ))"))
-        XCTAssertTrue(script.contains("SUISUI_UI_EVIDENCE_ALLOW_DESKTOP_BACKGROUND=1"))
+        XCTAssertFalse(script.contains("VISIBLE_PIXEL_PROBE_ATTEMPTS"))
         XCTAssertTrue(script.contains("SCREEN_RECORDING=\"not-required\""))
         XCTAssertTrue(script.contains("VISIBLE_PIXELS=\"not-required\""))
         XCTAssertTrue(script.contains("trap finalize EXIT"))
@@ -572,7 +567,77 @@ final class UIGateScriptsTests: XCTestCase {
         )
     }
 
-    func testVisualGateStagesArtifactMatchedPrivateManifestForCaptureAndCompare() throws {
+    func testDeveloperRegionPlanBindsOneComponentAndNeverCapturesInCI() throws {
+        let fixture = packageRoot().appendingPathComponent(".build/region-plan-\(UUID())")
+        let manager = FileManager.default
+        try manager.createDirectory(at: fixture.appendingPathComponent("Sources/SuisuiApp"),
+                                    withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: fixture) }
+        let source = "Sources/SuisuiApp/Controls.swift"
+        let path = fixture.appendingPathComponent(source)
+        let tool = fixture.appendingPathComponent("audit")
+        let build = try runTool(["/usr/bin/swiftc", packageRoot().appendingPathComponent(
+            "script/ui_evidence_ax_target_frame_audit.swift").path, "-o", tool.path])
+        XCTAssertEqual(build.exitCode, 0, build.output)
+        let original = """
+        Text("First")
+        .padding(2)
+        .accessibilityIdentifier("first")
+        Text("Second")
+        .accessibilityIdentifier("second")
+        """
+        try original.write(to: path, atomically: true, encoding: .utf8)
+        let setup = try runTool(["/bin/bash", "-ec", """
+        cd "$1"
+        git init -q
+        git add Sources
+        git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm initial
+        """, "test", fixture.path])
+        XCTAssertEqual(setup.exitCode, 0, setup.output)
+        func plan(_ id: String, mode: String = "--plan-change") throws -> (Int32, String) {
+            try runTool(["/bin/bash", "-ec", #"cd "$1"; shift; exec "$@""#, "test", fixture.path,
+                         tool.path, "Suisui", id, "2147483647", "Suisui", mode, source],
+                        environment: ["CI": "1"])
+        }
+        XCTAssertNotEqual(try plan("first").0, 0)
+        let deleted = original.replacingOccurrences(of: ".padding(2)\n", with: "")
+        try deleted.write(to: path, atomically: true, encoding: .utf8)
+        let (status, key) = try plan("first")
+        XCTAssertEqual(status, 0, key)
+        XCTAssertTrue(key.contains("reserved=false"))
+        XCTAssertNotEqual(try plan("second").0, 0)
+        XCTAssertNotEqual(try plan("unrelated").0, 0)
+        let adjacent = "\n" + deleted.replacingOccurrences(of: "Second", with: "Changed")
+        try adjacent.write(to: path, atomically: true, encoding: .utf8)
+        XCTAssertEqual(try plan("first").1, key)
+        XCTAssertTrue(try plan("first", mode: "--capture-change").1.contains("Development only"))
+        XCTAssertFalse(manager.fileExists(atPath: fixture.appendingPathComponent(".tmp").path))
+        let name = try XCTUnwrap(key.split(separator: " ").first?.split(separator: "=").last)
+        let reserved = fixture.appendingPathComponent(".tmp/ui-region-captures/\(name)")
+        try manager.createDirectory(at: reserved, withIntermediateDirectories: true)
+        XCTAssertTrue(try plan("first").1.contains("reserved=true"))
+        let alternate = path.deletingLastPathComponent().appendingPathComponent("Recovery.swift")
+        func buildDigest() throws -> String {
+            let result = try runTool(["/bin/bash", "-ec", #"cd "$1"; shift; exec "$@""#, "test",
+                                      fixture.path, tool.path, "--region-source-digest", source])
+            XCTAssertEqual(result.exitCode, 0, result.output)
+            return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        try original.write(to: alternate, atomically: true, encoding: .utf8)
+        let staleBuild = try buildDigest()
+        XCTAssertEqual(staleBuild.count, 64)
+        let duplicate = try plan("first")
+        XCTAssertNotEqual(duplicate.0, 0)
+        XCTAssertTrue(duplicate.1.contains("Ambiguous AX identifier"), duplicate.1)
+        try original.replacingOccurrences(of: "first", with: "recovery-first")
+            .write(to: alternate, atomically: true, encoding: .utf8)
+        XCTAssertNotEqual(try buildDigest(), staleBuild)
+        XCTAssertTrue(try plan("first").1.contains("reserved=true"))
+        try (adjacent + "\n" + original).write(to: path, atomically: true, encoding: .utf8)
+        XCTAssertNotEqual(try plan("first").0, 0)
+    }
+
+    func testVisualGateValidatesStoredImagesWithoutCaptureOrReceipt() throws {
         let fixtureDirectory = packageRoot()
             .appendingPathComponent(".build/test-ci-visual-private-manifest-\(UUID().uuidString)", isDirectory: true)
         let scriptDirectory = fixtureDirectory.appendingPathComponent("script", isDirectory: true)
@@ -595,21 +660,20 @@ final class UIGateScriptsTests: XCTestCase {
         try FileManager.default.copyItem(at: checkedInGate, to: fixtureGate)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fixtureGate.path)
         try writeVisualGateManifest(manifest)
+        let marker = fixtureDirectory.appendingPathComponent("unexpected-capture")
+        for script in ["capture_ui_evidence.sh", "check_macos_ui_runner_capabilities.sh"] {
+            try writeExecutable("#!/bin/bash\ntouch '\(marker.path)'\nexit 1\n",
+                                to: scriptDirectory.appendingPathComponent(script))
+        }
+        let checker = scriptDirectory.appendingPathComponent("check_visual_regression_smoke.sh")
         try writeExecutable(
             """
             #!/usr/bin/env bash
-            set -euo pipefail
-            exit 0
-            """,
-            to: scriptDirectory.appendingPathComponent("check_macos_ui_runner_capabilities.sh")
-        )
-        try writeExecutable(
-            visualGateManifestVerifyingStub(mode: "capture"),
-            to: scriptDirectory.appendingPathComponent("capture_ui_evidence.sh")
-        )
-        try writeExecutable(
-            visualGateManifestVerifyingStub(mode: "compare"),
-            to: scriptDirectory.appendingPathComponent("check_visual_regression_smoke.sh")
+            set -eu
+            [[ "$#" == 5 && "$1" == --manifest && "$2" == "\(manifest.path)" ]]
+            [[ "$3" == --baseline-dir && "$4" == "\(baselineDirectory.path)" && "$5" == --validate-baselines ]]
+            echo validated_baseline_count=47
+            """, to: checker
         )
         let gitInit = try runTool(["/usr/bin/git", "init", "-q", fixtureDirectory.path])
         XCTAssertEqual(gitInit.exitCode, 0, gitInit.output)
@@ -621,13 +685,20 @@ final class UIGateScriptsTests: XCTestCase {
 
         XCTAssertEqual(result.exitCode, 0, result.output)
         XCTAssertTrue(result.output.contains("status=passed"), result.output)
-        let privateManifest = outputDirectory
-            .appendingPathComponent("current/visual-baseline-manifest.json")
-        let values = try JSONSerialization.jsonObject(with: Data(contentsOf: privateManifest)) as? [String: Any]
-        XCTAssertEqual(values?["artifactRoot"] as? String, ".build/output/current/screenshots")
-        let resourceValues = try privateManifest.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        XCTAssertEqual(resourceValues.isRegularFile, true)
-        XCTAssertEqual(resourceValues.isSymbolicLink, false)
+        let summary = outputDirectory.appendingPathComponent("ui-visual-gate-summary.env")
+        let report = try String(contentsOf: summary, encoding: .utf8)
+        XCTAssertTrue(report.contains("validated_baseline_count=47"))
+        XCTAssertTrue(report.contains("live_comparison=not-run"))
+        XCTAssertTrue(report.contains("screenshot_count=0"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        try writeExecutable("#!/bin/bash\necho validated_baseline_count=46\n", to: checker)
+        let failed = try runTool(
+            ["/bin/bash", fixtureGate.path],
+            environment: ["SUISUI_CI_VISUAL_GATE_OUTPUT_DIR": outputDirectory.path]
+        )
+        XCTAssertNotEqual(failed.exitCode, 0)
+        XCTAssertTrue(try String(contentsOf: summary, encoding: .utf8).contains("status=blocked"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
     }
 
     func testVisualGateRejectsExternalOutputBeforeWritingSummarySentinel() throws {
@@ -715,53 +786,15 @@ final class UIGateScriptsTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: sentinel, encoding: .utf8), "summary-directory-sentinel\n")
     }
 
-    func testVisualGateCapturesAllBaselinesBeforeFreshReceiptComparison() throws {
-        let script = try readPackageFile("script/check_ci_visual_gate.sh")
-
-        XCTAssertTrue(script.contains("SUISUI_CI_VISUAL_GATE_OUTPUT_DIR"))
-        XCTAssertTrue(script.contains("SUISUI_CI_VISUAL_GATE_LOCALE"))
-        XCTAssertTrue(script.contains("en-US|ja-JP"))
-        XCTAssertTrue(script.contains("visual-baseline-manifest-ja.json"))
-        XCTAssertTrue(script.contains("visual-baselines-ja"))
-        XCTAssertTrue(script.contains("SUISUI_UI_EVIDENCE_LOCALE=\"$CAPTURE_LOCALE\""))
-        XCTAssertTrue(script.contains("printf 'locale=%s\\n' \"$GATE_LOCALE\""))
-        XCTAssertTrue(script.contains("printf 'locale_slug=%s\\n' \"$LOCALE_SLUG\""))
-        let captureScript = try readPackageFile("script/capture_ui_evidence.sh")
-        XCTAssertTrue(captureScript.contains("hashed audit receipt"))
-        XCTAssertFalse(captureScript.contains("signed receipt"))
-        XCTAssertTrue(script.contains("EXPECTED_SCREENSHOT_COUNT=47"))
-        XCTAssertFalse(script.contains("EXPECTED_SCREENSHOT_COUNT=39"))
-        XCTAssertTrue(script.contains("47-artifact capture"))
-        XCTAssertFalse(script.contains("39-artifact capture"))
-        XCTAssertTrue(script.contains("printf 'expected_screenshot_count=%s\\n' \"$EXPECTED_SCREENSHOT_COUNT\""))
-        XCTAssertTrue(script.contains("if [[ \"$MANIFEST_SCREENSHOT_COUNT\" != \"$EXPECTED_SCREENSHOT_COUNT\" ]]"))
-        XCTAssertTrue(script.contains("if [[ \"$SCREENSHOT_COUNT\" != \"$EXPECTED_SCREENSHOT_COUNT\" ]]"))
-        XCTAssertTrue(script.contains("SUISUI_UI_EVIDENCE_DIR=\"$SCREENSHOT_DIR\""))
-        XCTAssertTrue(script.contains("SUISUI_UI_EVIDENCE_FILE=\"$CAPTURE_EVIDENCE_FILE\""))
-        XCTAssertTrue(script.contains("SUISUI_UI_EVIDENCE_HOME=\"$PRIVATE_HOME\""))
-        XCTAssertTrue(script.contains("SUISUI_VISUAL_AX_AUDIT_RESULT=\"$AX_RECEIPT\""))
-        XCTAssertTrue(script.contains("SUISUI_VISUAL_SCREENSHOT_DIR=\"$SCREENSHOT_DIR\""))
-        XCTAssertTrue(script.contains("SUISUI_VISUAL_ARTIFACT_DIR=\"$DIFF_DIR\""))
-        XCTAssertTrue(script.contains("ui-visual-gate-summary.env"))
-        XCTAssertTrue(script.contains("tracked-evidence-before"))
-        XCTAssertTrue(script.contains("tracked-evidence-after"))
-        XCTAssertTrue(script.contains("block \"visual-diff\""))
-        XCTAssertTrue(script.contains("s#/(Users|Volumes)/[^[:space:]]+#<path>#g"))
-        XCTAssertTrue(script.contains("/tmp/suisui-ci-visual-gate.XXXXXX"))
-        XCTAssertFalse(script.contains("pkill"))
-        XCTAssertFalse(script.contains("SUISUI_LAUNCH_RECOVERY_MODE"))
-        XCTAssertFalse(script.contains("--update-baselines"))
-        XCTAssertFalse(script.contains("--allow-update"))
-
-        let capability = try XCTUnwrap(script.range(of: "check_macos_ui_runner_capabilities.sh\" visual"))
-        let removeReceipt = try XCTUnwrap(script.range(of: "rm -f \"$AX_RECEIPT\""))
-        let capture = try XCTUnwrap(script.range(of: "capture_ui_evidence.sh\""))
-        let requireReceipt = try XCTUnwrap(script.range(of: "[[ -s \"$AX_RECEIPT\" ]]"))
-        let compare = try XCTUnwrap(script.range(of: "check_visual_regression_smoke.sh\""))
-        XCTAssertLessThan(capability.lowerBound, removeReceipt.lowerBound)
-        XCTAssertLessThan(removeReceipt.lowerBound, capture.lowerBound)
-        XCTAssertLessThan(capture.lowerBound, requireReceipt.lowerBound)
-        XCTAssertLessThan(requireReceipt.lowerBound, compare.lowerBound)
+    func testStoredBaselineValidationCannotUpdateOrClaimRasterComparison() throws {
+        for flags in [["--update-baselines", "--allow-update"], ["--raster-only"]] {
+            let result = try runTool(
+                ["/bin/bash", packageRoot().appendingPathComponent("script/check_visual_regression_smoke.sh").path,
+                 "--validate-baselines"] + flags
+            )
+            XCTAssertEqual(result.exitCode, 2, result.output)
+            XCTAssertTrue(result.output.contains("read-only"), result.output)
+        }
     }
 
     func testVisualGateRejectsArgumentsSoBaselineUpdatesCannotBeRequested() throws {
@@ -949,45 +982,6 @@ final class UIGateScriptsTests: XCTestCase {
         ]
         try JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
             .write(to: manifest)
-    }
-
-    private func visualGateManifestVerifyingStub(mode: String) -> String {
-        """
-        #!/usr/bin/env bash
-        set -euo pipefail
-        ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-        : "${SUISUI_VISUAL_BASELINE_MANIFEST:?private visual manifest is required}"
-        if [[ ! -f "$SUISUI_VISUAL_BASELINE_MANIFEST" || -L "$SUISUI_VISUAL_BASELINE_MANIFEST" ]]; then
-          printf 'private manifest must be a regular non-symlink file\\n' >&2
-          exit 91
-        fi
-        MANIFEST_PARENT="$(cd "$(dirname "$SUISUI_VISUAL_BASELINE_MANIFEST")" && pwd -P)"
-        case "$MANIFEST_PARENT/" in
-          "$ROOT_DIR/.tmp/"*|"$ROOT_DIR/.build/"*) ;;
-          *)
-            printf 'private manifest escaped the repository output roots\\n' >&2
-            exit 92
-            ;;
-        esac
-        ARTIFACT_ROOT="$(/usr/bin/plutil -extract artifactRoot raw -o - "$SUISUI_VISUAL_BASELINE_MANIFEST")"
-        if [[ "\(mode)" == "capture" ]]; then
-          EXPECTED_ROOT="${SUISUI_UI_EVIDENCE_DIR#"$ROOT_DIR/"}"
-          [[ "$ARTIFACT_ROOT" == "$EXPECTED_ROOT" ]] || {
-            printf 'capture artifactRoot mismatch: %s != %s\\n' "$ARTIFACT_ROOT" "$EXPECTED_ROOT" >&2
-            exit 93
-          }
-          for index in $(seq 0 46); do
-            : >"$SUISUI_UI_EVIDENCE_DIR/screen-$index.png"
-          done
-          printf '{"status":"passed"}\\n' >"$SUISUI_VISUAL_AX_AUDIT_RESULT"
-        else
-          EXPECTED_ROOT="${SUISUI_VISUAL_SCREENSHOT_DIR#"$ROOT_DIR/"}"
-          [[ "$ARTIFACT_ROOT" == "$EXPECTED_ROOT" ]] || {
-            printf 'compare artifactRoot mismatch: %s != %s\\n' "$ARTIFACT_ROOT" "$EXPECTED_ROOT" >&2
-            exit 94
-          }
-        fi
-        """
     }
 
     private func writeExecutable(_ contents: String, to url: URL) throws {

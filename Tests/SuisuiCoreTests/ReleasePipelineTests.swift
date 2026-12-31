@@ -3844,7 +3844,7 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(script.contains("cd \"$ROOT_DIR\""))
         XCTAssertFalse(script.contains("missing SwiftPM Xcode workspace"))
         XCTAssertTrue(script.contains("-scheme \"$XCODE_SCHEME\""))
-        XCTAssertTrue(script.contains("section \"Real visual regression\""))
+        XCTAssertTrue(script.contains("section \"Stored visual baselines\""))
         XCTAssertTrue(script.contains("./scripts/ci.sh ui-visual"))
         XCTAssertTrue(script.contains("section \"Release launch performance smoke\""))
         XCTAssertTrue(script.contains("SUISUI_PERFORMANCE_PROFILE=release"))
@@ -3855,7 +3855,7 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(script.contains("./script/prepare_voiceover_review_candidate.sh --skip-build --no-launch"))
         XCTAssertTrue(script.contains("./script/check_accessibility_preflight.sh --runtime --launch-env .tmp/voiceover-review/launch.env --timeout 30"))
         let runtimeGateRange = try XCTUnwrap(script.range(of: "section \"Production UI runtime gate\""))
-        let visualGateRange = try XCTUnwrap(script.range(of: "section \"Real visual regression\""))
+        let visualGateRange = try XCTUnwrap(script.range(of: "section \"Stored visual baselines\""))
         let performanceSmokeRange = try XCTUnwrap(script.range(of: "section \"Release launch performance smoke\""))
         let voiceOverCandidateRange = try XCTUnwrap(script.range(of: "./script/prepare_voiceover_review_candidate.sh --skip-build --no-launch"))
         let runtimeAccessibilityRange = try XCTUnwrap(script.range(of: "section \"Runtime accessibility preflight\""))
@@ -8141,7 +8141,7 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertFalse(script.contains("set appMatches to application processes whose unix id is appPID"))
         XCTAssertTrue(script.contains("BLOCKER: failed to resize named PID-owned app window"))
         XCTAssertTrue(script.contains("assert_no_negative_or_overlapping_frames()"))
-        XCTAssertTrue(script.contains("capture_layout_screenshot()"))
+        XCTAssertFalse(script.contains("screencapture"))
         XCTAssertTrue(script.contains("t=0ms"))
         XCTAssertTrue(script.contains("t=50ms"))
         XCTAssertTrue(script.contains("t=150ms"))
@@ -9183,7 +9183,7 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(script.contains("INFO: required AX identifiers missing after"))
         XCTAssertTrue(script.contains("retrying AX collection"))
         XCTAssertTrue(script.contains("require_ax_identifiers \"$frame_file\" \"${required_identifiers[@]}\""))
-        XCTAssertTrue(script.contains("if ! capture_layout_screenshot \"$label\" \"t=${offset_ms}ms\"; then"))
+        XCTAssertFalse(script.contains("capture_layout_screenshot"))
         XCTAssertTrue(script.contains("if ! assert_no_negative_or_overlapping_frames \"$label\" \"$frame_file\" \"${required_identifiers[@]}\"; then"))
         XCTAssertTrue(script.contains("baseSeen[key] = 1"))
         XCTAssertTrue(script.contains("if (!(key in baseSeen))"))
@@ -9462,7 +9462,8 @@ final class ReleasePipelineTests: XCTestCase {
 
         - Release CI: passed
         - Release launch performance smoke: passed
-        - Real visual regression: passed
+        - Stored visual baselines: passed
+        - Real visual regression: not run (development captures only)
         - Local CRUD smoke: passed
         - Runtime accessible CRUD smoke: passed
         - Layout stability smoke: passed
@@ -9694,7 +9695,8 @@ final class ReleasePipelineTests: XCTestCase {
 
         - Release CI: passed
         - Release launch performance smoke: passed
-        - Real visual regression: passed
+        - Stored visual baselines: passed
+        - Real visual regression: not run (development captures only)
         - Local CRUD smoke: passed
         - Runtime accessible CRUD smoke: passed
         - Layout stability smoke: passed
@@ -9809,7 +9811,8 @@ final class ReleasePipelineTests: XCTestCase {
 
         - Release CI: passed
         - Release launch performance smoke: passed
-        - Real visual regression: passed
+        - Stored visual baselines: passed
+        - Real visual regression: not run (development captures only)
         - Local CRUD smoke: passed
         - Runtime accessible CRUD smoke: passed
         - Layout stability smoke: passed
@@ -9891,7 +9894,8 @@ final class ReleasePipelineTests: XCTestCase {
         ## Passed Gates
 
         - Release CI: passed
-        - Real visual regression: passed
+        - Stored visual baselines: passed
+        - Real visual regression: not run (development captures only)
         - Local CRUD smoke: passed
         - Runtime accessible CRUD smoke: passed
         - Layout stability smoke: passed
@@ -9980,7 +9984,8 @@ final class ReleasePipelineTests: XCTestCase {
 
         - Release CI: passed
         - Release launch performance smoke: passed
-        - Real visual regression: passed
+        - Stored visual baselines: passed
+        - Real visual regression: not run (development captures only)
         - Local CRUD smoke: passed
         - Runtime accessible CRUD smoke: passed
         - Layout stability smoke: passed
@@ -10061,7 +10066,8 @@ final class ReleasePipelineTests: XCTestCase {
 
         - Release CI: passed
         - Release launch performance smoke: passed
-        - Real visual regression: passed
+        - Stored visual baselines: passed
+        - Real visual regression: not run (development captures only)
         - Local CRUD smoke: passed
         - Runtime accessible CRUD smoke: passed
         - Layout stability smoke: passed
@@ -10337,8 +10343,8 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(script.contains("UI screenshot appears blank or too low contrast"))
         XCTAssertTrue(script.contains("missing or invalid $locale_name UI screenshot file"))
         XCTAssertTrue(script.contains("UI screenshot is unexpectedly small"))
-        XCTAssertTrue(script.contains("NEXT: run script/capture_ui_evidence.sh --doctor"))
-        XCTAssertTrue(script.contains("then run script/capture_ui_evidence.sh on a visible macOS session with Screen Recording permission"))
+        XCTAssertTrue(script.contains("NEXT: review existing UI evidence against docs/quality/ui-done-criteria.md"))
+        XCTAssertTrue(script.contains("Do not recapture the screen"))
         XCTAssertTrue(script.contains("section \"VoiceOver accessibility evidence\""))
         XCTAssertTrue(script.contains("script/check_accessibility_preflight.sh"))
         XCTAssertTrue(script.contains("--source-only"))
@@ -12666,7 +12672,8 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(report.contains("tasks/Phase14-QualityRegressionHardening.md"))
         XCTAssertTrue(report.contains("script/check_runtime_accessible_crud_smoke.sh"))
         XCTAssertTrue(report.contains("script/check_accessibility_preflight.sh --runtime"))
-        XCTAssertTrue(report.contains("script/capture_ui_evidence.sh --doctor"))
+        XCTAssertTrue(report.contains("./scripts/ci.sh ui-visual"))
+        XCTAssertFalse(report.contains("Use screenshot doctor first"))
         XCTAssertTrue(report.contains("script/release_readiness_report.sh"))
         XCTAssertTrue(report.contains("`./script/check_automated_release_preflight.sh`"))
         XCTAssertTrue(report.contains("git rev-parse --short=8 HEAD"))
@@ -14116,8 +14123,8 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertNotEqual(result.exitCode, 0)
         XCTAssertTrue(result.output.contains("== UI screenshot evidence =="))
         XCTAssertTrue(result.output.contains("missing or invalid English visual capture manifest"))
-        XCTAssertTrue(result.output.contains("NEXT: run script/capture_ui_evidence.sh --doctor"))
-        XCTAssertTrue(result.output.contains("then run script/capture_ui_evidence.sh on a visible macOS session with Screen Recording permission"))
+        XCTAssertTrue(result.output.contains("NEXT: review existing UI evidence against docs/quality/ui-done-criteria.md"))
+        XCTAssertTrue(result.output.contains("Do not recapture the screen"))
         XCTAssertFalse(result.output.contains("READY: runtime, task checklist, automated proof gates, and release environment gates passed."))
     }
 

@@ -25,25 +25,21 @@ esac
 case "$GATE_LOCALE:$VISUAL_BASELINE_PROFILE" in
   en-US:local-display)
     LOCALE_SLUG="en-US"
-    CAPTURE_LOCALE="english"
     MANIFEST_RELATIVE="docs/quality/visual-baseline-manifest.json"
     BASELINE_RELATIVE="docs/quality/visual-baselines"
     ;;
   ja-JP:local-display)
     LOCALE_SLUG="ja-JP"
-    CAPTURE_LOCALE="japanese"
     MANIFEST_RELATIVE="docs/quality/visual-baseline-manifest-ja.json"
     BASELINE_RELATIVE="docs/quality/visual-baselines-ja"
     ;;
   en-US:apple-virtual-display)
     LOCALE_SLUG="en-US"
-    CAPTURE_LOCALE="english"
     MANIFEST_RELATIVE="docs/quality/visual-baseline-manifest-apple-virtual.json"
     BASELINE_RELATIVE="docs/quality/visual-baselines-apple-virtual"
     ;;
   ja-JP:apple-virtual-display)
     LOCALE_SLUG="ja-JP"
-    CAPTURE_LOCALE="japanese"
     MANIFEST_RELATIVE="docs/quality/visual-baseline-manifest-ja-apple-virtual.json"
     BASELINE_RELATIVE="docs/quality/visual-baselines-ja-apple-virtual"
     ;;
@@ -52,11 +48,11 @@ OUTPUT_DIR="${SUISUI_CI_VISUAL_GATE_OUTPUT_DIR:-$ROOT_DIR/.tmp/ci-visual-gate/$L
 ROOT_CANONICAL="$(cd "$ROOT_DIR" && pwd -P)"
 OUTPUT_CANONICAL=""
 SUMMARY_FILE=""
-EXPECTED_SCREENSHOT_COUNT=47
+EXPECTED_BASELINE_COUNT=47
 STATUS="blocked"
 FAILURE_CATEGORY="internal"
 FAILURE_REASON="gate-not-completed"
-SCREENSHOT_COUNT=0
+VALIDATED_BASELINE_COUNT=0
 PRIVATE_DIR=""
 SUMMARY_CONTRACT_READY=0
 
@@ -184,9 +180,10 @@ write_summary() {
       printf 'failure_reason=%s\n' "$FAILURE_REASON"
       printf 'locale=%s\n' "$GATE_LOCALE"
       printf 'locale_slug=%s\n' "$LOCALE_SLUG"
-      printf 'expected_screenshot_count=%s\n' "$EXPECTED_SCREENSHOT_COUNT"
-      printf 'screenshot_count=%s\n' "$SCREENSHOT_COUNT"
-      printf 'capture_route=normal\n'
+      printf 'mode=stored-baselines\n'
+      printf 'validated_baseline_count=%s\n' "$VALIDATED_BASELINE_COUNT"
+      printf 'screenshot_count=0\n'
+      printf 'live_comparison=not-run\n'
       printf 'baseline_update=disabled\n'
     } >"$summary_temp_file"
   ); then
@@ -257,24 +254,18 @@ if [[ $# -ne 0 ]]; then
   block "configuration" "arguments-not-supported" 2
 fi
 
-CURRENT_DIR="$OUTPUT_DIR/current"
-SCREENSHOT_DIR="$CURRENT_DIR/screenshots"
-DIFF_DIR="$OUTPUT_DIR/diff"
 LOG_DIR="$OUTPUT_DIR/logs"
-CAPABILITY_DIR="$OUTPUT_DIR/capability"
-PRIVATE_DIR="$(mktemp -d "/tmp/suisui-ci-visual-gate.XXXXXX")"
-PRIVATE_HOME="$PRIVATE_DIR/home"
-PRIVATE_TMP="$PRIVATE_DIR/tmp"
-CAPTURE_EVIDENCE_FILE="$CURRENT_DIR/ui-screenshots.md"
-AX_RECEIPT="$CURRENT_DIR/visual-ax-audit-receipt.json"
+PRIVATE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/suisui-ci-visual-gate.XXXXXX")"
 MANIFEST="$ROOT_DIR/$MANIFEST_RELATIVE"
-CI_MANIFEST="$CURRENT_DIR/visual-baseline-manifest.json"
 BASELINE_DIR="$ROOT_DIR/$BASELINE_RELATIVE"
 TRACKED_EVIDENCE_BEFORE="$PRIVATE_DIR/tracked-evidence-before"
 TRACKED_EVIDENCE_AFTER="$PRIVATE_DIR/tracked-evidence-after"
 
-rm -rf "$CURRENT_DIR" "$DIFF_DIR" "$LOG_DIR" "$CAPABILITY_DIR"
-mkdir -p "$SCREENSHOT_DIR" "$DIFF_DIR" "$LOG_DIR" "$CAPABILITY_DIR" "$PRIVATE_TMP"
+if [[ -L "$LOG_DIR" ]]; then
+  block "configuration" "unsafe-log-directory" 2
+fi
+rm -rf "$LOG_DIR"
+mkdir "$LOG_DIR"
 
 sanitize_log() {
   local input_file="$1"
@@ -352,87 +343,19 @@ if [[ "$MANIFEST_BASELINE_ROOT" != "$BASELINE_RELATIVE" ]]; then
   block "configuration" "visual-baseline-profile-root-mismatch" 2
 fi
 
-MANIFEST_SCREENSHOT_COUNT="$(grep -Eo '"[^"]+\.png"' "$MANIFEST" | sort -u | wc -l | tr -d '[:space:]')"
-if [[ "$MANIFEST_SCREENSHOT_COUNT" != "$EXPECTED_SCREENSHOT_COUNT" ]]; then
-  block "configuration" "unexpected-baseline-count" 2
-fi
-
-# The checked-in manifest authenticates the baseline set, but its artifactRoot
-# points at release evidence. Stage a private copy whose root matches this
-# gate's isolated screenshot directory so capture and comparison share one
-# truthful runtime contract without mutating tracked provenance.
-if ! /bin/cp "$MANIFEST" "$CI_MANIFEST"; then
-  block "configuration" "private-manifest-copy-failed" 2
-fi
-SCREENSHOT_ARTIFACT_ROOT="${SCREENSHOT_DIR#"$ROOT_DIR/"}"
-if ! /usr/bin/plutil -replace artifactRoot -string "$SCREENSHOT_ARTIFACT_ROOT" "$CI_MANIFEST"; then
-  block "configuration" "private-manifest-update-failed" 2
-fi
-if [[ ! -f "$CI_MANIFEST" || -L "$CI_MANIFEST" ]]; then
-  block "configuration" "unsafe-private-manifest" 2
-fi
-CI_MANIFEST_PARENT="$(cd "$(dirname "$CI_MANIFEST")" && pwd -P)"
-case "$CI_MANIFEST_PARENT/" in
-  "$ROOT_CANONICAL/.tmp/"*|"$ROOT_CANONICAL/.build/"*)
-    ;;
-  *)
-    block "configuration" "unsafe-private-manifest" 2
-    ;;
-esac
-
 snapshot_tracked_evidence "$TRACKED_EVIDENCE_BEFORE"
 
-if ! run_logged capability \
-  /usr/bin/env \
-  SUISUI_UI_RUNNER_CAPABILITY_ARTIFACT_DIR="$CAPABILITY_DIR" \
-  "$ROOT_DIR/script/check_macos_ui_runner_capabilities.sh" visual; then
-  block "runner-capability" "visual-runner-capability-unavailable"
+# CI has no capture authority. Validate stored pixels and their sidecars, without
+# passing them off as new screenshots or fabricating a fresh runtime receipt.
+if ! run_logged inventory "$ROOT_DIR/script/check_visual_regression_smoke.sh" \
+  --manifest "$MANIFEST" --baseline-dir "$BASELINE_DIR" --validate-baselines; then
+  block "visual" "stored-baseline-validation-failed"
 fi
-
-# Removing the receipt before capture makes a stale successful receipt
-# impossible to reuse if the 47-artifact capture exits partway through.
-rm -f "$AX_RECEIPT"
-if ! run_logged capture \
-  /usr/bin/env \
-  SUISUI_UI_EVIDENCE_DIR="$SCREENSHOT_DIR" \
-  SUISUI_UI_EVIDENCE_FILE="$CAPTURE_EVIDENCE_FILE" \
-  SUISUI_SCHEDULE_COCKPIT_EVIDENCE_FILE="$CURRENT_DIR/schedule-cockpit-screenshots.md" \
-  SUISUI_DONE_ANALYTICS_EVIDENCE_FILE="$CURRENT_DIR/done-analytics-screenshots.md" \
-  SUISUI_UI_EVIDENCE_TMPDIR="$PRIVATE_TMP" \
-  SUISUI_UI_EVIDENCE_HOME="$PRIVATE_HOME" \
-  SUISUI_UI_EVIDENCE_KEEP_HOME=0 \
-  SUISUI_UI_EVIDENCE_LOCALE="$CAPTURE_LOCALE" \
-  SUISUI_VISUAL_AX_AUDIT_RESULT="$AX_RECEIPT" \
-  SUISUI_VISUAL_BASELINE_MANIFEST="$CI_MANIFEST" \
-  "$ROOT_DIR/script/capture_ui_evidence.sh"; then
-  block "capture" "full-capture-failed"
+count="$(sed -n 's/^validated_baseline_count=\([0-9][0-9]*\)$/\1/p' "$LOG_DIR/inventory.log")"
+if [[ "$count" != "$EXPECTED_BASELINE_COUNT" ]]; then
+  block "configuration" "unexpected-baseline-count" 2
 fi
-
-SCREENSHOT_COUNT="$(find "$SCREENSHOT_DIR" -maxdepth 1 -type f -name '*.png' | wc -l | tr -d '[:space:]')"
-if [[ "$SCREENSHOT_COUNT" != "$EXPECTED_SCREENSHOT_COUNT" ]]; then
-  block "capture" "incomplete-screenshot-coverage"
-fi
-if ! [[ -s "$AX_RECEIPT" ]]; then
-  block "capture" "fresh-ax-receipt-missing"
-fi
-
-snapshot_tracked_evidence "$TRACKED_EVIDENCE_AFTER"
-if ! cmp -s "$TRACKED_EVIDENCE_BEFORE" "$TRACKED_EVIDENCE_AFTER"; then
-  block "safety" "tracked-evidence-mutated"
-fi
-
-# Baselines are inputs only. This wrapper accepts no arguments and never
-# forwards either baseline-update switch supported by the lower-level checker.
-if ! run_logged compare \
-  /usr/bin/env \
-  SUISUI_VISUAL_BASELINE_MANIFEST="$CI_MANIFEST" \
-  SUISUI_VISUAL_SCREENSHOT_DIR="$SCREENSHOT_DIR" \
-  SUISUI_VISUAL_BASELINE_DIR="$BASELINE_DIR" \
-  SUISUI_VISUAL_ARTIFACT_DIR="$DIFF_DIR" \
-  SUISUI_VISUAL_AX_AUDIT_RESULT="$AX_RECEIPT" \
-  "$ROOT_DIR/script/check_visual_regression_smoke.sh"; then
-  block "visual-diff" "baseline-comparison-failed"
-fi
+VALIDATED_BASELINE_COUNT="$count"
 
 snapshot_tracked_evidence "$TRACKED_EVIDENCE_AFTER"
 if ! cmp -s "$TRACKED_EVIDENCE_BEFORE" "$TRACKED_EVIDENCE_AFTER"; then
@@ -445,6 +368,7 @@ FAILURE_REASON="none"
 write_summary
 printf 'status=passed\n'
 printf 'gate=visual\n'
+printf 'mode=stored-baselines\nlive_comparison=not-run\nscreenshot_count=0\n'
 printf 'locale=%s\n' "$GATE_LOCALE"
 printf 'locale_slug=%s\n' "$LOCALE_SLUG"
 printf 'summary_artifact=ui-visual-gate-summary.env\n'

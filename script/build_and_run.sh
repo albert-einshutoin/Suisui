@@ -413,7 +413,28 @@ swiftpm_product_directory() {
   esac
 }
 
+# Only an opt-in local debug build can be used for a development region capture.
+# Keep the path private and bind the requested source to the signed bundle.
+region_source="${SUISUI_REGION_SOURCE:-}"
+region_digest=""
+region_build_digest() {
+  /usr/bin/swift "$ROOT_DIR/script/ui_evidence_ax_target_frame_audit.swift" --region-source-digest "$region_source"
+}
+if [[ -n "$region_source" ]]; then
+  if [[ "$BUILD_CONFIGURATION" != debug || "$MODE" != --build-only ||
+        "$region_source" != Sources/SuisuiApp/*.swift || "$region_source" == *..* ||
+        ! -f "$region_source" || -L "$region_source" ]]; then
+    echo "BLOCKER: SUISUI_REGION_SOURCE requires a local UI Swift source and a debug --build-only run" >&2
+    exit 2
+  fi
+  region_digest="$(region_build_digest)"
+  [[ "$region_digest" =~ ^[0-9a-f]{64}$ ]] || exit 1
+fi
 build_suisui_product
+if [[ -n "$region_digest" && "$region_digest" != "$(region_build_digest)" ]]; then
+  echo "BLOCKER: region source changed during build" >&2
+  exit 1
+fi
 BUILD_DIR="$(swiftpm_product_directory)"
 # Native SwiftPM preserves the macOS 26-linked SwiftUI window behavior used by
 # the product and visual contract, but its generated fallback embeds the local
@@ -545,6 +566,10 @@ done < <(find "$BUILD_DIR" -maxdepth 1 -type f -name "*.dylib" -print0)
   printf '  <string>%s</string>\n' "$(xml_escape "$LOCAL_LICENSE_PUBLIC_KEY_BASE64")"
   printf '%s\n' '  <key>SuisuiRuntimePolicy</key>'
   printf '  <string>%s</string>\n' "$RUNTIME_POLICY"
+  if [[ -n "$region_digest" ]]; then
+    printf '%s\n' '  <key>SuisuiRegionSourceSHA256</key>'
+    printf '  <string>%s</string>\n' "$region_digest"
+  fi
   printf '%s\n' '  <key>SuisuiBuildConfigurationFingerprint</key>'
   printf '  <string>%s</string>\n' "$BUILD_CONFIGURATION_FINGERPRINT"
   printf '%s\n' '  <key>NSHumanReadableCopyright</key>'

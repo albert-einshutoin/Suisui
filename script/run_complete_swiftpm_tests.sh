@@ -103,7 +103,7 @@ validate_skipped_count() {
 parse_test_counts() {
   # Count each bundle once. The same "Executed" line also follows nested suites.
   awk '
-    /^Test Suite \047All tests\047 (passed|failed)[ .]/ {
+    /^Test Suite \047Selected tests\047 (passed|failed)[ .]/ {
       if ((getline) != 1 || $0 !~ /^[[:space:]]*Executed [0-9]+ tests?, with ([0-9]+ tests? skipped and )?[0-9]+ failures?([ .]|$)/) {
         invalid = 1
         exit
@@ -245,7 +245,7 @@ run_fixture_self_tests() {
   fixture_dir="$(mktemp -d "${TMPDIR:-/tmp}/suisui-swiftpm-runner-self-test.XXXXXX")"
   mixed_framework_output="$fixture_dir/mixed-framework-output.log"
   {
-    printf '%s\n' "Test Suite 'All tests' passed."
+    printf '%s\n' "Test Suite 'Selected tests' passed."
     printf '%s\n' 'Executed 3 tests, with 1 test skipped and 0 failures.'
     printf '%s\n' '➜ Test conditionalSwiftTestingCase() skipped: "capability unavailable"'
     printf '%s\n' '✔ Test run with 2 tests in 1 suite passed after 0.001 seconds.'
@@ -261,7 +261,7 @@ run_fixture_self_tests() {
   {
     printf '%s\n' "Test Suite 'ExampleTests' passed."
     printf '%s\n' 'Executed 4 tests, with 2 tests skipped and 0 failures.'
-    printf '%s\n' "Test Suite 'All tests' passed."
+    printf '%s\n' "Test Suite 'Selected tests' passed."
     printf '%s\n' 'Executed 4 tests, with 2 tests skipped and 0 failures.'
     printf '%s\n' '✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.'
   } >>"$mixed_framework_output"
@@ -272,7 +272,7 @@ run_fixture_self_tests() {
   fi
   printf 'fixture=multiple-bundles status=passed\n'
 
-  printf '%s\n' "Test Suite 'All tests' passed." >>"$mixed_framework_output"
+  printf '%s\n' "Test Suite 'Selected tests' passed." >>"$mixed_framework_output"
   if parse_test_counts "$mixed_framework_output" >/dev/null; then
     rm -rf "$fixture_dir"
     printf 'fixture=incomplete-bundle status=unexpected-pass\n' >&2
@@ -432,13 +432,33 @@ if ! validate_discovered_count "$discovered_test_count" "$baseline_test_count" >
   exit 1
 fi
 
+# XCTest resolves unknown test classes across frameworks. Giving the app bundle
+# even one Core test ID initializes CNContactStore before the first test. Use
+# every product discovered by SwiftPM, without passing IDs between bundles.
+run_discovered_tests() {
+  local products product code status=0
+  products="$(awk -F '[.]' '
+    !NF { next }
+    NF < 2 || $1 !~ /^[A-Za-z_][A-Za-z0-9_]*$/ { exit 1 }
+    !seen[$1]++ { print $1 }
+  ' "$DISCOVERED_TESTS_FILE")" || {
+    echo 'BLOCKER: invalid SwiftPM test product in discovery' >&2
+    return 1
+  }
+  while IFS= read -r product; do
+    swift test --skip-build --test-product "$product" --filter '.+' || {
+      code=$?
+      if [[ "$status" -eq 0 ]]; then status=$code; fi
+    }
+  done <<<"$products"
+  return "$status"
+}
+
 test_status=0
 test_publication_status=0
 test_pipeline_statuses=()
 set +e
-# Discovery above built the current test products successfully. Execute those
-# exact products without repeating SwiftPM build planning; never skip discovery.
-swift test --skip-build 2>&1 | sanitize_swift_output | tee "$TEST_OUTPUT_FILE"
+run_discovered_tests 2>&1 | sanitize_swift_output | tee "$TEST_OUTPUT_FILE"
 test_pipeline_statuses=("${PIPESTATUS[@]}")
 set -e
 test_status="${test_pipeline_statuses[0]}"
@@ -457,6 +477,10 @@ else
   skipped_test_count=0
 fi
 count_status=0
+if grep -Eq 'CoreData: error:.*com\.apple\.contactsd\.persistence' "$DISCOVERY_LOG_FILE" "$TEST_OUTPUT_FILE"; then
+  printf 'BLOCKER: unexpected Contacts persistence access during SwiftPM tests\n' >&2
+  count_status=1
+fi
 if ! validate_test_counts \
   "$discovered_test_count" \
   "$executed_test_count" \
