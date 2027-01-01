@@ -32,6 +32,19 @@ final class MeetingWorkflowTests: XCTestCase {
         }
     }
 
+    func testImpactRequiresFreshRoutingBeforeReadingTheDocument() async throws {
+        var a = step("a")
+        a.routing = .init(currentPolicyRef: "p1", importance: .init(minimumBps: 9000, maxCost: 0),
+                          impact: .init(minimumBps: 9501, maxCost: 0), explicitRemoteConsent: false)
+        let held = try await MeetingReview().workflow([a], generation: 1, parallelism: 1,
+            currentGeneration: { 1 }, selectedDocument: { _, _ in throw ProductFailure.denied })
+        guard case .inspected(.unroutable, _) = held.first else { return XCTFail() }
+        a.routing = .init(currentPolicyRef: "p2", importance: .init(minimumBps: 9000, maxCost: 0),
+                          impact: .init(minimumBps: 9500, maxCost: 0), explicitRemoteConsent: false)
+        do { _ = try await read([a]); XCTFail("stale policy") }
+        catch { XCTAssertEqual(error as? ProductFailure, .stale) }
+    }
+
     func testJoinRequiresEveryDeclaredBranchIncludingMissingReports() async throws {
         func branches(_ work: String) -> [MeetingReview.Step] {
             var failed = step(work), unknown = step(work), missing = step(work)
@@ -232,7 +245,8 @@ final class MeetingWorkflowTests: XCTestCase {
             .init(ref: "title", version: "s1", outcome: .passed),
             .init(ref: "meetingDate", version: "s1", outcome: .failed)
         ], after: nil, now: 1, limit: 3)
-        XCTAssertEqual(first.needs?.items.map(\.field), ["revision"])
+        XCTAssertEqual(first.handoff?.needs.items.map(\.field), ["revision"])
+        XCTAssertEqual(first.handoff?.owner, .missing)
         guard case .reviewed(let round) = first.plan else { return XCTFail() }
         XCTAssertEqual(round.remaining, ["revision"])
         XCTAssertEqual(round.verified.last?.outcome, .failed)
@@ -243,10 +257,24 @@ final class MeetingWorkflowTests: XCTestCase {
         let held = try host.reviewRound(a, selectedDocument: { _ in throw ProductFailure.denied },
             plan: plan, observations: [], after: stopped, now: 3, limit: 3)
         XCTAssertEqual(held.plan, .hold)
-        XCTAssertNil(held.needs)
+        XCTAssertNil(held.handoff)
         XCTAssertThrowsError(try host.reviewRound(a, selectedDocument: { _ in selection }, plan: plan,
             observations: [.init(ref: "revision", version: "s1", outcome: .passed)],
             after: round, now: 2, limit: 3)) { XCTAssertEqual($0 as? ProductFailure, .uncertain) }
+
+        let text = "担当:@alice\n" + selection.summary
+        let assigned = MeetingReview.Selection(workId: "a", scopeRef: "project", revision: "s1",
+            documentId: "pdf1", documentScope: "projectDocs", summary: text)
+        a.confirmedDocument = assigned
+        let proof = MeetingExtraction.OwnerAssignment(context: a.context,
+            input: .init(sourceRef: "pdf1", pageBudget: 1, pages: [.init(page: 1, text: text)]),
+            personID: "alice", evidence: .init(page: 1, scalars: 3..<9))
+        let quoted = try host.reviewRound(a, selectedDocument: { _ in assigned }, plan: plan,
+            observations: [], after: nil, now: 1, limit: 3, source: .quotation)
+        XCTAssertEqual(quoted.handoff?.owner, .unverified)
+        let confirmed = try host.reviewRound(a, selectedDocument: { _ in assigned }, plan: plan,
+            observations: [], after: nil, now: 1, limit: 3, source: .assignment, assignment: proof)
+        XCTAssertEqual(confirmed.handoff?.owner, .confirmed("alice"))
     }
 
     func testEditionMismatchProvidesReviewSpanButStillStopsNormalPreview() throws {
@@ -261,7 +289,7 @@ final class MeetingWorkflowTests: XCTestCase {
         let host = MeetingReview()
         let review = try host.reviewRound(a, selectedDocument: { _ in doc }, plan: plan,
             observations: [.init(ref: "title", version: "s1", outcome: .passed)], after: nil, now: 1, limit: 2)
-        let issue = try XCTUnwrap(review.needs?.items.first)
+        let issue = try XCTUnwrap(review.handoff?.needs.items.first)
         XCTAssertEqual(issue.reason, .editionMismatch)
         XCTAssertEqual(issue.evidence.first?.page, 1)
         XCTAssertThrowsError(try host.preview(a) { _ in doc }) { XCTAssertEqual($0 as? ProductFailure, .stale) }
@@ -374,19 +402,33 @@ final class MeetingWorkflowTests: XCTestCase {
         let grant = ExecutionCheck.Capability(grantRef: "grant", expiresAt: expiry, approval: approval, command: command(1))
         let claim = ExecutionCheck.Reservation(requestId: a.snapshot.context.requestId, revision: "s1",
             attemptRef: "attempt", expiresAt: expiry, capability: grant)
-        a.effect?.inspection = .init(command: command(1), capability: grant, checkpoint: .dryRun)
+        func impact(_ person: String) -> ExecutionCheck.Impact {
+            .init(scopeRef: "project", workId: "a", operationRef: "op1", reversible: false, affectedRefs: [person])
+        }
+        let execution = ExecutionCheck.DecisionEvidence.executionApproval(record: approval, approved: impact("a"), current: impact("a"))
+        for evidence in [ExecutionCheck.DecisionEvidence.read, .handled, .reviewed, .decided, .completed,
+                         .executionApproval(record: approval, approved: impact("a"), current: impact("b"))] {
+            a.effect?.inspection = .init(command: command(1), capability: grant, checkpoint: .dryRun, evidence: evidence)
+            let blocked = try await read([a])
+            guard case let .inspected(.reviewed(_, _, gate), _) = blocked[0] else { return XCTFail() }
+            XCTAssertEqual(gate.decision, "reapprove")
+        }
+        a.effect?.inspection = .init(command: command(1), capability: grant, checkpoint: .dryRun, evidence: .executed)
+        let unknown = try await read([a])
+        guard case .inspected(.reconcile, _) = unknown.first else { return XCTFail() }
+        a.effect?.inspection = .init(command: command(1), capability: grant, checkpoint: .dryRun, evidence: execution)
         let preview = try await read([a])
         guard case .checkedReminder(.wouldAllow, _) = preview[0] else { return XCTFail() }
         a.effect?.inspection = .init(command: command(1), capability: grant,
-            checkpoint: .reserved(attemptRef: "attempt", claims: [claim], complete: true))
+            checkpoint: .reserved(attemptRef: "attempt", claims: [claim], complete: true), evidence: execution)
         let checked = try await read([a, step("b", after: ["a"])])
         guard case .checkedReminder(.matched, _) = checked[0] else { return XCTFail() }
         XCTAssertEqual(checked[1], .blocked)
-        a.effect?.inspection = .init(command: command(2), capability: grant, checkpoint: .dryRun)
+        a.effect?.inspection = .init(command: command(2), capability: grant, checkpoint: .dryRun, evidence: execution)
         do { _ = try await read([a]); XCTFail("changed arguments") }
         catch { XCTAssertEqual(error as? ProductFailure, .denied) }
         a.effect?.inspection = .init(command: command(1), capability: grant,
-            checkpoint: .reserved(attemptRef: "attempt", claims: [claim, claim], complete: true))
+            checkpoint: .reserved(attemptRef: "attempt", claims: [claim, claim], complete: true), evidence: execution)
         do { _ = try await read([a]); XCTFail("competing claim") }
         catch { XCTAssertEqual(error as? ProductFailure, .uncertain) }
         a.snapshot.reminder.prior = "uncertain"

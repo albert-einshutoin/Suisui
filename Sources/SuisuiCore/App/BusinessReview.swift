@@ -37,6 +37,7 @@ package enum BusinessReview {
         var originals: [Original]?
         var handoff: Handoff?
         var ledgerRevision: String?
+        var decisions: DecisionLog?
     }
 
     struct Result: Codable {
@@ -47,6 +48,7 @@ package enum BusinessReview {
         let operation: String?
         let missing: [String]
         var recovered: ResumePolicy.State?
+        var decisions: DecisionReport?
     }
 
     struct Rule: Codable {
@@ -185,10 +187,18 @@ package enum BusinessReview {
         if pending { audit.stateComplete = false }
         let score = try RunEvaluation.evaluate(audit)
         let checked = try RunEvaluation.completed(audit, required: required, verified: verified, conflict: conflict)
-        let complete = checked && finding.state == .matched
+        let matched = checked && finding.state == .matched
+        // A partial delivery or missing submission also produces a proposal. Those
+        // facts call for follow-up, not a personal decision or an approval.
+        let approvalReady = rule.approval == true && finding.state == .proposal
+        let decisions = try request.decisions?.review(request, now: now, eligible: covered && (matched || approvalReady))
+        let complete = matched && (decisions?.resolved ?? true)
+        let observe = decisions?.verify.isEmpty == false
+        let waiting = decisions?.open.isEmpty == false
+        let ask = decisions?.ask.isEmpty == false
         let prior = pending ? "uncertain" : (delivery && score.accepted > 0 ? "accepted" : "none")
         let command = ExecutionCheck.Input(operationRef: op, commandRef: request.task, policyRef: "read",
-            factsRef: "selected", now: now, allowed: rule.approval == true && finding.state == .proposal,
+            factsRef: "selected", now: now, allowed: approvalReady && (decisions?.resolved ?? true),
             cancelled: false, fulfilled: complete, remainingAttempts: 1, prior: prior)
         let gate: ExecutionCheck.Output
         if let saved = request.handoff, let snapshot = request.snapshot {
@@ -211,17 +221,20 @@ package enum BusinessReview {
             gate = try ExecutionCheck.review(command, required: required, verified: verified, conflict: conflict)
         }
         let next = try NextAction.review(.init(snapshotRef: "read", targetRef: request.task,
-            coverage: missing ? "partial" : "complete", evidenceRefs: covered ? ["selected"] : [],
-            cancelled: false, fulfilled: complete, needsChoice: false,
-            hasCandidate: !missing, remainingSteps: 1, remainingMs: 1, capabilities: ["observe", "propose"],
+            coverage: missing || observe ? "partial" : "complete", evidenceRefs: covered ? ["selected"] : [],
+            cancelled: false, fulfilled: complete, needsChoice: waiting,
+            hasCandidate: !missing, remainingSteps: 1, remainingMs: 1,
+            capabilities: ask ? ["observe", "propose", "ask"] : ["observe", "propose"],
             pendingOperation: pending ? op : nil), required: required, verified: verified, conflicting: conflict)
         guard next.intent != "finish" || complete, gate.decision != "allow" else { throw ProductFailure.denied }
         var outstanding = required.filter { !verified.contains($0) }
+        if waiting { outstanding.append("decision") }
+        if observe { outstanding.append("verification") }
         if gate.decision == "reapprove" { outstanding.append("approval") }
         var wake, wakeRequest: String?
         if let due = request.due {
             try ProductWire.require(ProductWire.utc(due))
-            if !complete {
+            if !complete && !waiting {
                 let step = try ResumePolicy.exception(.init(
                     snapshot: .init(state: "waiting", remainingSteps: 1, wakeAt: due, operationRef: pending ? op : nil),
                     event: .init(id: "wake", kind: "wake", consumed: false), now: now),
@@ -235,7 +248,7 @@ package enum BusinessReview {
             // Only independently confirmed acceptance retires an operation. A review consumes
             // no retries, including on duplicate receipts, missing records and partial reads.
             recovered = saved.restored
-            if complete {
+            if matched {
                 let event = ResumePolicy.Event(id: "receipt", kind: "accepted", consumed: false, operationRef: op)
                 let step = try ResumePolicy.evaluate(.init(snapshot: saved.restored, event: event, now: now))
                 guard step.request == "none", step.state.operationRef == nil else { throw ProductFailure.denied }
@@ -244,6 +257,7 @@ package enum BusinessReview {
         }
         return Result(outcome: finding.outcome, next: next.intent, gate: gate.decision, gateReason: gate.reason,
             audit: score.verdict, complete: complete, owner: complete ? nil : rule.owner, wakeAt: wake,
-            wakeRequest: wakeRequest, operation: finding.operation, missing: outstanding, recovered: recovered)
+            wakeRequest: wakeRequest, operation: finding.operation, missing: outstanding, recovered: recovered,
+            decisions: decisions)
     }
 }

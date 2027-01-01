@@ -14,6 +14,13 @@ extension MeetingReview {
         var verification: Verification?
         var reuse: Reuse?
         var requiredLater: [RoutePolicy.Input] = []
+        var routing: Routing?
+    }
+
+    struct Routing: Sendable {
+        let currentPolicyRef: String
+        let importance, impact: RoutePolicy.DecisionLimits
+        let explicitRemoteConsent: Bool
     }
 
     private static func needsSettlement(_ input: ExecutionCheck.Input, ledger: ExecutionCheck.Preflight) -> Bool {
@@ -31,6 +38,7 @@ extension MeetingReview {
             let command: ExecutionCheck.Command
             let capability: ExecutionCheck.Capability?
             let checkpoint: ExecutionCheck.Checkpoint
+            let evidence: ExecutionCheck.DecisionEvidence
         }
         var inspection: Inspection?
 
@@ -178,8 +186,10 @@ extension MeetingReview {
     // observations supplied by the host. Even a covered round may contain failed checks.
     func reviewRound(_ snapshot: Snapshot, selectedDocument: (String) throws -> Selection,
                      plan: NextAction.Replan, observations: [NextAction.Replan.Finding],
-                     after previous: NextAction.Replan.Round?, now: UInt64, limit: Int) throws
-        -> (needs: MeetingExtraction.ReviewNeeds?, plan: NextAction.Replan.Exploration) {
+                     after previous: NextAction.Replan.Round?, now: UInt64, limit: Int,
+                     source: MeetingExtraction.HandoffSource = .report,
+                     assignment: MeetingExtraction.OwnerAssignment? = nil) throws
+        -> (handoff: MeetingExtraction.ReviewHandoff?, plan: NextAction.Replan.Exploration) {
         let context = snapshot.context
         try context.checkOrigin(workId: plan.workId, scopeRef: plan.scopeRef, revision: plan.revision)
         try ProductWire.bound(plan.requiredRefs.count <= 3 && observations.count <= 3)
@@ -195,12 +205,13 @@ extension MeetingReview {
         guard case .reviewed(let round) = result else { return (nil, result) }
         guard case let .selected(input, _, target, _, _) = try readSelected(snapshot, selectedDocument: selectedDocument)
         else { throw ProductFailure.uncertain }
-        let needs = try MeetingExtraction.reviewNeeds(input, context: context, sourceRef: doc.documentId,
-            currentRevision: doc.revision, requiredPages: [1: doc.summary], requiredEdition: target.requiredRevision)
-        let gaps = Set(needs.items.map(\.field))
+        let handoff = try MeetingExtraction.reviewHandoff(input, context: context, sourceRef: doc.documentId,
+            currentRevision: doc.revision, requiredPages: [1: doc.summary], requiredEdition: target.requiredRevision,
+            source: source, assignment: assignment)
+        let gaps = Set(handoff.needs.items.map(\.field))
         guard !round.verified.contains(where: { $0.outcome == .passed && gaps.contains($0.ref) })
         else { throw ProductFailure.uncertain }
-        return (needs, result)
+        return (handoff, result)
     }
 
     // The host advances the generation on edits, revoked access or changes to source evidence.
@@ -219,7 +230,12 @@ extension MeetingReview {
             try context.validate()
             guard context.scopeRef == steps[0].snapshot.context.scopeRef else { throw ProductFailure.denied }
             if let effect = step.effect {
-                guard let preflight = step.preflight else { throw ProductFailure.invalid }
+                guard var preflight = step.preflight else { throw ProductFailure.invalid }
+                if let inspection = effect.inspection {
+                    // Use the same restricted ledger both here and at the final command check.
+                    preflight = try preflight.restricting(to: inspection.evidence)
+                    steps[index].preflight = preflight
+                }
                 let (input, prior) = try effect.prepare(step.snapshot, ledger: preflight)
                 steps[index].snapshot.reminder = input
                 heldEffects[index] = prior
@@ -289,6 +305,11 @@ extension MeetingReview {
                             }
                             if let proof = step.verification, try !proof.passes(for: snapshot) {
                                 return (index, .unverified)
+                            }
+                            if let routing = step.routing {
+                                snapshot.route = try RoutePolicy.decisionInput(snapshot.route,
+                                    currentPolicyRef: routing.currentPolicyRef, importance: routing.importance,
+                                    impact: routing.impact, explicitRemoteConsent: routing.explicitRemoteConsent)
                             }
                             if !step.requiredLater.isEmpty || step.serialRemainingMs != nil {
                                 let budget: RoutePolicy.StageBudget

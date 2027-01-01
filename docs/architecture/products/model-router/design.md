@@ -1,5 +1,7 @@
 # EriMichi 設計書（Model Router）
 
+**2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　判断の重要度と影響範囲が要求する品質下限・予算を経路選択前に反映する。規則変更時は旧経路を失効させ、既読を外部利用の同意にしない。
+
 **2027-01-01・[業務規則](../business-review.md)（P1）**　登録したローカルの規則だけを選択。選択不可でもモデルや外部処理へ自動で切り替えない。
 
 **2027-01-01・[統合範囲](../model-free.md)**　必須工程の枠を差し引いた同じ入力で適格な処理先の費用、遅延、品質差を比較する。説明はv1の選択を変更しない。 [EriMichiの正本](https://github.com/albert-einshutoin/EriMichi/blob/main/docs/design.md)

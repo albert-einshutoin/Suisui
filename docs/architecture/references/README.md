@@ -1,5 +1,7 @@
 # Suisui の8プロダクト別参考資料
 
+[CookoutとSkills PR #1622](../products/cookout-decisions.md)で、試行中のレビュー案と実際の判断記録を区別し、製品別の採否・比較結果を掲載した。
+
 [LayerXのharoと8製品の比較](../products/haro.md)から一次資料、製品別の検証手順、C ABIとNode-APIの実測、採否の理由を参照できる。
 
 [Noodle・TAKTの固定版比較](../products/noodle-takt.md)（2026年12月31日追補）は、担当別に原典、単体で再現した反例、採否と統合条件を対応付ける。初回調査の集計とは分けている。

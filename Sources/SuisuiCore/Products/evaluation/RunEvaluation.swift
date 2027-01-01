@@ -8,7 +8,7 @@ enum RunEvaluation: ProductKernel {
     }
 
     // Only identical deliveries may share an ID within one evidence source.
-    private static func index<Row, Value: Equatable>(
+    fileprivate static func index<Row, Value: Equatable>(
         _ rows: [Row], pair: (Row) -> (String, Value)
     ) throws -> [String: Value] {
         var values: [String: Value] = [:]
@@ -67,6 +67,146 @@ enum RunEvaluation: ProductKernel {
         // Always check the records, even when a missing condition or conflict prevents completion.
         let audit = try evaluate(input)
         return audit.verdict == "pass" && !conflict && confirmed == plan
+    }
+}
+
+/// One opportunity per planned decision point, regardless of delivery or execution count.
+enum EvalFolioDecisionMetrics {
+    struct Plan: Sendable {
+        let cohortRef, revision, observationSource, truthSource: String
+        let opportunityRefs: [String]
+    }
+
+    struct Evidence: Equatable, Sendable {
+        let cohortRef, revision, opportunityRef, source, ref: String
+    }
+
+    /// A decision reference includes its version. Missing evidence is never .noReuse.
+    enum Choice: Equatable, Sendable {
+        case noReuse
+        case decision(String)
+    }
+
+    struct Intervention: Equatable, Sendable {
+        let ref: String
+        let milliseconds: Int
+    }
+
+    struct Observation: Equatable, Sendable {
+        let evidence: Evidence
+        let asked: Bool?
+        let applied: Choice?
+        let intervention: Intervention?
+    }
+
+    struct Truth: Equatable, Sendable {
+        let evidence: Evidence
+        let expected: Choice
+    }
+
+    struct Slot: Sendable {
+        let opportunityRef: String
+        let observation: Observation?
+        let truth: Truth?
+
+        var reusable: Bool? { truth.map { $0.expected != .noReuse } }
+        var reused: Bool? { observation?.applied.map { $0 != .noReuse } }
+
+        var reasked: Bool? {
+            // Once a prior answer no longer applies, asking again is not redundant.
+            if reusable == false || observation?.asked == false { return false }
+            return reusable == true && observation?.asked == true ? true : nil
+        }
+
+        var correctReuse: Bool? {
+            if reusable == false || reused == false { return false }
+            guard let applied = observation?.applied, let truth else { return nil }
+            return applied == truth.expected
+        }
+
+        var misapplied: Bool? {
+            guard reused == true else { return reused }
+            return correctReuse.map { !$0 }
+        }
+    }
+
+    struct Rate: Equatable, Sendable {
+        let lower, upper, denominator: Int
+        var unknown: Int { upper - lower }
+    }
+
+    struct Time: Equatable, Sendable {
+        let reported, missing: Int
+        let lower, upper: Int?
+    }
+
+    struct Report: Sendable {
+        let plan: Plan
+        let slots: [Slot]
+        let reusable, reasked, reused, correctReuse, misapplied: Rate
+        let interventionMs: Time
+    }
+
+    static func score(_ plan: Plan, observations: [Observation], truths: [Truth]) throws -> Report {
+        let n = plan.opportunityRefs.count
+        try ProductWire.bound(n <= 4096 && observations.count <= 4096 && truths.count <= 4096)
+        try ProductWire.require(n > 0 && plan.observationSource != plan.truthSource)
+        try ProductWire.require([plan.cohortRef, plan.revision, plan.observationSource, plan.truthSource]
+            .allSatisfy(ProductWire.identifier) && plan.opportunityRefs.allSatisfy(ProductWire.identifier))
+        let planned = Set(plan.opportunityRefs)
+        try ProductWire.require(planned.count == n)
+
+        var decisions = Set<String>()
+        func validate(_ e: Evidence, source: String, choice: Choice?) throws {
+            try ProductWire.require([e.cohortRef, e.revision, e.opportunityRef, e.source, e.ref]
+                .allSatisfy(ProductWire.identifier))
+            try ProductWire.require(e.cohortRef == plan.cohortRef && e.revision == plan.revision &&
+                                    e.source == source && planned.contains(e.opportunityRef))
+            if case let .decision(id) = choice {
+                try ProductWire.require(ProductWire.identifier(id))
+                decisions.insert(id)
+            }
+        }
+        // Validate before deduplication, including canonically equivalent non-ASCII aliases.
+        for row in observations {
+            try validate(row.evidence, source: plan.observationSource, choice: row.applied)
+            if let time = row.intervention {
+                try ProductWire.require(ProductWire.identifier(time.ref) && time.milliseconds >= 0)
+                try ProductWire.bound(time.milliseconds <= 1_000_000_000_000)
+            }
+        }
+        for row in truths {
+            try validate(row.evidence, source: plan.truthSource, choice: row.expected)
+        }
+        let observed = try RunEvaluation.index(observations) { ($0.evidence.opportunityRef, $0) }
+        let expected = try RunEvaluation.index(truths) { ($0.evidence.opportunityRef, $0) }
+        var reserved = decisions
+        var total = 0, reported = 0
+        let slots = try plan.opportunityRefs.map { id in
+            let row = observed[id], truth = expected[id]
+            for ref in [row?.evidence.ref, truth?.evidence.ref, row?.intervention?.ref].compactMap({ $0 }) {
+                try ProductWire.require(reserved.insert(ref).inserted)
+            }
+            if let time = row?.intervention {
+                total += time.milliseconds
+                reported += 1
+            }
+            return Slot(opportunityRef: id, observation: row, truth: truth)
+        }
+        func rate(_ key: KeyPath<Slot, Bool?>) -> Rate {
+            var lower = 0, upper = n
+            for slot in slots {
+                if let value = slot[keyPath: key] {
+                    if value { lower += 1 } else { upper -= 1 }
+                }
+            }
+            return Rate(lower: lower, upper: upper, denominator: n)
+        }
+        let time = Time(reported: reported, missing: n - reported,
+                        lower: reported == 0 ? nil : total, upper: reported == n ? total : nil)
+        return Report(plan: plan, slots: slots, reusable: rate(\.reusable), reasked: rate(\.reasked),
+                      reused: rate(\.reused), correctReuse: rate(\.correctReuse), misapplied: rate(\.misapplied),
+                      interventionMs: time)
     }
 }
 

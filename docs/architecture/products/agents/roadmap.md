@@ -1,5 +1,7 @@
 # Agents 開発ロードマップ
 
+**2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　未使用の担当指定書で誤引継ぎと保留を数える。通知・割当ての実行は含めない。
+
 **2027-01-01・[業務別検証](../business-review.md)（P0）**　未使用の帳票で版や単位の揺れを検証し、未対応書式と値欠落を分ける。
 
 **2027-01-01・[次の検証](../model-free.md)**　異なる発行元で変換と技能を分けて評価し、原文位置の一致、誤確定、人の確認時間を測る。未確認部分のみの再処理でも版と出典を再照合する。 [Mochiwazaの正本](https://github.com/albert-einshutoin/Mochiwaza/blob/main/docs/roadmap.md)

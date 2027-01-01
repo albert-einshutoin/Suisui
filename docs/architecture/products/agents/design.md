@@ -1,5 +1,7 @@
 # Mochiwaza 設計書（Agents）
 
+**2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　会議確認の不足項目と担当の根拠を同時に渡す。引用や一斉メンションから担当を決めず、別途確認した個人と原文の位置を照合する。
+
 **2027-01-01・[業務規則](../business-review.md)（P0）**　単体技能と共通の金額・数量抽出を1資料ずつ使用。業務別の換算・合算と対象照合は呼出側が担当。
 
 **2027-01-01・[統合範囲](../model-free.md)**　選択済みテキストの根拠と矛盾を検査する。技能登録・金額と数量の照合は独立版の機能で、会議抽出のv1には追加しない。 [Mochiwazaの正本](https://github.com/albert-einshutoin/Mochiwaza/blob/main/docs/design.md)

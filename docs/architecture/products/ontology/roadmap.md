@@ -1,5 +1,7 @@
 # Ontology 開発ロードマップ
 
+**2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　失効・矛盾・原本欠測を別々に再生する。未確認の判断を採用した場合や順序依存があれば再利用を止める。
+
 **2027-01-01・[業務別検証](../business-review.md)（P0）**　原本のコピー、撤回、複数の版と更新遅延がある入力で過剰保留と誤確定を追う。
 
 **2027-01-01・[次の検証](../model-free.md)**　語彙の非互換変更を自動移行せず、同じ由来を除いた別業務で誤確定・過剰保留・説明欠落を比較する。 [SenseLintの正本](https://github.com/albert-einshutoin/SenseLint/blob/main/docs/roadmap.md)

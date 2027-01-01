@@ -115,6 +115,52 @@ enum ResumePolicy: ProductKernel {
         return try evaluate(bound)
     }
 
+    enum WaitReason: String, Sendable {
+        case decision, approval, external, invalidated
+    }
+
+    enum Reminder: Equatable, Sendable {
+        case wait(seconds: Int), remind(attempt: Int), stopped, reevaluate
+        case step(Output)
+    }
+
+    /// Probe a dedicated reminder timer, not the work's v1 wakeAt.
+    /// The host claims (episode, attempt) before delivery.
+    /// Reads, retries and agent messages neither count as progress nor reset attempts.
+    static func assessReminder(
+        _ input: Input, reason: WaitReason, due: String?, lastActivity: String,
+        lastReminder: String?, attempts: Int, limit: Int, quietSeconds: Int
+    ) throws -> Reminder {
+        try validateInput(input)
+        try ProductWire.require(attempts >= 0 && limit >= 0 && quietSeconds > 0 &&
+                                (attempts == 0) == (lastReminder == nil) && ProductWire.utc(lastActivity))
+        try ProductWire.bound(attempts <= maxRecords && limit <= maxRecords)
+        if let lastReminder { try ProductWire.require(ProductWire.utc(lastReminder)) }
+        if let due { try ProductWire.require(ProductWire.utc(due)) }
+
+        // Preserve v1 priority and return its one decision, never an additional notification.
+        let state = input.snapshot
+        if input.event.consumed || state.operationRef != nil ||
+            (input.event.kind != "wake" && input.event.kind != "resume") {
+            return .step(try evaluate(input))
+        }
+        guard state.state == "waiting", state.remainingSteps > 0 else { return .stopped }
+        if reason == .invalidated { return .reevaluate }
+        guard reason != .external, attempts < limit else { return .stopped }
+
+        let anchor = max(lastActivity, lastReminder ?? lastActivity)
+        guard anchor <= input.now else { throw ProductFailure.stale }
+        let now = try Date(input.now, strategy: .iso8601)
+        let elapsed = now.timeIntervalSince(try Date(anchor, strategy: .iso8601))
+        var delay = quietSeconds - Int(elapsed)
+        // A deadline can advance the first reminder. An expired deadline cannot bypass spacing.
+        if attempts == 0, let due {
+            let deadline = try Date(due, strategy: .iso8601)
+            delay = min(delay, Int(deadline.timeIntervalSince(now)))
+        }
+        return delay > 0 ? .wait(seconds: delay) : .remind(attempt: attempts + 1)
+    }
+
     /// A relative delay for a transiently failed, read-only reconciliation.
     /// The host supplies a recorded nonnegative sample and a monotonic time budget.
     /// A nil result leaves the operation unresolved. No retry is dispatched here.

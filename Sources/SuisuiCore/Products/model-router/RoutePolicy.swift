@@ -207,10 +207,38 @@ enum RoutePolicy: ProductKernel {
         }
     }
 
-    // Bind a saved snapshot to the policy independently resolved on the receiving device.
-    static func deterministic(_ input: Input, registered: [String], currentPolicyRef: String) throws -> Output {
+    private static func requireCurrentPolicy(_ input: Input, _ currentPolicyRef: String) throws {
         try ProductWire.require(ProductWire.identifier(input.policyRef) && ProductWire.identifier(currentPolicyRef))
         guard input.policyRef == currentPolicyRef else { throw ProductFailure.stale }
+    }
+
+    struct DecisionLimits: Sendable {
+        let minimumBps: Int
+        let maxCost: Int
+    }
+
+    // The host resolves both limits and current external consent independently of read/review state.
+    // Re-run the ordinary port on this input even if the previous route still looks applicable.
+    static func decisionInput(_ input: Input, currentPolicyRef: String,
+                              importance: DecisionLimits, impact: DecisionLimits,
+                              explicitRemoteConsent: Bool) throws -> Input {
+        try requireCurrentPolicy(input, currentPolicyRef)
+        try validateInput(input)
+        var scoped = input
+        for limit in [importance, impact] {
+            try ProductWire.require((0...10_000).contains(limit.minimumBps))
+            try ProductWire.require((0...Int(Int32.max)).contains(limit.maxCost))
+            scoped.minimumBps = max(scoped.minimumBps, limit.minimumBps)
+            scoped.remainingCost = min(scoped.remainingCost, limit.maxCost)
+        }
+        guard input.now < input.validUntil else { throw ProductFailure.stale }
+        scoped.allowRemote = input.allowRemote && explicitRemoteConsent
+        return scoped
+    }
+
+    // Bind a saved snapshot to the policy independently resolved on the receiving device.
+    static func deterministic(_ input: Input, registered: [String], currentPolicyRef: String) throws -> Output {
+        try requireCurrentPolicy(input, currentPolicyRef)
         return try deterministic(input, registered: registered)
     }
 

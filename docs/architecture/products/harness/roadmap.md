@@ -1,5 +1,7 @@
 # Harness 開発ロードマップ
 
+**2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0）**　対象の増減・同数入替・可逆性の変更・受領欠落を回帰条件にする。実行権限を発行する処理はホストに残す。
+
 **2027-01-01・[業務別検証](../business-review.md)（P1）**　実アダプター接続時に変換後の対象・金額・決済先・操作版を照合し直す。
 
 **2027-01-01・[次の検証](../model-free.md)**　実コネクタごとに変換後の全引数、失効、競合、確定後の応答喪失を再生する。二端末の同時予約と確定はホストの独立した台帳で確かめる。 [ExecLatchの正本](https://github.com/albert-einshutoin/ExecLatch/blob/main/docs/roadmap.md)

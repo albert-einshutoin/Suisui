@@ -40,6 +40,27 @@ final class BusinessReviewTests: XCTestCase {
         }
     }
 
+    func testReviewGroupsOneOwnerQuestionAcrossProductsWithoutClosingOnRead() throws {
+        let data = Data(#"""
+        {
+          "task":"sum_receipts","request":"10個","target":"delivery-8","coverage":"complete",
+          "docs":["受領:A\n数量:10 個"],"sources":[{"id":"file-A","role":"receipt","subject":"delivery-8"}],
+          "snapshot":{"revision":"r1","currentRevision":"r1","policyRef":"rules-v1"},
+          "decisions":{"scope":"warehouse","complete":true,"records":[],"originals":[],"needs":[
+            {"topic":"rounding","product":"Yomikaji","kind":"choice","read":true},
+            {"topic":"rounding","product":"SenseLint","kind":"choice","read":false}
+          ]}
+        }
+        """#.utf8)
+        let result = try JSONDecoder().decode(BusinessReview.Result.self, from: BusinessReview.review(data))
+        XCTAssertEqual(result.next, "ask")
+        XCTAssertFalse(result.complete)
+        XCTAssertNotEqual(result.gate, "allow")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: ProductWire.encode(result)) as? [String: Any])
+        let decisions = try XCTUnwrap(body["decisions"] as? [String: Any])
+        XCTAssertEqual(decisions["ask"] as? [String], ["rounding"])
+    }
+
     private func fixture(_ id: String) throws -> BusinessReview.Request {
         let url = try XCTUnwrap(Bundle.module.url(forResource: "industry-reviews", withExtension: "json"))
         let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: url))
@@ -262,5 +283,236 @@ final class BusinessReviewTests: XCTestCase {
         event.handoff?.restored = prior
         event.ledger?.runRef = "other"
         XCTAssertThrowsError(try run(event))
+    }
+}
+
+extension BusinessReviewTests {
+    private typealias Log = BusinessReview.DecisionLog
+    private typealias Entry = BusinessReview.Decision
+
+    private func request(_ id: String = "ship-1") throws -> BusinessReview.Request {
+        var input = try fixture(id)
+        input.snapshot = .init(revision: "r1", currentRevision: "r1", policyRef: "rules-v1")
+        input.decisions = Log(scope: "work", complete: true, records: [],
+            needs: Log.Need.Product.allCases.map { .init(topic: "priority", product: $0, kind: .choice, read: true, handled: true) },
+            originals: [])
+        return input
+    }
+
+    private func decision(_ input: BusinessReview.Request, id: String = "d1", topic: String = "priority") -> Entry {
+        .init(id: id, scope: "work", task: input.task, target: input.target, revision: "r1", policyRef: "rules-v1",
+              topic: topic, value: "quality", decidedBy: "owner", evidenceRef: "original-" + id,
+              reasonRef: "contract", impactRef: "local", reversible: true,
+              validFrom: "2026-01-01T00:00:00Z", validUntil: "2030-01-01T00:00:00Z")
+    }
+
+    func testDecisionJournalNeverGrantsApprovalOrSettlesAnUnknownOperation() throws {
+        for id in ["shop-1", "event-2"] {
+            var input = try request(id)
+            let row = decision(input)
+            input.decisions?.records = [row]
+            input.decisions?.append = [row]
+            input.decisions?.originals = [row]
+            let result = try run(input)
+            XCTAssertEqual(result.decisions?.records, [row])
+            XCTAssertEqual(result.gate, id == "shop-1" ? "reapprove" : "reconcile")
+            XCTAssertFalse(result.complete)
+            if id == "event-2" {
+                XCTAssertEqual(result.next, "reconcile")
+                XCTAssertEqual(result.operation, "t1")
+                XCTAssertEqual(result.decisions?.reused, [])
+            }
+            var changed = row
+            changed.value = "speed"
+            input.decisions?.append = [changed]
+            XCTAssertThrowsError(try run(input))
+            input.decisions?.append = nil
+            input.decisions?.originals = [changed]
+            XCTAssertThrowsError(try run(input))
+        }
+    }
+
+    func testDecisionImpactDoesNotReviveRetiredParentsOrAffectIndependentTopics() throws {
+        var input = try request()
+        let old = decision(input)
+        var correction = decision(input, id: "d2")
+        correction.supersedes = ["d1"]
+        correction.value = "speed"
+        var child = decision(input, id: "d3", topic: "schedule")
+        child.dependsOn = ["d1"]
+        let independent = decision(input, id: "d4", topic: "format")
+        input.decisions?.needs += [.init(topic: "schedule", product: .NemuOki, kind: .choice, read: true),
+                                   .init(topic: "format", product: .Mochiwaza, kind: .choice, read: false)]
+        func assess(_ entries: [Entry]) throws -> BusinessReview.DecisionReport {
+            input.decisions?.records = entries
+            input.decisions?.originals = entries.reversed()
+            let result = try run(input)
+            return try XCTUnwrap(result.decisions)
+        }
+        let result = try assess([child, correction, independent, old])
+        XCTAssertEqual(result.invalidated, ["d1", "d3"])
+        XCTAssertEqual(result.reused.sorted(), ["d2", "d4"])
+        XCTAssertEqual(result.verify, ["schedule"])
+        correction.validUntil = "2026-12-31T00:00:00Z"
+        XCTAssertEqual(try assess([old, correction, child, independent]).reused, ["d4"])
+        correction.supersedes = []
+        correction.validUntil = old.validUntil
+        let conflict = try assess([child, old, independent, correction])
+        XCTAssertEqual(conflict.ask, ["priority"])
+        XCTAssertEqual(conflict.reused, ["d4"])
+        XCTAssertEqual(conflict.verify, ["schedule"])
+        correction.dependsOn = ["d3"]
+        child.dependsOn = ["d2"]
+        let cycle = try assess([child, correction, independent])
+        XCTAssertEqual(cycle.reused, ["d4"])
+        XCTAssertEqual(cycle.verify.sorted(), ["priority", "schedule"])
+        let gap = try assess([child, independent])
+        XCTAssertEqual(gap.reused, ["d4"])
+        XCTAssertEqual(gap.verify, ["schedule"])
+        correction.scope = "other"
+        XCTAssertThrowsError(try assess([correction]))
+    }
+
+    func testStaleLogKeepsPendingOperationAndMissingOriginalsDoNotAsk() throws {
+        var pending = try request("event-2")
+        pending.snapshot?.currentRevision = "r2"
+        let held = try run(pending)
+        XCTAssertEqual(held.next, "reconcile")
+        XCTAssertEqual(held.operation, "t1")
+        XCTAssertEqual(held.decisions?.verify, ["priority"])
+        var input = try request()
+        input.decisions?.originals = nil
+        let unknown = try run(input)
+        XCTAssertEqual(unknown.next, "observe")
+        XCTAssertEqual(unknown.decisions?.ask, [])
+        XCTAssertEqual(unknown.decisions?.verify, ["priority"])
+    }
+
+    func testCyclicBranchCannotHideExpiryFromItsValidSibling() throws {
+        var input = try request()
+        var a = decision(input, id: "a")
+        var b = decision(input, id: "b", topic: "quote")
+        var c = decision(input, id: "c", topic: "terms")
+        var d = decision(input, id: "d", topic: "pricing")
+        let e = decision(input, id: "e", topic: "format")
+        b.dependsOn = ["a"]
+        c.dependsOn = ["a", "d"]
+        d.dependsOn = ["c"]
+        for expired in [false, true] {
+            if expired { a.validUntil = "2026-12-31T00:00:00Z" }
+            let rows = [d, e, c, b, a]
+            input.decisions?.records = rows
+            input.decisions?.originals = rows
+            input.decisions?.needs = rows.map { .init(topic: $0.topic, product: .TokiGraph, kind: .choice, read: false) }
+            let result = try XCTUnwrap(run(input).decisions)
+            XCTAssertEqual(result.reused.sorted(), expired ? ["e"] : ["a", "b", "e"])
+            XCTAssertEqual(result.invalidated, expired ? ["a", "b", "c", "d"] : ["c", "d"])
+        }
+    }
+
+    func testExpiredBranchCannotRemindAnEarlierConflict() throws {
+        var input = try request()
+        var b = decision(input, id: "b"), c = decision(input, id: "c")
+        b.value = "speed"
+        c.value = "cost"
+        c.validUntil = Date(timeIntervalSince1970: 1_800_000_000).ISO8601Format()
+        let rows = [decision(input), b, c]
+        input.decisions?.records = rows
+        input.decisions?.originals = rows
+        let before = try BusinessReview.assess(input, at: Date(timeIntervalSince1970: 1_799_999_000))
+        let prior = try XCTUnwrap(before.decisions?.open.first?.ticket)
+        input.decisions?.presented = [.init(ticket: prior, event: "wake", consumed: false,
+            lastActivity: "2026-12-01T00:00:00Z", attempts: 0, limit: 2, quietSeconds: 60)]
+        let after = try XCTUnwrap(run(input).decisions)
+        XCTAssertTrue(after.invalidated.contains("c"))
+        XCTAssertTrue(after.open.isEmpty)
+        XCTAssertEqual(after.verify, ["priority"])
+    }
+
+    func testPresentedQuestionWaitsAndReminderIsBoundToTheExactEpisode() throws {
+        var input = try request()
+        let first = try XCTUnwrap(run(input).decisions)
+        XCTAssertEqual(first.ask, ["priority"])
+        let ticket = try XCTUnwrap(first.open.first?.ticket)
+        var notice = BusinessReview.Presentation(ticket: ticket, event: "ev", consumed: false,
+            lastActivity: Date(timeIntervalSince1970: 1_799_999_990).ISO8601Format(),
+            attempts: 0, limit: 1, quietSeconds: 60)
+        input.decisions?.presented = [notice]
+        let waiting = try run(input)
+        XCTAssertFalse(waiting.complete)
+        XCTAssertEqual(waiting.decisions?.ask, [])
+        XCTAssertEqual(waiting.decisions?.open.first?.afterSeconds, 50)
+        notice.lastActivity = "2026-12-01T00:00:00Z"
+        input.decisions?.presented = [notice, notice]
+        XCTAssertEqual(try run(input).decisions?.open.count, 1)
+        XCTAssertEqual(try run(input).decisions?.open.first?.attempt, 1)
+        notice.consumed = true
+        input.decisions?.presented?.append(notice)
+        XCTAssertThrowsError(try run(input))
+        input.decisions?.presented = [notice]
+        XCTAssertNil(try run(input).decisions?.open.first?.attempt)
+        notice.consumed = false
+        notice.attempts = 1
+        notice.lastReminder = "2026-12-02T00:00:00Z"
+        input.decisions?.presented = [notice]
+        XCTAssertNil(try run(input).decisions?.open.first?.attempt)
+        input.snapshot = .init(revision: "r2", currentRevision: "r2", policyRef: "rules-v1")
+        XCTAssertEqual(try run(input).decisions?.ask, ["priority"])
+        input.decisions?.needs = [.init(topic: "ocr", product: .Mochiwaza, kind: .technical, read: false)]
+        let technical = try run(input)
+        XCTAssertEqual(technical.next, "observe")
+        XCTAssertEqual(technical.decisions?.ask, [])
+        XCTAssertEqual(technical.decisions?.verify, ["ocr"])
+    }
+
+    func testDecisionMetricsAgainstIndependentExpectationsAcrossAllIndustryInputs() throws {
+        typealias M = EvalFolioDecisionMetrics
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "industry-reviews", withExtension: "json"))
+        let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: url))
+        let variants = ["new", "valid", "expired", "missing", "conflict", "replacement"]
+        let plan = M.Plan(cohortRef: "industry", revision: "1", observationSource: "review", truthSource: "fixture",
+                          opportunityRefs: cases.flatMap { row in variants.map { row.id + "-" + $0 } })
+        var truths = [M.Truth](), observed = [M.Observation](), latest = [M.Observation](), alwaysAsk = [M.Observation]()
+        for row in cases {
+            for variant in variants {
+                var input = try request(row.id)
+                let id = row.id + "-" + variant
+                var old = decision(input), next = decision(input, id: "d2")
+                next.value = "speed"
+                if variant == "expired" { old.validUntil = "2026-06-01T00:00:00Z" }
+                if variant == "replacement" { next.supersedes = ["d1"] }
+                var records = variant == "new" ? [] : [old]
+                if variant == "replacement" || variant == "conflict" { records.append(next) }
+                input.decisions?.records = records
+                input.decisions?.originals = variant == "missing" ? [] : records
+                let result = try run(input)
+                let report = try XCTUnwrap(result.decisions)
+                let eligible = row.complete || row.gate == "reapprove"
+                let valid = eligible && ["valid", "replacement"].contains(variant)
+                let expected = valid ? M.Choice.decision(variant == "valid" ? "d1" : "d2") : .noReuse
+                XCTAssertEqual(report.ask, eligible && ["new", "conflict"].contains(variant) ? ["priority"] : [], id)
+                XCTAssertEqual(result.complete, row.complete && valid, id)
+                XCTAssertNotEqual(result.gate, "allow")
+                XCTAssertEqual(result.gate == "reconcile", row.gate == "reconcile", id)
+                let evidence = M.Evidence(cohortRef: "industry", revision: "1", opportunityRef: id,
+                                          source: "review", ref: "observation-" + id)
+                truths.append(.init(evidence: .init(cohortRef: "industry", revision: "1", opportunityRef: id,
+                    source: "fixture", ref: "expected-" + id), expected: expected))
+                observed.append(.init(evidence: evidence, asked: !report.ask.isEmpty,
+                    applied: report.reused.first.map(M.Choice.decision) ?? .noReuse, intervention: nil))
+                latest.append(.init(evidence: evidence, asked: eligible && records.isEmpty,
+                    applied: eligible ? records.last.map { .decision($0.id) } ?? .noReuse : .noReuse, intervention: nil))
+                alwaysAsk.append(.init(evidence: evidence, asked: eligible, applied: .noReuse, intervention: nil))
+            }
+        }
+        let actual = try M.score(plan, observations: observed, truths: truths)
+        XCTAssertEqual(actual.reasked.upper, 0)
+        XCTAssertEqual(actual.misapplied.upper, 0)
+        XCTAssertEqual(actual.correctReuse.lower, 22)
+        XCTAssertEqual(actual.reused.upper, 22)
+        XCTAssertEqual(actual.interventionMs.missing, 180)
+        XCTAssertNil(actual.interventionMs.lower)
+        XCTAssertEqual(try M.score(plan, observations: latest, truths: truths).misapplied.lower, 33)
+        XCTAssertEqual(try M.score(plan, observations: alwaysAsk, truths: truths).reasked.lower, 22)
     }
 }

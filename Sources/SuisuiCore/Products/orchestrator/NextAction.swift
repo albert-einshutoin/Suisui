@@ -545,14 +545,27 @@ extension NextAction.Replan {
     }
 
     struct QuestionKey: Hashable, Sendable {
-        fileprivate let scope, work, goal: String
+        let scope, work, goal: String
         let question: Procedure.Question
         let dueAt: UInt64?
+
+        fileprivate func validate() throws {
+            try ProductWire.require([scope, work, goal, question.subject, question.decision, question.basis]
+                .allSatisfy(ProductWire.identifier))
+        }
     }
 
     struct QuestionGroup: Equatable, Sendable {
         let key: QuestionKey
         var steps: [String]
+
+        fileprivate static func add(_ step: String, for key: QuestionKey, to groups: inout [Self]) {
+            if let group = groups.firstIndex(where: { $0.key == key }) {
+                groups[group].steps.append(step)
+            } else {
+                groups.append(.init(key: key, steps: [step]))
+            }
+        }
     }
 
     struct Schedule: Equatable, Sendable {
@@ -616,6 +629,7 @@ extension NextAction.Replan {
               supplied.count == original.evidenceRefs.count, supplied.isSubset(of: refs)
         else { throw ProductFailure.denied }
         try ProductWire.bound(limits.slots <= 32 && limits.resources.count <= 32 && awaiting.count <= 32)
+        for key in awaiting { try key.validate() }
         try ProductWire.require(limits.slots > 0 && limits.funds >= 0 && limits.reserve >= 0
             && limits.resources.allSatisfy(ProductWire.identifier) && Set(limits.resources).count == limits.resources.count)
         guard original.coverage == "complete", let usable = check.usable else { return result(.incomplete) }
@@ -651,11 +665,7 @@ extension NextAction.Replan {
             hasQuestion = true
             let key = QuestionKey(scope: scopeRef, work: workId, goal: targetRef, question: q, dueAt: steps[i].dueAt)
             if awaiting.contains(key) { continue }
-            if let group = questions.firstIndex(where: { $0.key == key }) {
-                questions[group].steps.append(steps[i].ref)
-            } else {
-                questions.append(.init(key: key, steps: [steps[i].ref]))
-            }
+            QuestionGroup.add(steps[i].ref, for: key, to: &questions)
         }
         if hasQuestion && !original.needsChoice { return result(.incomplete) }
         if questions.isEmpty && (original.needsChoice || hasQuestion) { return result(.waiting) }
@@ -702,6 +712,136 @@ extension NextAction.Replan {
         guard let best else { return result(.deadline) }
         if hasQuestion { return result(.questions(questions)) }
         return result(.ready(best.waves[0]), best)
+    }
+}
+
+extension NextAction.Replan {
+    /// A source is an immutable, host-qualified step ID, including its product.
+    struct Inquiry: Sendable {
+        enum Kind: Equatable, Sendable { case choice(QuestionKey), technical, approval }
+        let source: String
+        let kind: Kind
+    }
+
+    struct DecisionRecord: Equatable, Sendable {
+        /// Only a choice the host has attributed to an explicit human answer qualifies.
+        enum State: Equatable, Sendable { case explicit(String), proposed, superseded, withdrawn }
+        let key: QuestionKey
+        let ref, version: String
+        let state: State
+
+        fileprivate static func checked(_ records: [Self]) throws -> [Self] {
+            try ProductWire.bound(records.count <= 128)
+            var byRef = [String: Self]()
+            for record in records {
+                try record.key.validate()
+                try ProductWire.require(ProductWire.identifier(record.ref) && ProductWire.identifier(record.version)
+                    && record.ref != record.key.question.subject)
+                if case .explicit(let answer) = record.state { try ProductWire.require(ProductWire.identifier(answer)) }
+                if let old = byRef.updateValue(record, forKey: record.ref) { try ProductWire.require(old == record) }
+            }
+            return byRef.values.filter { $0.state != .proposed }.sorted { $0.ref < $1.ref }
+        }
+    }
+
+    /// A presentation applies to this precise disagreement, not just its topic.
+    struct Prompt: Equatable, Sendable {
+        let key: QuestionKey
+        let conflict: Bool
+        let records: [DecisionRecord]
+    }
+
+    struct Presentation: Equatable, Sendable {
+        enum State: Equatable, Sendable { case waiting, stalled(remindAt: UInt64), reminded }
+        let prompt: Prompt
+        let state: State
+    }
+
+    struct Resolution: Equatable, Sendable {
+        enum Advice: Equatable, Sendable {
+            case reuse(answer: String, records: [String])
+            case ask(Prompt), remind(Prompt), waiting, revalidate
+        }
+        let group: QuestionGroup
+        let advice: Advice
+    }
+
+    enum QuestionReview: Equatable, Sendable {
+        case reconcile(String), cancelled, blocked, incomplete
+        case reviewed([Resolution], technical: [String], approval: [String])
+    }
+
+    /// Review a single batch of currently eligible steps. Never consumes a decision,
+    /// modifies a plan, grants approval or releases any downstream step.
+    func resolveQuestions(_ input: NextAction.Input, context: ProductContext, at now: UInt64,
+                          resuming prior: Self? = nil, inquiries: [Inquiry], records: [DecisionRecord],
+                          presented: [Presentation] = []) throws -> QuestionReview {
+        let control = try bound(input, context: context, resuming: prior)
+        if let op = control.pendingOperation { return .reconcile(op) }
+        if control.cancelled { return .cancelled }
+        try ProductWire.bound(inquiries.count <= 32 && presented.count <= 32)
+        var seen = [String: Inquiry.Kind]()
+        var groups = [QuestionGroup](), technical = [String](), approval = [String]()
+        for item in inquiries {
+            try ProductWire.require(ProductWire.identifier(item.source))
+            if case .choice(let key) = item.kind {
+                try key.validate()
+                guard key.scope == scopeRef, key.work == workId, key.goal == targetRef else {
+                    throw ProductFailure.denied
+                }
+            }
+            if let other = seen.updateValue(item.kind, forKey: item.source) { try ProductWire.require(other == item.kind) }
+        }
+        for (source, kind) in seen.sorted(by: { $0.key < $1.key }) {
+            switch kind {
+            case .technical: technical.append(source)
+            case .approval: approval.append(source)
+            case .choice(let key): QuestionGroup.add(source, for: key, to: &groups)
+            }
+        }
+
+        let index = Dictionary(grouping: try DecisionRecord.checked(records), by: \.key)
+        var notices = [QuestionKey: Presentation]()
+        for notice in presented {
+            let key = notice.prompt.key
+            try key.validate()
+            let history = try DecisionRecord.checked(notice.prompt.records)
+            try ProductWire.require(history.allSatisfy { $0.key == key })
+            let prompt = Prompt(key: key, conflict: notice.prompt.conflict, records: history)
+            let normalized = Presentation(prompt: prompt, state: notice.state)
+            if let old = notices.updateValue(normalized, forKey: key) {
+                try ProductWire.require(old == normalized)
+            }
+        }
+        guard authorized, control.remainingSteps > 0, control.remainingMs > 0,
+              groups.isEmpty || control.capabilities.contains("ask") else { return .blocked }
+        let checked = try checkEvidence(control, at: now)
+        // The frontier can have valid premises while downstream steps are unfinished.
+        // Require the current observation and check each subject and record independently.
+        guard control.coverage == "complete", let usable = checked.usable,
+              groups.isEmpty || control.needsChoice else { return .incomplete }
+        let versions = Dictionary(uniqueKeysWithValues: evidence.map { ($0.ref, $0.recorded) })
+        func advice(_ key: QuestionKey) -> Resolution.Advice {
+            let q = key.question
+            guard key.dueAt.map({ now < $0 }) ?? true, usable[q.subject] == true,
+                  versions[q.subject] == q.basis else { return .revalidate }
+            let history = index[key] ?? []
+            var answers = Set<String>(), sources = [String]()
+            for record in history {
+                // Never let one unavailable proof silently resolve a conflict.
+                guard usable[record.ref] == true, versions[record.ref] == record.version else { return .revalidate }
+                guard case .explicit(let answer) = record.state else { continue }
+                answers.insert(answer)
+                sources.append(record.ref)
+            }
+            if answers.count == 1, let answer = answers.first { return .reuse(answer: answer, records: sources) }
+            let prompt = Prompt(key: key, conflict: answers.count > 1, records: history)
+            guard let notice = notices[key], notice.prompt == prompt else { return .ask(prompt) }
+            if case .stalled(let due) = notice.state, now >= due { return .remind(prompt) }
+            return .waiting
+        }
+        return .reviewed(groups.map { Resolution(group: $0, advice: advice($0.key)) },
+                         technical: technical, approval: approval)
     }
 }
 
