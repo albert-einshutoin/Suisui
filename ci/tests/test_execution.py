@@ -144,9 +144,15 @@ class ExecutionContractTests(unittest.TestCase):
     def test_complete_runner_reuses_discovery_build_and_blocks_failed_discovery(self) -> None:
         # Exercise the real shell runner; the temporary toolchain only controls
         # compilation/test results, so stale artifacts cannot hide a bad order.
-        import shutil
-        for discovery_exit, contacts_error, first_exit in ((0, False, 0), (1, False, 0), (0, True, 0), (0, False, 7)):
-            with self.subTest(discovery=discovery_exit, contacts=contacts_error, first=first_exit), tempfile.TemporaryDirectory() as directory:
+        split = ("Core", "App")
+        combined = ("SuisuiPackageTests",)
+        for bundles, discovery_exit, contacts_error, first_exit in (
+            (split, 0, False, 0), (split, 1, False, 0), (split, 0, True, 0), (split, 0, False, 7),
+            (combined, 0, False, 0), (combined, 0, True, 0), (combined, 0, False, 7),
+            ((), 0, False, 0), (("Core",), 0, False, 0), (combined + split, 0, False, 0),
+        ):
+            with self.subTest(bundles=bundles, discovery=discovery_exit, contacts=contacts_error,
+                              first=first_exit), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 (root / "script").mkdir()
                 (root / "config/quality").mkdir(parents=True)
@@ -160,14 +166,18 @@ class ExecutionContractTests(unittest.TestCase):
                     '  echo Core.WidgetTests/testExample; echo App.WindowTests/testLayout\n'
                     '  echo Core.WidgetTests/testOther; exit "$DISCOVERY_EXIT"\n'
                     'fi\n'
-                    'case "$4" in Core) n=2;; App) n=1;; *) exit 9;; esac\n'
+                    'if [ "$*" = "build --show-bin-path" ]; then pwd; exit 0; fi\n'
+                    'test -d "$4.xctest" || exit 9\n'
+                    'case "$4" in Core) n=2;; App) n=1;; SuisuiPackageTests) n=3;; *) exit 9;; esac\n'
                     'if [ "$CONTACTS_ERROR" = 1 ]; then\n'
                     '  echo "CoreData: error: connection to service named com.apple.contactsd.persistence" >&2\n'
                     'fi\n'
                     'echo "Test Suite \'Selected tests\' passed."\n'
                     'echo "Executed $n tests, with 0 failures (0 unexpected)"\n'
-                    'if [ "$4" = Core ]; then exit "$FIRST_EXIT"; fi\n'
+                    'if [ "$4" != App ]; then exit "$FIRST_EXIT"; fi\n'
                 )
+                for product in bundles:
+                    (root / f"{product}.xctest").mkdir()
                 (root / "swift").chmod(0o755)
                 environment = os.environ.copy()
                 for key in ("SUISUI_SWIFTPM_ARTIFACT_DIR", "SUISUI_SWIFTPM_TEST_BASELINE_FILE", "SUISUI_SWIFTPM_MAX_SKIPPED_FILE"):
@@ -179,10 +189,16 @@ class ExecutionContractTests(unittest.TestCase):
                                         env=environment, capture_output=True, text=True)
                 calls = (root / "calls").read_text().splitlines()
                 expected = ["test list"]
+                valid = bundles in (split, combined)
                 if not discovery_exit:
-                    expected.extend(f"test --skip-build --test-product {name} --filter .+" for name in ("Core", "App"))
+                    expected.append("build --show-bin-path")
+                    if valid:
+                        expected.extend(f"test --skip-build --test-product {name} --filter .+" for name in bundles)
                 self.assertEqual(calls, expected)
-                if contacts_error:
+                if not valid:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("test bundles", result.stdout + result.stderr)
+                elif contacts_error:
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("com.apple.contactsd.persistence", result.stdout + result.stderr)
                 else:

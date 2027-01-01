@@ -434,9 +434,10 @@ fi
 
 # XCTest resolves unknown test classes across frameworks. Giving the app bundle
 # even one Core test ID initializes CNContactStore before the first test. Use
-# every product discovered by SwiftPM, without passing IDs between bundles.
+# the build's actual XCTest bundles, without passing IDs between bundles.
 run_discovered_tests() {
-  local products product code status=0
+  local products product bin code status=0
+  local -a bundles
   products="$(awk -F '[.]' '
     !NF { next }
     NF < 2 || $1 !~ /^[A-Za-z_][A-Za-z0-9_]*$/ { exit 1 }
@@ -445,6 +446,28 @@ run_discovered_tests() {
     echo 'BLOCKER: invalid SwiftPM test product in discovery' >&2
     return 1
   }
+  # Native SwiftPM combines test modules into SuisuiPackageTests. Swift Build
+  # emits one bundle per module. Never infer this from the compiler version
+  # or retry a failed test command using the other layout.
+  bin="$(swift build --show-bin-path)" || return 1
+  if [[ "$bin" != /* || ! -d "$bin" ]]; then
+    echo 'BLOCKER: cannot locate SwiftPM test bundles' >&2
+    return 1
+  fi
+  bundles=("$bin"/*.xctest)
+  if [[ -d "$bin/SuisuiPackageTests.xctest" ]]; then
+    products=SuisuiPackageTests
+  fi
+  if [[ ${#bundles[@]} -ne $(wc -l <<<"$products") ]]; then
+    echo 'BLOCKER: unexpected SwiftPM test bundles' >&2
+    return 1
+  fi
+  while IFS= read -r product; do
+    if [[ ! -d "$bin/$product.xctest" ]]; then
+      echo 'BLOCKER: missing SwiftPM test bundles' >&2
+      return 1
+    fi
+  done <<<"$products"
   while IFS= read -r product; do
     swift test --skip-build --test-product "$product" --filter '.+' || {
       code=$?
