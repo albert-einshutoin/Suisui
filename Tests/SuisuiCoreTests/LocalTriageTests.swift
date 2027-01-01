@@ -19,6 +19,34 @@ final class LocalTriageTests: XCTestCase {
         XCTAssertTrue(decision.reasons.contains(.externalWriteRequiresApproval) == false)
     }
 
+    func testLookingAtTheListIsRecognizedInBothLanguages() {
+        for input in ["期限切れのタスク", "期限を過ぎた仕事を教えて", "Show me what is overdue", "What is past due?"] {
+            XCTAssertEqual(LocalTriageRouter.taskListScope(in: input), .overdue, input)
+        }
+        for input in ["タスク一覧", "タスクを見せて", "タスクを教えて", "list tasks", "show me my tasks"] {
+            XCTAssertEqual(LocalTriageRouter.taskListScope(in: input), .open, input)
+        }
+    }
+
+    /// Showing the whole list when a narrower one or a change was asked for
+    /// would look like an answer and be the wrong one.
+    func testANarrowerListOrAChangeIsNotTheWholeList() {
+        for input in [
+            "今日のタスクを見せて", "田中さんのタスクを教えて", "show me my tasks for Friday", "show me my tasks from Ken",
+            "期限切れのタスクを明日にずらして", "move overdue tasks to tomorrow", "タスクを作って",
+        ] {
+            XCTAssertNil(LocalTriageRouter.taskListScope(in: input), input)
+        }
+    }
+
+    func testAskingForTasksToBeThoughtUpDoesNotNameOne() {
+        for input in ["リリースに必要なタスクを作って", "引っ越しに向けたタスクを作成して", "公開のためのタスクを追加して", "公開のためタスクを追加して"] {
+            XCTAssertNil(LocalTriageRouter.taskCreationTitle(in: input), input)
+        }
+        XCTAssertEqual(LocalTriageRouter.taskCreationTitle(in: "歯医者に行くタスクを作って"), "歯医者に行く")
+        XCTAssertEqual(LocalTriageRouter.taskCreationTitle(in: "Add a task to call Ken"), "call Ken")
+    }
+
     func testExplicitTaskAndProjectReferencesUseDeterministicProjectMoveRoute() {
         let decision = router.evaluate(request(
             "#42をLaunchプロジェクトへ移動",

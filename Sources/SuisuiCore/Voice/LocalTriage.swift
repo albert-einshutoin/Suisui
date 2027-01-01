@@ -758,6 +758,9 @@ public struct LocalTriageRouter: LocalTriageRouting, Sendable {
         if containsAny(text, ["send now", "post now", "send it", "send to", "今すぐ送信", "送信して", "送って", "投稿して"]) {
             return .externalWrite
         }
+        if Self.taskListScope(in: text) != nil {
+            return .read
+        }
         if containsAny(text, [
             "list", "show", "count", "status", "overdue", "期限切れ", "表示", "一覧", "何件", "進捗"
         ]) && !containsAny(text, ["add", "create", "move", "done", "完了", "追加", "作成", "移動"])
@@ -930,20 +933,56 @@ public struct LocalTriageRouter: LocalTriageRouting, Sendable {
         return "\(provider.providerID.rawValue):\(provider.isReady):\(provider.isLocal):\(provider.allowsLocalData):\(provider.requiresNetwork):\(capabilityList)"
     }
 
+    enum TaskListScope: Equatable {
+        case open
+        case overdue
+    }
+
+    /// A request to look at tasks, as opposed to changing them. Triage and the
+    /// preparer share this rule so that neither accepts words the other drops.
+    static func taskListScope(in input: String) -> TaskListScope? {
+        let text = input.lowercased()
+        func has(_ words: [String]) -> Bool { words.contains(where: text.contains) }
+
+        let changes = [
+            "ずら", "動か", "移動", "変更", "変え", "延ば", "延期", "にして", "追加", "作成", "作って", "完了",
+            "move", "reschedule", "change", "push", "set ", "update", "add", "create", "mark", "complete",
+        ]
+        guard !has(changes) else { return nil }
+        if has(["期限切れ", "期限を過ぎ", "期限が過ぎ", "期限の過ぎ", "overdue", "past due"]) { return .overdue }
+        if has(["task list", "list tasks", "show tasks", "タスク一覧", "タスクを一覧"]) { return .open }
+
+        // Only the whole list can be shown, so a day or a person in the
+        // sentence means the request is for something narrower.
+        let narrower = [
+            "今日", "明日", "明後日", "今週", "来週", "今月", "来月", "曜", "さん",
+            "today", "tomorrow", "week", "month", "day", "from", " for ", "about",
+        ]
+        guard !has(narrower) else { return nil }
+        return has([
+            "タスクを見せ", "タスクを教え", "タスクは何", "タスクを全部",
+            "show my tasks", "show me my tasks", "what are my tasks", "list my tasks",
+        ]) ? .open : nil
+    }
+
     static func taskCreationTitle(in input: String) -> String? {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let prefixes = [
-            #"(?i)^(?:please\s+)?(?:create|add|new)\s+(?:(?:a|the)\s+)?(?:new\s+)?(?:task|todo)\b\s*(?:(?:called|named)\s+)?[:：]?\s*"#,
-            #"^タスク(?:を)?(?:追加|作成)(?:して)?\s*[:：]?\s*"#
+            #"(?i)^(?:please\s+)?(?:create|add|new)\s+(?:(?:a|the)\s+)?(?:new\s+)?(?:task|todo|to-do)\b\s*(?:(?:called|named|to)\s+)?[:：]?\s*"#,
+            #"^(?:新しい|新規)?タスク(?:を)?(?:追加|作成|登録|作って|つくって)(?:して)?(?:ください|ほしい|欲しい)?[。！]?\s*[:：]?\s*"#
         ]
         for pattern in prefixes where text.range(of: pattern, options: .regularExpression) != nil {
             return text.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        let suffix = #"(?:のタスクを|をタスクに)(?:追加|作成)(?:して)?[。！]?\s*$"#
+        let suffix = #"(?:(?:の|という)?タスクを|をタスクに)(?:追加|作成|登録|作って|つくって|入れて)(?:して)?(?:ください|ほしい|欲しい)?[。！]?\s*$"#
         guard text.range(of: suffix, options: .regularExpression) != nil else { return nil }
-        return text.replacingOccurrences(of: suffix, with: "", options: .regularExpression)
+        let title = text.replacingOccurrences(of: suffix, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        // 「リリースに必要なタスクを作って」 asks for tasks to be thought up. It names
+        // no single task, so it must not become one called 「リリースに必要な」.
+        let describesSeveral = ["必要な", "向けた", "関する", "ため", "べき", "いくつか", "それぞれ"]
+        return describesSeveral.contains(where: title.hasSuffix) ? nil : title
     }
 
     static func explicitTaskID(in input: String) -> Int64? {
