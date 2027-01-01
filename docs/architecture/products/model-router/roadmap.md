@@ -1,5 +1,7 @@
 # Model Router 開発ロードマップ
 
+**2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　同じ候補で規則変更・同意撤回・品質下限を検査する。実額と遅延は同条件の記録が揃ってから比較する。
+
 **2027-01-01・[業務別検証](../business-review.md)（P1）**　未登録・停止・混在時の誤経路を追う。端末内推論の計測は規則実行とは別に扱う。
 
 **2027-01-01・[次の検証](../model-free.md)**　共有負荷で待ち時間込みのp95、未使用の分野別記録で品質と保留を検証する。見込みのキャッシュ節約を支出上限から差し引かない。 [EriMichiの正本](https://github.com/albert-einshutoin/EriMichi/blob/main/docs/roadmap.md)

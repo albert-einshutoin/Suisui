@@ -1,5 +1,7 @@
 # ExecLatch 設計書（Harness）
 
+**2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0）**　最終操作の検査では実行承認と現在の対象集合・可逆性を照合する。既読やレビューは許可にならず、実行報告だけなら照合を優先する。
+
 **2027-01-01・[業務規則](../business-review.md)（P1）**　矛盾と未達条件は実行を止める。一致した返品も承認待ちとし、同じ操作の照会や受理済み拒否を保持。
 
 **2027-01-01・[統合範囲](../model-free.md)**　ホストが固定した主体・宛先・引数と現在の権限を照合する。下見と予約済み操作を区別し、結果は実行権に変換しない。 [ExecLatchの正本](https://github.com/albert-einshutoin/ExecLatch/blob/main/docs/design.md)

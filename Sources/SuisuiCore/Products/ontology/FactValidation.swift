@@ -274,6 +274,83 @@ struct SenseLintReviewCore: Sendable {
         }
         return .knownIssue(evidenceRefs: observations.union(checks).sorted())
     }
+
+    /// A host record, not a search hit or a v1 fact. Redeliveries retain their original ID.
+    struct DecisionRecord: Equatable, Sendable {
+        enum State: Equatable, Sendable {
+            case explicit(value: String, premises: [String: String], validFrom: String, validUntil: String)
+            case undecided, pendingReview, superseded
+            case inferred, read, handled, approval, executed, completed
+        }
+        let id, subject, questionRef, evidenceRef: String
+        let state: State
+    }
+
+    enum DecisionAssessment: Equatable, Sendable {
+        case reusable(value: String, evidenceRefs: [String])
+        case unresolved
+        case invalidated(ids: [String])
+        case conflict
+    }
+
+    /// One question on one subject. The independent review contains only explicit decisions.
+    /// A reusable answer carries no execution authority.
+    func assessDecision(context: ProductContext, currentSourceRevision: String, subject: String,
+                        questionRef: String, currentPremises: [String: String], at time: String,
+                        records: [DecisionRecord]) throws -> DecisionAssessment {
+        func validate(_ premises: [String: String]) throws {
+            try ProductWire.require(premises.allSatisfy {
+                ProductWire.identifier($0.key) && ProductWire.identifier($0.value)
+            })
+        }
+        try ProductWire.bound(records.count <= 128 && currentPremises.count <= 128)
+        try ProductWire.require(ProductWire.identifier(subject) && ProductWire.identifier(questionRef)
+            && ProductWire.utc(time))
+        try validate(currentPremises)
+        let review = try checkedEntries(context: context, currentSourceRevision: currentSourceRevision)
+        var seen = [String: DecisionRecord](), answers = Set<String>(), evidence = Set<String>()
+        var invalidated = [String](), matched = 0, remaining = 128
+        var pending = !review.ready
+        for record in records {
+            try ProductWire.require([record.id, record.subject, record.questionRef, record.evidenceRef]
+                .allSatisfy(ProductWire.identifier))
+            guard record.subject == subject, record.questionRef == questionRef else { throw ProductFailure.denied }
+            if case let .explicit(value, premises, start, end) = record.state {
+                try ProductWire.bound(premises.count <= remaining)
+                remaining -= premises.count
+                try validate(premises)
+                try ProductWire.require(ProductWire.identifier(value) && ProductWire.utc(start)
+                    && ProductWire.utc(end) && start < end)
+            }
+            if let previous = seen.updateValue(record, forKey: record.id) {
+                guard previous == record else { throw ProductFailure.denied }
+                continue
+            }
+            switch record.state {
+            case .undecided, .pendingReview: pending = true
+            case .superseded: invalidated.append(record.id)
+            case .inferred, .read, .handled, .approval, .executed, .completed: continue
+            case let .explicit(value, premises, start, end):
+                guard let row = review.rows[record.id] else { pending = true; continue }
+                guard row.subject == subject, row.relation == questionRef, row.target == value,
+                      row.evidenceRef == record.evidenceRef else { throw ProductFailure.denied }
+                matched += 1
+                guard row.standing == .verified else { continue }
+                guard !premises.isEmpty, !currentPremises.isEmpty else { pending = true; continue }
+                guard start <= time, time < end, premises == currentPremises else {
+                    invalidated.append(record.id)
+                    continue
+                }
+                answers.insert(value)
+                evidence.insert(row.evidenceRef)
+            }
+        }
+        // Neither arrival order nor an expired correction may revive an older answer.
+        if answers.count > 1 { return .conflict }
+        if !invalidated.isEmpty { return .invalidated(ids: invalidated.sorted()) }
+        guard !pending, matched == review.rows.count, let value = answers.first else { return .unresolved }
+        return .reusable(value: value, evidenceRefs: evidence.sorted())
+    }
 }
 
 // Local host records only. The vocabulary, provenance and observation times are not model output.

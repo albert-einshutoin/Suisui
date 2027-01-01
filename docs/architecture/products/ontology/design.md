@@ -1,5 +1,7 @@
 # SenseLint 設計書（Ontology）
 
+**2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　原本の対象・論点・値・根拠と現在の前提版、有効期間を照合する。既読や推測を明示回答に昇格させない。
+
 **2027-01-01・[業務規則](../business-review.md)（P0）**　二つの確認済み原本を依頼で指定した対象と照合。原本同士が同じ誤IDでも確定しない。
 
 **2027-01-01・[統合範囲](../model-free.md)**　版付きの語彙、原出典と有効期間、撤回と異議を検査する。推測と転載だけでは会議資料の再利用を許可しない。 [SenseLintの正本](https://github.com/albert-einshutoin/SenseLint/blob/main/docs/design.md)

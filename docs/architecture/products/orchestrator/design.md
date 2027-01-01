@@ -1,5 +1,7 @@
 # Yomikaji 設計書（Orchestrator）
 
+**2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　複数製品が挙げた同一の論点を1件にまとめる。確認済みの明示回答だけを再利用し、異なる回答が並ぶときは選択を本人に残す。
+
 **2027-01-01・[業務規則](../business-review.md)（P0）**　必須項目を照合してから完了する。未収集は再読、確認済みの差分は提示、未確定の操作は照会を優先。
 
 **2027-01-01・[統合範囲](../model-free.md)**　承認済みの固定手順から依存順、再利用できる工程、期限、資源、質問の同一性を検査する。候補生成は任意。 [Yomikajiの正本](https://github.com/albert-einshutoin/Yomikaji/blob/main/docs/design.md)

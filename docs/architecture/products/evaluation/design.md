@@ -1,5 +1,7 @@
 # EvalFolio 設計書（Evaluation）
 
+**2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P2）**　事前に固定した判断機会を分母に、観測と独立した正解を突き合わせる。再質問、再利用、誤適用と本人の介入時間の欠測を分離する。
+
 **2027-01-01・[業務規則](../business-review.md)（P0）**　独立した操作監査と必須条件の充足を分けて確認。監査合格だけで業務の達成を宣言しない。
 
 **2027-01-01・[統合範囲](../model-free.md)**　承認・試行と独立した受理記録を照合する。独立版で対応のある比較、重複・汚染、反復成功と欠測を扱う。 [EvalFolioの正本](https://github.com/albert-einshutoin/EvalFolio/blob/main/docs/design.md)

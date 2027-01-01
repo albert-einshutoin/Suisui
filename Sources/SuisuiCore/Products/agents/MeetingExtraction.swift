@@ -463,7 +463,8 @@ extension MeetingExtraction {
         }
     }
 
-    struct MeasureReading {
+    // Shared by explicit single-value fields. A conflict survives any later unreadable entry.
+    struct FieldReading {
         private var first: String?
         private var spans = [ReviewEvidence]()
         private var invalid: ReviewEvidence?
@@ -494,12 +495,12 @@ extension MeetingExtraction {
     }
 
     /// Each page owns its table. Only adjacent, explicitly labelled value/unit pairs are supported.
-    static func measureReadings(_ input: Input) throws -> [(field: String, reading: MeasureReading)] {
+    static func measureReadings(_ input: Input) throws -> [(field: String, reading: FieldReading)] {
         try validateInput(input)
         guard !input.pages.isEmpty else { throw ProductFailure.denied }
         _ = try ProductWire.encode(input)
         let space = CharacterSet.whitespaces.contains
-        var readings = [Measure: MeasureReading]()
+        var readings = [Measure: FieldReading]()
         for page in input.pages.sorted(by: { $0.page < $1.page }) {
             let text = page.text.unicodeScalars
             func span(_ first: Cell, through last: Cell) -> ReviewEvidence {
@@ -510,7 +511,7 @@ extension MeetingExtraction {
                 return gap.count == 1 || gap.elementsEqual("\r\n".unicodeScalars)
             }
             func unreadable(_ keys: [Measure], at line: Cell) {
-                for key in keys { readings[key, default: MeasureReading()].add(nil, location: .init(page, line)) }
+                for key in keys { readings[key, default: FieldReading()].add(nil, location: .init(page, line)) }
             }
             var table: (keys: [Measure], header: Cell, last: Cell, empty: Bool)?
             func closeTable() {
@@ -535,8 +536,8 @@ extension MeetingExtraction {
                         parts = [token[..<boundary], token[boundary...]]
                     }
                     if parts.count == 2 {
-                        readings[key, default: MeasureReading()].add(key.canonical(parts[0], parts[1]),
-                                                                    location: span(parts[0], through: parts[1]))
+                        readings[key, default: FieldReading()].add(key.canonical(parts[0], parts[1]),
+                                                                  location: span(parts[0], through: parts[1]))
                     } else {
                         unreadable([key], at: line)
                     }
@@ -574,7 +575,7 @@ extension MeetingExtraction {
                     for (i, key) in previous.keys.enumerated() {
                         let number = cells[2*i], unit = cells[2*i+1]
                         let value = key.canonical(number, unit)
-                        readings[key, default: MeasureReading()].add(value, location:
+                        readings[key, default: FieldReading()].add(value, location:
                             value == nil ? .init(page, line) : span(number, through: unit))
                     }
                     table = (previous.keys, previous.header, line, false)
@@ -582,6 +583,88 @@ extension MeetingExtraction {
             }
             closeTable()
         }
-        return Measure.allCases.map { ($0.rawValue, readings[$0, default: MeasureReading()]) }
+        return Measure.allCases.map { ($0.rawValue, readings[$0, default: FieldReading()]) }
+    }
+}
+
+extension MeetingExtraction {
+    // The host classifies the selected source independently of any claims inside it.
+    enum HandoffSource: Sendable { case report, quotation, candidate, assignment }
+
+    /// A current individual assignment from the host, never constructed from a mention alone.
+    struct OwnerAssignment: Sendable {
+        let context: ProductContext
+        let input: Input
+        let personID: String
+        let evidence: ReviewEvidence
+    }
+
+    struct ReviewHandoff: Sendable {
+        enum Owner: Equatable, Sendable {
+            case missing, unreadable, conflict, unverified
+            case confirmed(String)
+        }
+        let needs: ReviewNeeds
+        let source: HandoffSource
+        let owner: Owner
+        let evidence: [ReviewEvidence]
+    }
+
+    /// Source references and an optional individual ID only. Never a notification or approval.
+    static func reviewHandoff(_ input: Input, context: ProductContext, sourceRef: String,
+                              currentRevision: String, requiredPages: [Int: String],
+                              requiredEdition: String? = nil, source: HandoffSource,
+                              assignment: OwnerAssignment? = nil) throws -> ReviewHandoff {
+        let needs = try reviewNeeds(input, context: context, sourceRef: sourceRef,
+                                    currentRevision: currentRevision, requiredPages: requiredPages,
+                                    requiredEdition: requiredEdition)
+        if let assignment {
+            try assignment.context.validate()
+            guard source == .assignment, assignment.context.workId == context.workId,
+                  assignment.context.scopeRef == context.scopeRef else { throw ProductFailure.denied }
+            guard assignment.context.revision == currentRevision else { throw ProductFailure.stale }
+            try validateSelection(assignment.input, sourceRef: sourceRef, requiredPages: requiredPages)
+            try ProductWire.require(individualID(assignment.personID))
+        }
+
+        var reading = FieldReading()
+        for page in input.pages.sorted(by: { $0.page < $1.page }) {
+            for line in page.text.unicodeScalars.split(whereSeparator: CharacterSet.newlines.contains) {
+                let colon = line.firstIndex(where: { $0 == ":" || $0 == "：" })
+                let label = trimmed(line[..<(colon ?? line.endIndex)])
+                guard label.elementsEqual("担当".unicodeScalars) || label.elementsEqual("Owner".unicodeScalars)
+                else { continue }
+                let literal = colon.map { trimmed(line[line.index(after: $0)...]) } ?? line[line.endIndex...]
+                let id = String(literal.first == "@" ? literal.dropFirst() : literal)
+                let valid = individualID(id)
+                reading.add(valid ? id : nil, location: .init(page, valid ? literal : line))
+            }
+        }
+
+        let owner: ReviewHandoff.Owner
+        switch reading.reason {
+        case .missing: owner = .missing
+        case .unreadable: owner = .unreadable
+        case .conflict: owner = .conflict
+        case .editionMismatch: owner = .unverified
+        case nil:
+            let editionBlocked = needs.items.contains {
+                $0.field == "revision" && (requiredEdition != nil || $0.reason != .missing)
+            }
+            if let assignment, !editionBlocked {
+                guard assignment.personID == reading.value, assignment.evidence == reading.evidence.first
+                else { throw ProductFailure.denied }
+                owner = .confirmed(assignment.personID)
+            } else {
+                owner = .unverified
+            }
+        }
+        return ReviewHandoff(needs: needs, source: source, owner: owner, evidence: reading.evidence)
+    }
+
+    private static func individualID(_ id: String) -> Bool {
+        guard (1...64).contains(id.utf8.count),
+              id.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9_-]*/) != nil else { return false }
+        return !["here", "all", "everyone", "channel", "thread", "team", "group", "room"].contains(id.lowercased())
     }
 }

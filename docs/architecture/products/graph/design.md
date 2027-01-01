@@ -1,5 +1,7 @@
 # TokiGraph 設計書（Graph）
 
+**2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P1）**　明示された置換と依存を別々にたどる。先行判断が失効した場合は依存先の再評価を要求し、後継の判断を巻き込まない。
+
 **2027-01-01・[業務規則](../business-review.md)（P1）**　許可範囲内で必要資料の対象IDが揃うかを判定。検索完了だけでは後続に進めない。
 
 **2027-01-01・[統合範囲](../model-free.md)**　時点間の経路と出典の差を調べる。権限世代が変われば照合を破棄し、打切りから削除を推定しない。 [TokiGraphの正本](https://github.com/albert-einshutoin/TokiGraph/blob/main/docs/design.md)

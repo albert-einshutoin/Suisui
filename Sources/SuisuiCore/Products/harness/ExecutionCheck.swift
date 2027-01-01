@@ -31,16 +31,21 @@ enum ExecutionCheck: ProductKernel {
         guard output == (try evaluate(input)) else { throw ProductFailure.denied }
     }
 
+    private static func identifiers(_ values: [String]) throws -> Set<String> {
+        try ProductWire.require(values.allSatisfy(ProductWire.identifier))
+        let unique = Set(values)
+        try ProductWire.require(unique.count == values.count)
+        return unique
+    }
+
     /// The host binds both sets to one work item and revision before calling.
     /// Business evidence can restrict authority, never supply it or settle a prior attempt.
     static func review(_ input: Input, required: [String], verified: [String], conflict: Bool) throws -> Output {
         try validateInput(input)
         try ProductWire.bound(required.count <= 128 && verified.count <= 128)
-        try ProductWire.require(!required.isEmpty && required.allSatisfy(ProductWire.identifier)
-                                && verified.allSatisfy(ProductWire.identifier))
-        let conditions = Set(required)
-        let evidence = Set(verified)
-        try ProductWire.require(conditions.count == required.count && evidence.count == verified.count)
+        try ProductWire.require(!required.isEmpty)
+        let conditions = try identifiers(required)
+        let evidence = try identifiers(verified)
         guard evidence.isSubset(of: conditions) else { throw ProductFailure.denied }
 
         var restricted = input
@@ -181,6 +186,27 @@ enum ExecutionCheck: ProductKernel {
         case matched
     }
 
+    struct Impact: Sendable {
+        let scopeRef, workId, operationRef: String
+        let reversible: Bool
+        let affectedRefs: [String]
+
+        fileprivate func targets(for ledger: Preflight) throws -> Set<String> {
+            try ProductWire.bound(affectedRefs.count <= 128)
+            try ProductWire.require(!affectedRefs.isEmpty && [scopeRef, workId, operationRef]
+                .allSatisfy(ProductWire.identifier))
+            guard scopeRef == ledger.scopeRef, workId == ledger.workId,
+                  operationRef == ledger.operationRef else { throw ProductFailure.denied }
+            return try identifiers(affectedRefs)
+        }
+    }
+
+    /// These are host records. Reports of execution or completion cannot settle a ledger entry.
+    enum DecisionEvidence: Sendable {
+        case read, handled, answered, reviewed, decided, executed, completed, revoked, unavailable
+        case executionApproval(record: Approval, approved: Impact, current: Impact)
+    }
+
     /// Host-only evidence for one logical operation across all deliveries.
     /// The host supplies the current ledger view, never a workflow's self-report.
     struct Preflight: Sendable {
@@ -192,6 +218,34 @@ enum ExecutionCheck: ProductKernel {
         let complete: Bool
         let attempts: [Attempt]
         let confirmedApproval: Approval?
+
+        /// Restrict the independently confirmed grant. Never mint one from a decision or a review.
+        func restricting(to evidence: DecisionEvidence) throws -> Self {
+            try validateApproval(confirmedApproval)
+            var covered = complete
+            switch evidence {
+            case let .executionApproval(approval, approved, current):
+                try validateApproval(approval)
+                let before = try approved.targets(for: self)
+                let after = try current.targets(for: self)
+                if approval == confirmedApproval && approved.reversible == current.reversible && before == after {
+                    return self
+                }
+            case .executed:
+                // A reported call can be missing from the ledger after a lost acknowledgement.
+                covered = false
+            case .read, .handled, .answered, .reviewed, .decided, .completed, .revoked, .unavailable:
+                break
+            }
+            return Self(scopeRef: scopeRef, workId: workId, revision: revision, operationRef: operationRef,
+                        observedAt: observedAt, complete: covered, attempts: attempts, confirmedApproval: nil)
+        }
+
+        private func validateApproval(_ approval: Approval?) throws {
+            guard let approval else { return }
+            try approval.validate()
+            guard approval.operationRef == operationRef else { throw ProductFailure.denied }
+        }
 
         /// Read-only, local final check. A match never consumes the host reservation.
         func inspect(_ original: Input, context: ProductContext, history: EffectHistory,
@@ -259,10 +313,9 @@ enum ExecutionCheck: ProductKernel {
             try ProductWire.require([scopeRef, workId, revision, operationRef].allSatisfy(ProductWire.identifier)
                                     && ProductWire.utc(observedAt))
             try ProductWire.bound(attempts.count <= 128)
-            try confirmedApproval?.validate()
+            try validateApproval(confirmedApproval)
             guard scopeRef == context.scopeRef, workId == context.workId,
-                  operationRef == original.operationRef,
-                  confirmedApproval.map({ $0.operationRef == operationRef }) ?? true else {
+                  operationRef == original.operationRef else {
                 throw ProductFailure.denied
             }
             guard revision == context.revision, observedAt == original.now else { throw ProductFailure.stale }
