@@ -12,35 +12,51 @@ The rationale for feature access lives in [access-redesign.md](access-redesign.m
 The main window (`Sources/SuisuiApp/Views/ProjectBoardView.swift`,
 `ProjectWorkflow*.swift`).
 
-The source list is the only navigation list (`ProjectBoardSidebarView.swift`,
-order in `ProjectBoardSidebarPresentation.swift`). Every destination is one
-step away at every window width:
+There are three places (`ProjectBoardPlace` in
+`Sources/SuisuiCore/App/ProjectBoardPlaces.swift`), always visible in the middle
+of the toolbar (`ProjectBoardToolbarContent.swift`). There is no sidebar:
 
-- **Secretary** (`VoiceCaptureView.swift`): conversation capture, interpretation,
-  clarification, and review handoff to the canonical Assistant Queue.
 - **Today** (`ProjectWorkflowTodayView.swift`): one next-action card with its
-  focus timer, then capture, catch-up, and today's list.
-- **Inbox** (`ProjectWorkflowInboxView.swift`): captured items and their triage.
+  focus timer, then the decision deck ("waiting for your answer": approvals,
+  missed tasks, untriaged Inbox items, one at a time), then untimed work and
+  the day plan. The day's timeline sits beside it when there is room.
 - **Schedule** (`ProjectWorkflowScheduleView.swift`): local schedule drafts,
   day/week/agenda/workload presentation, and reviewed Calendar handoff. All-day
   blocks open the time editor at 9:00 on their day.
-- **Pending Actions** (`ProjectWorkflowAssistantQueueView.swift`): approval,
-  execution, and recovery. Automation Activity opens from here and returns here.
-- **Completed** (`ProjectWorkflowDoneView.swift`): history, receipts, and recap.
 - **Projects** (`ProjectBoardDetailViews.swift`): All Projects, then individual
-  projects, a disclosure for completed and archived ones, and Smart Lists.
+  projects, Smart Lists, and a disclosure for completed and archived ones.
 
-Search and Add Task sit above the list; Settings is a utility row below it.
-Only Inbox and Pending Actions show counts, because only they wait for a person.
+Four full lists sit behind the toolbar's More menu (`ProjectBoardDeepScreen`).
+Each leads back to where it was opened:
 
-The default destination is **Secretary**
-(`ProjectBoardSelectionPersistence.swift`: persisted
-`defaultRawValue = "secretary"`). Saved Today/Inbox/Projects/Review values
-remain readable; `review` and `review:automation` select Pending Actions.
+- **Inbox** (`ProjectWorkflowInboxView.swift`): captured items and their triage.
+- **Pending Actions** (`ProjectWorkflowAssistantQueueView.swift`): approval,
+  execution, and recovery.
+- **Completed** (`ProjectWorkflowDoneView.swift`): history, receipts, and recap.
+- **Automation Activity** (`ProjectWorkflowAutomationActivityView.swift`): what
+  ran and what came of it.
 
-`⌘1`–`⌘7` follow the rendered order: Secretary, Today, Inbox, Schedule, Pending
-Actions, Completed, All Projects. Inbox classification keeps its existing
-`⌃⌘1`–`⌃⌘4` shortcuts.
+The same menu holds import, export, Calendar sync, automation review, the
+terminal, and Settings. Only Inbox and Pending Actions show counts, because only
+they wait for a person.
+
+Every screen except Settings ends in the same field
+(`ProjectBoardComposer.swift`). It adds to the open project, or to the Inbox
+everywhere else, and it also hands a question or request to the conversation.
+Two fixed buttons, Add and Ask, show both choices; the likelier one is
+emphasised and takes Return. `⌘N` focuses the field from anywhere. The field is
+hidden while the conversation is open, because the conversation has its own.
+
+The default destination is **Today**
+(`ProjectBoardSelectionPersistence.swift`: `defaultRawValue = "today"`). A new
+window starts at the last screen used, except Settings. Saved
+Today/Inbox/Projects/Review values remain readable; `review` and
+`review:automation` select Pending Actions, and a saved `secretary` opens Today
+with the conversation beside it.
+
+`⌘1`–`⌘3` open the three places and `⌘4`–`⌘7` the four lists, in the order shown
+above. `⌘J` opens and closes the conversation. Inbox classification keeps its
+existing `⌃⌘1`–`⌃⌘4` shortcuts.
 
 Owns:
 - All task/project reading and mutation surfaces: workflow views per
@@ -57,10 +73,12 @@ Owns:
 Does not do: own task/project persistence or a second execution authority.
 Destinations open the existing stores and review executor through their current views.
 
-### Secretary workspace (`voice-capture`)
+### Conversation panel (`conversation-panel`)
 
 `Sources/SuisuiApp/Views/VoiceCaptureView.swift`, three stacked zones, opened
-as the Secretary route in the Project Board.
+beside the current screen in the Project Board. Below 1020 pt of window width it
+covers the screen instead. It is not a destination: closing it leaves the user
+where they were. It and the details panel are never open together.
 
 Owns:
 - Capture (Zone 1): record/stop, typed transcript editing, Save to Inbox,
@@ -95,6 +113,8 @@ Owns:
   action show once below every tab (`settings-notice`). Appearance stays
   control-layer only (Liquid Glass theme/language pickers) and never shows
   a fake “Save Changes” hero — preference writes apply immediately.
+- Typed values that need saving share one Save button in the bar below the tab
+  (`settings-save-button`), shown only while something is unsaved.
 
 Sample vocabulary mapping (marketing mock → product TabView):
 
@@ -133,7 +153,7 @@ either captures one Inbox task or routes to a full window.
 ## Modal usage rules (as they exist)
 
 - **Sheets** are used for self-contained create/edit flows that block their
-  window: the smart list editor
+  window. Below 1180 pt the task/project editor also opens as one. The others: the smart list editor
   (`.sheet(isPresented: $isPresentingSmartListEditor)` →
   `SmartListEditorSheet`, `ProjectBoardView.swift` /
   `ProjectBoardSmartListViews.swift`), first-run onboarding
@@ -143,8 +163,8 @@ either captures one Inbox task or routes to a full window.
   `ProjectBoardView.swift`).
 - **Inspector** is the task/project editing surface, not a sheet:
   `.inspector(isPresented:)` in `ProjectBoardView.swift` hosts
-  `TaskInspectorView` or `ProjectInspectorView`; project destinations
-  auto-open it.
+  `TaskInspectorView` or `ProjectInspectorView` beside the content from
+  1180 pt; narrower windows show the same editor as a sheet.
 - **Confirmation dialogs** guard destructive or externally visible actions
   only: "Delete MCP Server" and "Disconnect Google Calendar" (both
   `role: .destructive`, `SettingsView.swift`), "Sync due tasks to Google
@@ -162,7 +182,7 @@ either captures one Inbox task or routes to a full window.
 ```mermaid
 sequenceDiagram
     participant U as User
-    participant V as Secretary window
+    participant V as Conversation panel
     participant Q as Assistant Queue (store)
     participant B as Project Board window
     U->>V: speak or type a command
@@ -233,11 +253,11 @@ in the phase handoff table instead of being presented as current code evidence.
 | Product group | Function decisions and exact owners | Domain authority |
 | --- | --- | --- |
 | Project Board common | Search `[reuse → CommandPalette.swift + CommandPaletteView.swift]`; task add `[reuse → ProjectBoard.swift + ProjectBoardView.swift]`; Voice Capture entry `[reuse → ProjectBoardView.swift]`; Inspector `[reuse → ProjectBoardInspectors.swift + ProjectBoardView.swift]`; Undo `[reuse → BoardOperationUndo.swift + ProjectBoard.swift]`; Review notification `[change → AssistantQueue.swift + ProjectBoard.swift]` | `ProjectBoard` / Work Management stores |
-| Today | Today/overdue `[reuse → TodayFeatureViewModel.swift + ProjectWorkflowTodayView.swift]`; Current Focus `[reuse → TodayDashboardView.swift + TodayFeatureViewModel.swift]`; Next Tasks `[reuse → TodayDashboardView.swift + TodayFeatureViewModel.swift]`; scheduled tasks `[reuse → TodayDashboardView.swift + TodayFeatureViewModel.swift]`; Needs Attention `[reuse → TodayDashboardView.swift + TodayFeatureViewModel.swift]`; quick add `[reuse → ProjectWorkflowTodayView.swift + ProjectBoard.swift]`; Catch Up `[reuse → ProjectWorkflowTodayView.swift + ProjectBoard.swift]` | Today snapshots + Work Management |
-| Inbox | Capture list `[reuse → ProjectWorkflowInboxView.swift + ProjectBoard.swift]`; quick add `[reuse → ProjectWorkflowInboxView.swift + ProjectBoard.swift]`; select/note `[reuse → ProjectWorkflowInboxView.swift + ProjectBoard.swift]`; project assignment `[reuse → ProjectWorkflowInboxView.swift + InboxTriage.swift]`; Today `[reuse → ProjectWorkflowInboxView.swift + InboxTriage.swift]`; Schedule `[reuse → ProjectWorkflowInboxView.swift + InboxTriage.swift]`; Later `[reuse → ProjectWorkflowInboxView.swift + InboxTriage.swift]`; delete `[reuse → ProjectWorkflowInboxView.swift + ProjectBoard.swift]`; Undo `[reuse → BoardOperationUndo.swift + ProjectBoard.swift]`; continuous triage `[change → InboxTriage.swift + VoiceCommandRouter.swift]` | Work Management / Inbox triage |
+| Today | Today/overdue `[reuse → TodayFeatureViewModel.swift + ProjectWorkflowTodayView.swift]`; Current Focus `[reuse → TodayDashboardView.swift + TodayFeatureViewModel.swift]`; Next Tasks `[reuse → TodayDashboardView.swift + TodayFeatureViewModel.swift]`; scheduled tasks `[reuse → TodayDashboardView.swift + TodayFeatureViewModel.swift]`; Needs Attention `[reuse → TodayDashboardView.swift + TodayFeatureViewModel.swift]`; quick add `[reuse → ProjectBoardComposer.swift + ProjectBoard.swift]`; Catch Up `[reuse → ProjectWorkflowTodayView.swift + ProjectBoard.swift]` | Today snapshots + Work Management |
+| Inbox | Capture list `[reuse → ProjectWorkflowInboxView.swift + ProjectBoard.swift]`; quick add `[reuse → ProjectBoardComposer.swift + ProjectBoard.swift]`; select/note `[reuse → ProjectWorkflowInboxView.swift + ProjectBoard.swift]`; project assignment `[reuse → ProjectWorkflowInboxView.swift + InboxTriage.swift]`; Today `[reuse → ProjectWorkflowInboxView.swift + InboxTriage.swift]`; Schedule `[reuse → ProjectWorkflowInboxView.swift + InboxTriage.swift]`; Later `[reuse → ProjectWorkflowInboxView.swift + InboxTriage.swift]`; delete `[reuse → ProjectWorkflowInboxView.swift + ProjectBoard.swift]`; Undo `[reuse → BoardOperationUndo.swift + ProjectBoard.swift]`; continuous triage `[change → InboxTriage.swift + VoiceCommandRouter.swift]` | Work Management / Inbox triage |
 | Projects Portfolio | Active projects `[reuse → ProjectBoardDetailViews.swift + ProjectBoard.swift]`; progress `[reuse → ProjectBoardDetailViews.swift + ProjectBoard.swift]`; due date `[reuse → ProjectBoardDetailViews.swift + ProjectBoard.swift]`; next action `[reuse → ProjectBoardDetailViews.swift + ProjectBoard.swift]`; archived projects `[reuse → ProjectBoardDetailViews.swift + ProjectBoard.swift]`; project creation `[reuse → ProjectBoardDetailViews.swift + ProjectBoard.swift]` | Project store |
 | Project Detail | Board/List `[reuse → ProjectBoardDetailViews.swift + ProjectBoard.swift]`; Flow (attention-ordered, read-only) `[reuse → ProjectBoardFlowView.swift + ProjectBoardFlow.swift]`; task CRUD/move `[reuse → ProjectBoardDetailViews.swift + ProjectBoard.swift]`; project edit `[reuse → ProjectBoardInspectors.swift + ProjectBoard.swift]`; project summary `[reuse → ProjectBoardDetailViews.swift + ProjectBoard.swift]`; task Inspector `[reuse → ProjectBoardInspectors.swift + ProjectBoard.swift]`; related material `[move → ProjectWorkflowInboxView.swift → ProjectBoardInspectors.swift]` | Project/Task stores + evidence references |
-| Smart List | Blocked `[add → SmartLists.swift]`; Unscheduled `[add → SmartLists.swift]`; No Project `[add → SmartLists.swift]`; Someday `[add → SmartLists.swift]`; Due this week/High priority/Overdue presets `[remove → SmartLists.swift]`; custom lists in the sidebar `[reuse → ProjectBoardSidebarView.swift + ProjectBoardSmartListViews.swift]` | Smart List definitions + Task store |
+| Smart List | Blocked `[add → SmartLists.swift]`; Unscheduled `[add → SmartLists.swift]`; No Project `[add → SmartLists.swift]`; Someday `[add → SmartLists.swift]`; Due this week/High priority/Overdue presets `[remove → SmartLists.swift]`; custom lists in Projects `[reuse → ProjectBoardDetailViews.swift + ProjectBoardSmartListViews.swift]` | Smart List definitions + Task store |
 | Schedule | Week view `[reuse → ProjectWorkflowScheduleView.swift + ScheduleTimelineGeometry.swift]`; external Apple Calendar events `[reuse → ProjectBoard.swift + EventKitToolClients.swift]`; task time blocks `[reuse → ProjectWorkflowScheduleView.swift + ProjectBoard.swift]`; unscheduled tasks `[reuse → ProjectWorkflowScheduleView.swift + ProjectBoard.swift]`; AI placement proposal `[reuse → ProjectWorkflowScheduleView.swift + ProjectBoard.swift]`; Calendar apply handoff to Review `[move → ProjectWorkflowScheduleView.swift → ProjectWorkflowAssistantQueueView.swift]` | Schedule cockpit + Planning + reviewed-action executor + Calendar adapter |
 | Completed | Completion history `[reuse → ProjectWorkflowDoneView.swift + ProjectBoard.swift]`; reopen task `[reuse → ProjectWorkflowDoneView.swift + ProjectBoard.swift]`; follow-up creation `[reuse → ProjectWorkflowDoneView.swift + ProjectBoard.swift]`; simple recap `[reuse → ProjectWorkflowDoneView.swift + WorkManagementAnalytics.swift]` | Work Management / completion history |
 | Review / Pending Actions | External-write/high-risk diff `[change → ActionReviewPanel.swift + ReviewSession.swift]`; edit `[change → ActionReviewPanel.swift + ReviewSession.swift]`; Approve & Run `[change → ProjectWorkflowAssistantQueueView.swift + AssistantQueueExecutionCoordinator.swift]`; Reject `[change → ProjectWorkflowAssistantQueueView.swift + AssistantQueue.swift]`; failure recovery `[change → ProjectWorkflowAssistantQueueView.swift + AssistantQueue.swift]` | Assistant Queue execution coordinator + receipts |
@@ -383,6 +403,6 @@ or Voice.
   runtimes (`MenuBarQuickCaptureController.swift`), so triage always
   happens later on the board.
 - **Secretary approves but never runs.** Running an approved item happens in
-  Pending Actions, one sidebar step away (`⌘5`), where `Approve & Run` is a
+  Pending Actions (`⌘5`) or in Today's decision deck, where `Approve & Run` is a
   single action. This is an intentional safety boundary; whether Secretary
   should offer the same action is still an open product decision.

@@ -19,7 +19,7 @@ it does not accept an arbitrary baseline path.
 
 | Screen | Required Themes | Viewport | Evidence |
 | --- | --- | --- | --- |
-| Project Board | Light / Dark / System | 1024x676 | sidebar, task cards, project header, inspector |
+| Project Board | Light / Dark / System | 1024x676 | toolbar, task cards, project header, inspector |
 | Inbox | Light / Dark / System | 1024x676 | inbox list and selected intake context |
 | Today | Light / Dark / System | 1024x676 | due work, schedule blocks, recommended next step |
 | Inbox Voice | Light / Dark | 1024x676 | voice capture metadata, transcript context, interpretation state |

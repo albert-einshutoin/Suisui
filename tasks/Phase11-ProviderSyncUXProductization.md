@@ -179,14 +179,14 @@
 
 - [x] `ui-samples/01.png`、`03.png`、`04.png` を基準に、左サイドバー、中央ボード/リスト、右インスペクタの情報密度を見直す。
 - [x] Task cardの選択領域を `Open task` のキーボードフォーカス可能なButtonにし、status移動コントロールとdrag affordanceが同じアクセシビリティ要素に潰れないよう分離する。
-- [x] Task card metadata strip はstatus / priorityとdue / recurrenceを最大2行の意味的なTextへ統合し、狭いKanban列・選択状態・Light/Dark/Systemでも文字が欠落しない表示にする。
+- [x] Task card metadata strip は期限・優先度・繰り返しのうち意味のあるものだけを1行の意味的なTextへ統合し、狭いKanban列・選択状態・Light/Dark/Systemでも文字が欠落しない表示にする。
 - [x] Project Detailではタスク一覧、成果物、タイムライン、AI提案をタブまたはセクションとして整理する。
 - [x] Project Overview / headerの `Add Task` は押下後にBoardへ切り替え、Backlogのinline composerを即表示する。Overview上で状態だけ変わり入力欄が見えない状態を残さない。
 - [x] Task cardはタイトル、状態、優先度、期限、ドラッグ affordance が重ならず表示されることをスクリーンショットで確認する。
 - [x] 右インスペクタは選択中タスク/プロジェクトの編集、削除、AI提案の適用を一箇所に集約する。
   - [x] 選択中Taskの編集、削除、Local suggestion適用はTask inspectorに集約する。
   - [x] 選択中Projectの編集、削除、Local suggestion適用を右インスペクタに統合する。
-  - [x] Task / Project inspector はcompact summaryで状態、優先度、期限、件数を先頭表示し、詳細Formの前に文脈が分かる。
+  - [x] Task / Project inspector は状態、優先度、期限、件数を編集できる項目として先頭に置き、同じ値を要約でくり返さない。
   - [x] Task単体削除はTask行だけでなく、紐づくCalendar link、Reminder link、Deadline rule、Artifactを同一transactionで削除し、削除件数をToolResultに返す。
   - [x] Task inspectorで期限を削除した場合、画面上のnil表示だけでなくSQLiteの `due_at` をNULLへ戻し、期限検索/CLI/deadline watcherに空文字の期限が再浮上しない。
   - [x] Project完了はProject status更新と子Task完了を同一transactionにし、Board操作/Action Plan Toolのどちらでも途中失敗時にProjectだけcompletedへ残らない。

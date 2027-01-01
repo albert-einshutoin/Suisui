@@ -10,10 +10,10 @@ The task path covers task listing, create, content entry, edit, status execution
 
 | Step | AX identifier | Expected role | Required behavior |
 | --- | --- | --- | --- |
-| Project navigation | `project-board-sidebar` | outline | User can choose any destination or a concrete project before entering detail. |
+| Project navigation | `project-board-places` | outline | User can choose Today, Schedule, or Projects before entering detail. |
 | Project detail | `project-board-detail` | group | The selected project board or workflow region is reachable after navigation. |
 | Task list | `project-task-list` | group | Lists the selected project's current tasks before the user creates, edits, executes, or deletes task content. |
-| Add task | `project-header-add-task` | button | Opens the inline task composer. |
+| Add task | `project-board-add-task` | button | Opens the inline task composer. |
 | Task title | `inline-task-title` | text field | Accepts the task title. |
 | Task detail | `inline-task-detail` | text area | Accepts the task body/detail that later becomes execution context. |
 | Create task | `inline-task-create` | button | Creates the task in the local Suisui database. |
@@ -40,13 +40,13 @@ The actionable Today path covers the `ui-samples/01.png` inspired cockpit: openi
 
 | Step | AX identifier | Expected role | Required behavior |
 | --- | --- | --- | --- |
-| Open Today | `sidebar-destination-today` | button | User can open Today from the sidebar in one step. |
+| Open Today | `place-today` | button | User can open Today from any screen in one step. |
 | Today region | `today-workflow` | group | The Today surface is exposed as the selected workflow. |
-| Briefing panel | `today-briefing-panel` | group | The next-action card and the capture field are reachable before the list. |
+| Briefing panel | `today-briefing-panel` | group | The next-action card is reachable before the list. |
 | Next-action card | `today-plan-summary` | group | One card holds the recommended, selected, or focused task with its timer and actions. |
 | Focus recommendation | `today-focus-recommendation` | group | Announces the recommended task and reason, or the empty-state “Nothing is due today” summary, before an action. |
-| Primary action | `today-primary-action` | button | Exposes exactly one prominent action: start the recommended focus, add valid command text to Inbox when no recommendation exists, or prepare an empty Today task draft. |
-| Command field | `today-command-capture-field` | text field | Captures new local work without changing existing task status. |
+| Primary action | `today-primary-action` | button | Exposes exactly one prominent action: start the recommended focus, or move to the add field when nothing is recommended. |
+| Command field | `today-command-capture-field` | text field | The shared add field at the bottom of the desk. Captures new local work without changing existing task status. |
 | Add command | `today-command-add` | button | Explicitly sends valid command text into local Inbox while the recommended focus remains the primary action. |
 | Secondary actions | `today-secondary-actions-menu` | button | Opens task-draft, planning, alternative focus, schedule-draft, and completed-task display actions without competing with the single primary action. |
 | Task detail | `today-rail-task-detail` | group | Exposes project, status, priority, due date, notes, subtasks, and reminder summary. |
@@ -76,7 +76,7 @@ The manual release worksheet must also capture the P0 workflow cockpits that are
 
 ## Voice Task Conversation Workspace
 
-Voice CommandのConversationタブは、`voice-conversation-scope` → `voice-conversation-turn-list` → `voice-conversation-clarification`またはUnderstanding panel（中身があるときだけ表示） → `voice-conversation-queue-handoff` → `voice-conversation-composer`の順で移動する。Queue handoffは対象項目を既存の承認フローで開くだけで、会話画面から実行しない。
+会話パネル（`conversation-panel`、`Cmd-J`または下端の入力欄の `Ask` で開く）は、`voice-conversation-scope` → `voice-conversation-turn-list` → `voice-conversation-clarification`（不足情報があるときだけ） → `voice-conversation-queue-handoff`（提案があるときだけ） → `voice-conversation-composer`の順で移動する。Queue handoffは対象項目を既存の承認フローで開くだけで、会話から実行しない。`Cmd-J`で閉じると元の画面へ戻る。
 
 | Step | AX identifier | Required behavior |
 | --- | --- | --- |
@@ -97,7 +97,7 @@ Voice CommandのConversationタブは、`voice-conversation-scope` → `voice-co
 | `genericButtons=0` | No unlabeled primary CRUD controls | No primary action is exposed only as a generic button without help or child text. |
 | `crudSignals=8/8` | Save Changes, Delete Task confirmation, No unlabeled primary CRUD controls | Add Task, Open task, status movement, local suggestion apply, task Save, selected-task automation review, approved execution, and Delete Task entry points are visible to AX. |
 | `buttonA11ySignals=8/8` | No unlabeled primary CRUD controls | Primary task lifecycle buttons retain a concrete label, visible text, help, or child text. |
-| `screenSignals=8/8` | Project navigation | Secretary, Today, Inbox, Schedule, Pending Actions, Completed, All Projects, and Settings entry points are present before manual navigation starts. |
+| `screenSignals=6/6` | Project navigation | Today, Schedule, Projects, Search, Ask, and the More menu are present before manual navigation starts. Inbox, Pending Actions, Completed, Automation Activity, and Settings are items of the More menu, which has no AX children while it is closed; source anchors cover them. |
 | `focusPathSignals=6/6` | Project navigation, Project board detail, Open task, Inline Task Composer, Status controls, Task inspector | The automated focus anchors exist in lifecycle order; manual VoiceOver still verifies final spoken announcements and keyboard traversal. |
 | `destructiveCancelSignals=1/1` | Delete Task confirmation, No keyboard trap | Cancel Delete Task is present after opening the destructive confirmation, and the manual pass still verifies it returns to the inspector without mutating local data. |
 

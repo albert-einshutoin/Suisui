@@ -28,12 +28,14 @@ These invariants are release gates for removing, merging, or simplifying screens
 
 The product direction describes both the Public Alpha and later secretary capabilities. Only the MVP 0 rows below block Public Alpha validation. Post-MVP work starts only after the design-partner gate records `Go`.
 
-For MVP 0, the main navigation is one list: **Secretary → Today → Inbox →
-Schedule → Pending Actions → Completed → Projects**. Secretary owns the existing
-conversation capture and review handoff; Schedule owns reviewable time
-placement; Pending Actions owns approval. Individual projects and Smart Lists
-follow Projects in the same list. Settings remains a utility, while Menu Bar and
-Onboarding are entry points into these same destinations. The rationale is in
+For MVP 0, the app has three places: **Today, Schedule, Projects**. Today brings
+everything that waits for an answer to the user, one card at a time; Schedule
+owns reviewable time placement; Projects holds individual projects and Smart
+Lists. The Secretary is a conversation that opens beside any of them, and owns
+capture and review handoff. Inbox, Pending Actions (which owns approval),
+Completed, and Automation Activity are full lists behind one More menu. Settings
+remains a utility, while Menu Bar and Onboarding are entry points into these
+same destinations. The rationale is in
 [access-redesign.md](../ux/access-redesign.md).
 
 | Capability | Delivery phase | Tracking issues |
