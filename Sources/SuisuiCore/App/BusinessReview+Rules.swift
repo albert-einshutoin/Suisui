@@ -1,6 +1,30 @@
 import Foundation
 
 extension BusinessReview {
+    // Only an explicitly selected, single-record export can become labelled text.
+    // Embedded delimiters or ambiguous aliases must not manufacture another field.
+    static func normalize(_ text: String, source: Source, rule: Rule) throws -> String {
+        guard let format = source.format else { return text }
+        guard format == "tsv-v1" else { throw ProductFailure.unsupported }
+        try ProductWire.bound(text.unicodeScalars.count <= 65_536)
+        var lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        if lines.last?.isEmpty == true { lines.removeLast() }
+        try ProductWire.require(lines.count == 2)
+        let headers = lines[0].split(separator: "\t", omittingEmptySubsequences: false)
+        let values = lines[1].split(separator: "\t", omittingEmptySubsequences: false)
+        try ProductWire.require(headers.count == values.count && headers.count <= rule.columns.count)
+        var seen = Set<String>()
+        return try zip(headers, values).map { key, value in
+            let label = String(key)
+            guard let name = rule.columns[label] ?? (rule.columns.values.contains(label) ? label : nil)
+            else { throw ProductFailure.unsupported }
+            try ProductWire.require(seen.insert(name).inserted && !value.isEmpty &&
+                value == value.trimmingCharacters(in: .whitespaces) &&
+                !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) })
+            return name + ":" + value
+        }.joined(separator: "\n")
+    }
+
     // The adapter accepts labelled text, not instructions embedded in a document.
     private struct Document {
         let input: MeetingExtraction.Input
@@ -47,6 +71,22 @@ extension BusinessReview {
             let observed = docs.compactMap { $0.fields[key] }
             guard observed.count == docs.count else {
                 return Finding("incomplete", .missing)
+            }
+            if let originals = input.originals {
+                let field = rule.operation.rawValue
+                let readings = try zip(input.sources, observed).map { source, value in
+                    guard let revision = source.revision else { throw ProductFailure.invalid }
+                    return SenseLintReviewCore.TargetDocument(source: source.id, role: source.role,
+                        field: field, revision: revision, value: value)
+                }
+                let records = originals.map { row in
+                    SenseLintReviewCore.TargetOriginal(document: .init(source: row.source, role: row.role,
+                        field: field, revision: row.revision, value: row.value),
+                        origin: row.origin, authority: row.authority, target: row.target)
+                }
+                guard try SenseLintReviewCore.sameTarget(expected: input.target, observed: readings,
+                    originals: records, requiredRoles: rule.roles, minimum: rule.roles.count)
+                else { return Finding("unverified_sources", .missing) }
             }
             guard try SenseLintReviewCore.sameTarget(expected: input.target, observed: observed,
                                                       origins: origins, minimum: rule.roles.count) else {

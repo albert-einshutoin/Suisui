@@ -1,12 +1,12 @@
 {
-  "extract_meeting":     {"operation":"meeting", "roles":["notice"], "owner":"producer"},
-  "check_addendum":      {"operation":"edition", "roles":["cover","appendix"], "identity":"図面", "owner":"site"},
-  "match_invoice":       {"operation":"agreement", "roles":["order","invoice"], "identity":"注文", "owner":"purchasing"},
-  "review_return":       {"operation":"agreement", "roles":["order","return"], "identity":"注文", "approval":true, "owner":"returns"},
-  "compare_lot":         {"operation":"mass", "roles":["order","scale"], "identity":"ロット", "owner":"receiving"},
-  "sum_receipts":        {"operation":"sum", "roles":["receipt"], "repeated":true, "owner":"shipping"},
-  "check_slot":          {"operation":"interval", "roles":["reservation"], "repeated":true, "owner":"booking"},
-  "missing_submissions": {"operation":"difference", "roles":["register"], "owner":"teacher"},
-  "verify_fix":          {"operation":"verification", "roles":["report"], "owner":"qa"},
-  "settle_invite":       {"operation":"settlement", "roles":["delivery"], "owner":"events"}
+  "extract_meeting": {"operation":"meeting", "roles":["notice"], "owner":"producer", "columns":{"Title":"件名", "Revision":"版", "Date":"日付"}},
+  "check_addendum": {"operation":"edition", "roles":["cover", "appendix"], "identity":"図面", "owner":"site", "columns":{"Drawing":"図面", "Revision":"版", "Title":"件名", "Date":"日付"}},
+  "match_invoice": {"operation":"agreement", "roles":["order", "invoice"], "identity":"注文", "owner":"purchasing", "columns":{"Order":"注文", "Amount":"金額", "Quantity":"数量"}},
+  "review_return": {"operation":"agreement", "roles":["order", "return"], "identity":"注文", "approval":true, "owner":"returns", "columns":{"Order":"注文", "Amount":"金額", "Quantity":"数量"}},
+  "compare_lot": {"operation":"mass", "roles":["order", "scale"], "identity":"ロット", "owner":"receiving", "columns":{"Lot":"ロット", "Quantity":"数量"}},
+  "sum_receipts": {"operation":"sum", "roles":["receipt"], "repeated":true, "owner":"shipping", "columns":{"Receipt":"受領", "Shipment":"出荷", "Quantity":"数量"}},
+  "check_slot": {"operation":"interval", "roles":["reservation"], "repeated":true, "owner":"booking", "columns":{"Room":"室", "Start":"開始", "End":"終了"}},
+  "missing_submissions": {"operation":"difference", "roles":["register"], "owner":"teacher", "columns":{"Submitted":"提出"}},
+  "verify_fix": {"operation":"verification", "roles":["report"], "owner":"qa", "columns":{"Artifact":"成果物", "Report":"報告", "Tested":"試験終了"}},
+  "settle_invite": {"operation":"settlement", "roles":["delivery"], "owner":"events", "columns":{"Attempt":"試行", "ReceiptID":"受理", "Lookup":"照会"}}
 }

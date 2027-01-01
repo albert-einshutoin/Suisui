@@ -164,4 +164,103 @@ final class BusinessReviewTests: XCTestCase {
         list.request = "名簿S1・S2・S3,S4"
         XCTAssertFalse(try run(list).complete)
     }
+
+    func testTabularExportsFollowTheSameRulesAcrossIndustries() throws {
+        let samples: [(String, [String], String)] = [
+            ("ad-1", ["Revision\tTitle\tDate\r\n3\t新作発表会\t2026-12-24\r\n"], "suppress"),
+            ("build-1", ["Drawing\tRevision\nA7\t3", "版\t図面\n3\tA7"], "consistent"),
+            ("trade-1", ["Order\tAmount\tQuantity\nP3\t2,413 JPY\t12 個",
+                         "数量\t注文\t金額\n12 個\tP3\t2413 円"], "consistent"),
+            ("factory-1", ["Lot\tQuantity\nL1\t2 kg", "数量\tロット\n1983 g\tL1"], "short_17g"),
+            ("ship-1", ["Receipt\tQuantity\nS9\t7 個", "数量\t受領\n3 個\tS8"], "complete"),
+            ("shop-1", ["Order\tAmount\tQuantity\nO1\t123 EUR\t1 個",
+                        "金額\t数量\t注文\n123 EUR\t1 個\tO1"], "approval"),
+            ("room-1", ["End\tRoom\tStart\n10:32\tA\t10:04"], "overlap"),
+            ("school-1", ["Submitted\nS3,S1"], "S2"),
+            ("dev-1", ["Report\tArtifact\tTested\nproof\tr2\tr2"], "release"),
+            ("event-1", ["ReceiptID\tAttempt\nr1\tt1"], "confirmed")
+        ]
+        for (id, rows, outcome) in samples {
+            var input = try fixture(id)
+            input.docs = rows
+            for i in input.sources.indices { input.sources[i].format = "tsv-v1" }
+            let result = try BusinessReview.review(ProductWire.encode(input))
+            let review = try ProductWire.decode(BusinessReview.Result.self, from: result)
+            XCTAssertEqual(review.outcome, outcome, id)
+            XCTAssertNotEqual(review.gate, "allow", id)
+        }
+    }
+
+    func testTableHeadersCardinalityProvenanceAndPolicyAreClosed() throws {
+        var trade = try fixture("trade-1")
+        trade.sources[0].format = "tsv-v1"
+        for broken in ["Order\t注文\tQuantity\nP3\tP3\t3 個", "Order\tQuantity\nP3",
+                       "Order\tAmount\nP3\t4 円\nP3\t5 円", "Order\tOther\nP3\t3 個",
+                       "Order\tAmount\nP3\t", "Order\tAmount\nP3\t12,00 円"] {
+            trade.docs[0] = broken
+            XCTAssertThrowsError(try run(trade), broken)
+        }
+        trade.docs[0] = "Order\tAmount\tQuantity\nP3\t12000 JPY\t3 個"
+        trade.sources[0].format = "unknown"
+        XCTAssertThrowsError(try run(trade))
+        trade.sources[0].format = "tsv-v1"
+        trade.snapshot = .init(revision: "r1", currentRevision: "r2", policyRef: "rules-v1")
+        XCTAssertEqual(try run(trade).next, "observe")
+        trade.snapshot?.revision = "r2"
+        trade.snapshot?.policyRef = "rules-old"
+        XCTAssertThrowsError(try run(trade))
+        trade.snapshot?.policyRef = "rules-v1"
+        for i in trade.sources.indices { trade.sources[i].revision = "x1" }
+        trade.originals = trade.sources.map {
+            .init(source: $0.id, role: $0.role, origin: $0.id, authority: $0.role,
+                  revision: "x1", value: "P3", target: "P3")
+        }
+        XCTAssertTrue(try run(trade).complete)
+        trade.originals?[1].revision = "x0"
+        XCTAssertFalse(try run(trade).complete)
+        trade.originals?[1].revision = "x1"
+        trade.originals?[1].origin = trade.sources[0].id
+        XCTAssertFalse(try run(trade).complete)
+        trade.originals?[1].origin = trade.sources[1].id
+        trade.originals?[1].authority = trade.sources[0].role
+        XCTAssertFalse(try run(trade).complete)
+    }
+
+    func testCrossHostRecoveryKeepsUnsettledOperationAndRejectsRollback() throws {
+        var event = try fixture("event-1")
+        let prior = ResumePolicy.State(state: "reconciling", remainingSteps: 0, operationRef: "t1")
+        event.snapshot = .init(revision: "r1", currentRevision: "r1", policyRef: "rules-v1")
+        event.ledgerRevision = "r1"
+        event.handoff = .init(target: event.target, runRef: try XCTUnwrap(event.ledger?.runRef), revision: "r1",
+                              previous: prior, restored: prior)
+        let accepted = try run(event)
+        XCTAssertTrue(accepted.complete)
+        XCTAssertEqual(accepted.recovered, .init(state: "done", remainingSteps: 0))
+        for lost in [true, false] {
+            var held = event
+            if lost {
+                held.ledger = nil
+                held.ledgerRevision = nil
+            } else {
+                held.snapshot?.currentRevision = "r2"
+            }
+            let result = try run(held)
+            XCTAssertEqual(result.recovered, prior)
+            XCTAssertEqual(result.next, "reconcile")
+            XCTAssertEqual(result.gate, "reconcile")
+        }
+        var changed = event
+        changed.snapshot = .init(revision: "r2", currentRevision: "r2", policyRef: "rules-v1")
+        XCTAssertThrowsError(try run(changed))
+        changed.handoff?.revision = "r2"
+        XCTAssertThrowsError(try run(changed))
+        event.handoff?.restored.remainingSteps = 1
+        XCTAssertThrowsError(try run(event))
+        event.handoff?.restored = prior
+        event.handoff?.restored.operationRef = "different"
+        XCTAssertThrowsError(try run(event))
+        event.handoff?.restored = prior
+        event.ledger?.runRef = "other"
+        XCTAssertThrowsError(try run(event))
+    }
 }

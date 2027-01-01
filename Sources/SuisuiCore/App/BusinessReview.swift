@@ -7,7 +7,20 @@ package enum BusinessReview {
     struct Source: Codable {
         var id: String
         let role: String
-        var subject: String?
+        var subject, format, revision: String?
+    }
+
+    struct Snapshot: Codable {
+        var revision, currentRevision, policyRef: String
+    }
+
+    struct Original: Codable {
+        var source, role, origin, authority, revision, value, target: String
+    }
+
+    struct Handoff: Codable {
+        var target, runRef, revision: String
+        var previous, restored: ResumePolicy.State
     }
 
     struct Request: Codable {
@@ -20,6 +33,10 @@ package enum BusinessReview {
         var verification: EvalFolioVerification.Request?
         var ledger: RunEvaluation.Input?
         var due: String?
+        var snapshot: Snapshot?
+        var originals: [Original]?
+        var handoff: Handoff?
+        var ledgerRevision: String?
     }
 
     struct Result: Codable {
@@ -29,6 +46,7 @@ package enum BusinessReview {
         let wakeAt, wakeRequest: String?
         let operation: String?
         let missing: [String]
+        var recovered: ResumePolicy.State?
     }
 
     struct Rule: Codable {
@@ -38,6 +56,7 @@ package enum BusinessReview {
 
         let operation: Operation
         let roles: [String]
+        let columns: [String: String]
         let owner: String
         let identity: String?
         let repeated, approval: Bool?
@@ -72,7 +91,8 @@ package enum BusinessReview {
         try ProductWire.encode(assess(ProductWire.decode(Request.self, from: data), at: Date()))
     }
 
-    static func assess(_ input: Request, at time: Date) throws -> Result {
+    static func assess(_ request: Request, at time: Date) throws -> Result {
+        var input = request
         let rule = try rule(for: input.task)
         try ProductWire.require((1...1024).contains(input.request.utf8.count))
         try ProductWire.bound(input.docs.count <= 64)
@@ -81,16 +101,28 @@ package enum BusinessReview {
         if let edition = input.edition { try ProductWire.require(ProductWire.identifier(edition)) }
         if rule.operation != .settlement { try ProductWire.require(input.ledger == nil && input.operation == nil) }
         if rule.operation != .verification { try ProductWire.require(input.verification == nil) }
+        if input.originals != nil { try ProductWire.require(rule.identity != nil) }
+        if input.ledgerRevision != nil { try ProductWire.require(input.handoff != nil && input.ledger != nil) }
+        if let saved = input.handoff {
+            try ProductWire.require(rule.operation == .settlement && input.due == nil &&
+                ProductWire.identifier(saved.runRef) && input.snapshot != nil)
+            try ResumePolicy.validateHandoff(previous: saved.previous, restored: saved.restored)
+            guard saved.revision == input.snapshot?.revision,
+                  input.ledger == nil || input.ledgerRevision == saved.revision,
+                  saved.target == input.target, saved.restored.operationRef == input.operation,
+                  saved.restored.state == "reconciling" || saved.restored.state == "awaiting_result",
+                  input.ledger == nil || input.ledger?.runRef == saved.runRef else { throw ProductFailure.stale }
+        }
         let now = time.ISO8601Format()
         let expires = time.addingTimeInterval(60).ISO8601Format()
         let local = rule.operation.rawValue
         // An eligibility check, not a latency or model-quality forecast.
-        let route = try RoutePolicy.deterministic(.init(task: input.task, locale: "ja", policyRef: "rules-v1",
+        let route = try RoutePolicy.deterministic(.init(task: input.task, locale: "ja", policyRef: input.snapshot?.policyRef ?? "rules-v1",
             zone: "local_only", network: false, allowRemote: false, ambiguous: false,
             remainingMs: 1, remainingCost: 0, minimumBps: 0, now: now, validUntil: expires,
             candidates: [.init(id: local, local: true, requiresNetwork: false, allowsLocalData: true,
                 ready: true, eligible: true, maxCost: 0, expectedCost: 0, p95Ms: 0,
-                qualityBps: 0, calibrationRef: "local-rule")]), registered: [local])
+                qualityBps: 0, calibrationRef: "local-rule")]), registered: [local], currentPolicyRef: "rules-v1")
         guard route.decision == "select", route.selectedId == local else { throw ProductFailure.unavailable }
 
         let count = input.docs.count
@@ -101,6 +133,10 @@ package enum BusinessReview {
         try ProductWire.require(origins.count == count && origins.allSatisfy(ProductWire.identifier))
         for (index, source) in input.sources.enumerated() {
             guard source.role == rule.roles[repeated ? 0 : index] else { throw ProductFailure.denied }
+            if let revision = source.revision {
+                try ProductWire.require(input.originals != nil && ProductWire.identifier(revision))
+            }
+            input.docs[index] = try normalize(input.docs[index], source: source, rule: rule)
             if source.subject != nil || rule.operation == .sum {
                 guard source.subject == input.target else { throw ProductFailure.denied }
             }
@@ -115,9 +151,10 @@ package enum BusinessReview {
                       evidenceRef: origins[i], visible: true, validFrom: now, knownFrom: now)
             ]
         }
-        let query = EvidenceQuery.Input(pattern: "request_documents", startId: "request", sourceRevision: "read",
+        let query = EvidenceQuery.Input(pattern: "request_documents", startId: "request", sourceRevision: input.snapshot?.revision ?? "read",
             validAt: now, knownAt: now, coverage: coverage, maxDepth: 2, maxEdges: 128, limit: 64, edges: edges)
-        let covered = try EvidenceQuery.covers(query, required: roles)
+        let covered = try EvidenceQuery.covers(query, required: roles,
+            currentRevision: input.snapshot?.currentRevision ?? "read")
         let finding: Finding
         if rule.operation == .settlement {
             // Never drop the host's original operation ID on a partial or empty lookup.
@@ -150,10 +187,29 @@ package enum BusinessReview {
         let checked = try RunEvaluation.completed(audit, required: required, verified: verified, conflict: conflict)
         let complete = checked && finding.state == .matched
         let prior = pending ? "uncertain" : (delivery && score.accepted > 0 ? "accepted" : "none")
-        let gate = try ExecutionCheck.review(.init(operationRef: op, commandRef: request.task, policyRef: "read",
+        let command = ExecutionCheck.Input(operationRef: op, commandRef: request.task, policyRef: "read",
             factsRef: "selected", now: now, allowed: rule.approval == true && finding.state == .proposal,
-            cancelled: false, fulfilled: complete, remainingAttempts: 1, prior: prior),
-            required: required, verified: verified, conflict: conflict)
+            cancelled: false, fulfilled: complete, remainingAttempts: 1, prior: prior)
+        let gate: ExecutionCheck.Output
+        if let saved = request.handoff, let snapshot = request.snapshot {
+            let context = ProductContext(requestId: saved.runRef, scopeRef: saved.target, workId: request.task,
+                                         revision: snapshot.currentRevision)
+            let key = ExecutionCheck.EffectKey(scopeRef: context.scopeRef, workId: context.workId,
+                causeRef: saved.runRef, effectRef: op, targetRef: request.target, targetRevision: saved.revision)
+            // The carried attempt stays unknown until this very receipt is corroborated.
+            let carried = ExecutionCheck.EffectHistory.Entry(key: key, operationRef: op, attemptRef: op, state: .unknown)
+            let accepted = ExecutionCheck.EffectHistory.Entry(key: key, operationRef: op, attemptRef: op, state: .accepted)
+            let history = ExecutionCheck.EffectHistory(key: key, revision: context.revision, observedAt: now,
+                policyRef: command.policyRef, authorized: true, complete: covered && audit.stateComplete,
+                entries: prior == "accepted" ? [accepted] : [], origin: .resuming([carried]))
+            let ledger = ExecutionCheck.Preflight(scopeRef: context.scopeRef, workId: context.workId,
+                revision: context.revision, operationRef: op, observedAt: now, complete: audit.traceComplete,
+                attempts: [], confirmedApproval: nil)
+            gate = try ExecutionCheck.review(command, context: context, ledger: ledger, effect: key,
+                history: history, required: required, verified: verified, conflict: conflict).output
+        } else {
+            gate = try ExecutionCheck.review(command, required: required, verified: verified, conflict: conflict)
+        }
         let next = try NextAction.review(.init(snapshotRef: "read", targetRef: request.task,
             coverage: missing ? "partial" : "complete", evidenceRefs: covered ? ["selected"] : [],
             cancelled: false, fulfilled: complete, needsChoice: false,
@@ -174,8 +230,20 @@ package enum BusinessReview {
                 wakeRequest = step.request
             }
         }
+        var recovered: ResumePolicy.State?
+        if let saved = request.handoff {
+            // Only independently confirmed acceptance retires an operation. A review consumes
+            // no retries, including on duplicate receipts, missing records and partial reads.
+            recovered = saved.restored
+            if complete {
+                let event = ResumePolicy.Event(id: "receipt", kind: "accepted", consumed: false, operationRef: op)
+                let step = try ResumePolicy.evaluate(.init(snapshot: saved.restored, event: event, now: now))
+                guard step.request == "none", step.state.operationRef == nil else { throw ProductFailure.denied }
+                recovered = step.state
+            }
+        }
         return Result(outcome: finding.outcome, next: next.intent, gate: gate.decision, gateReason: gate.reason,
             audit: score.verdict, complete: complete, owner: complete ? nil : rule.owner, wakeAt: wake,
-            wakeRequest: wakeRequest, operation: finding.operation, missing: outstanding)
+            wakeRequest: wakeRequest, operation: finding.operation, missing: outstanding, recovered: recovered)
     }
 }
