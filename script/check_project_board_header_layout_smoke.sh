@@ -133,60 +133,19 @@ APPLESCRIPT
 
 restore_project_board_window() {
   local deadline=$((SECONDS + TIMEOUT_SECONDS))
-  while true; do
-    if /usr/bin/osascript - "$APP_NAME" "$app_pid" <<'APPLESCRIPT' >/dev/null 2>&1
-on containsIdentifier(uiElement, targetIdentifier, depth)
-  tell application "System Events"
-    try
-      if value of attribute "AXIdentifier" of uiElement is targetIdentifier then return true
-    end try
-    if depth < 12 then
-      try
-        repeat with childElement in UI elements of uiElement
-          if my containsIdentifier(childElement, targetIdentifier, depth + 1) then return true
-        end repeat
-      end try
-    end if
-  end tell
-  return false
-end containsIdentifier
-
-on run argv
-  set appName to item 1 of argv
-  set targetPID to (item 2 of argv) as integer
-  tell application "System Events"
-    set matchingProcesses to every process whose unix id is targetPID
-    if (count of matchingProcesses) is not 1 then error "owned process missing"
-    tell item 1 of matchingProcesses
-      set frontmost to true
-      repeat with candidateWindow in windows
-        if my containsIdentifier(candidateWindow, "project-board-sidebar-toggle", 0) and my containsIdentifier(candidateWindow, "project-board-integrations-menu", 0) then
-          try
-            perform action "AXRaise" of candidateWindow
-          end try
-          try
-            set value of attribute "AXMain" of candidateWindow to true
-          end try
-          return true
-        end if
-      end repeat
-    end tell
-  end tell
-  error "Project Board window not restored yet"
-end run
-APPLESCRIPT
-    then
+  local diagnostic="$OUTPUT_DIR/restore-board.err"
+  # System Events can omit the same toolbar items that native AX just found.
+  while ax_process_matches_identity "$app_pid" "$APP_BINARY" "$app_identity"; do
+    if run_bounded_ax_tool "$OUTPUT_DIR/ax_press_element" "$app_pid" --restore-board 2>"$diagnostic"; then
       wait_for_window_metadata
       return 0
     fi
-
-    activate_app
-    if [[ "$SECONDS" -ge "$deadline" ]]; then
-      echo "BLOCKER: PID-owned Project Board window did not become visible and key within ${TIMEOUT_SECONDS}s" >&2
-      return 1
-    fi
+    [[ "$SECONDS" -lt "$deadline" ]] || break
     sleep 0.2
   done
+  cat "$diagnostic" >&2 || true
+  echo "BLOCKER: PID-owned Project Board window did not become visible and key within ${TIMEOUT_SECONDS}s" >&2
+  return 1
 }
 
 run_bounded_ax_tool() {
