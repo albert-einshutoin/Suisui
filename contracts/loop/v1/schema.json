@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ResumePolicy",
+  "description": "One event against a host-owned snapshot. The host commits event consumption, state, budget and the outbox together.",
+  "oneOf": [{"$ref": "#/$defs/Request"}, {"$ref": "#/$defs/Response"}, {"$ref": "#/$defs/Failure"}, {"$ref": "#/$defs/TransportError"}],
+  "$defs": {
+    "State": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {"type": "string", "enum": ["waiting", "ready", "awaiting_result", "reconciling", "paused", "done"]},
+        "remainingSteps": {"type": "integer", "minimum": 0, "maximum": 100000},
+        "wakeAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "operationRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"}
+      },
+      "required": ["state", "remainingSteps"]
+    },
+    "Event": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "kind": {"type": "string", "enum": ["resume", "wake", "facts", "cancel", "timeout", "accepted", "confirmed_absent"]},
+        "consumed": {"type": "boolean"},
+        "operationRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"}
+      },
+      "required": ["id", "kind", "consumed"]
+    },
+    "Input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "snapshot": {"$ref": "#/$defs/State"},
+        "event": {"$ref": "#/$defs/Event"},
+        "now": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": ["snapshot", "event", "now"]
+    },
+    "Output": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {"$ref": "#/$defs/State"},
+        "request": {"type": "string", "enum": ["none", "observe", "reconcile"]},
+        "reason": {
+          "type": "string",
+          "enum": ["duplicate", "terminal", "cancelled", "early", "waiting", "unresolved", "accepted", "exhausted", "wake", "refreshed"]
+        },
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"}
+      },
+      "required": ["state", "request", "reason"]
+    },
+    "TransportError": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"transportError": {"type": "string", "enum": ["invalid", "limit"]}},
+      "required": ["transportError"]
+    },
+    "Error": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": ["invalid", "denied", "unsupported", "stale", "unavailable", "limit", "cancelled", "uncertain"]
+        },
+        "reason": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"}
+      },
+      "required": ["code", "reason"]
+    },
+    "Request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "loop/step/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "revision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "input": {"$ref": "#/$defs/Input"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "revision", "input"]
+    },
+    "Response": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "loop/step/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "expectedRevision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "output": {"$ref": "#/$defs/Output"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "expectedRevision", "output"]
+    },
+    "Failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "loop/step/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "expectedRevision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "error": {"$ref": "#/$defs/Error"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "expectedRevision", "error"]
+    }
+  }
+}

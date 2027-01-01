@@ -118,7 +118,13 @@ planとexecutionはJSONで、test targetは英数字と `/` だけを許可し�
 ビルド失敗時はテストを実行せず失敗する。別実行の成功結果は再利用しない。
 
 完全SwiftPM runnerも、毎回 `swift test list` でビルドと一覧取得に成功してから
-`swift test --skip-build` で全件を実行する。baseline、発見件数と実行件数の照合、
+同じ構成の `swift build --show-bin-path` が示すディレクトリで実際のテスト製品を照合する。
+単一の `SuisuiPackageTests.xctest` または検出モジュールと一対一で対応する分割バンドルに限り、
+`swift test --skip-build --test-product "$product" --filter '.+'` で各製品を一度ずつ実行する。
+混在、欠損や未知の構成では実行前に失敗する。macOSでは別のバンドルのクラス名を1つ渡すだけでも、
+XCTestが試験前に連絡先ストアを初期化するため、同じバンドルの全テスト名を明示する。
+途中で失敗しても後続製品を検査し、最初の失敗を保持する。連絡先の永続化サービスへの
+CoreData接続エラーを検出した場合は失敗とする。baseline、発見件数と実行件数の照合、
 skip上限、ログredactionは従来通り検証する。テスト実行中は同じcheckoutの
 ソースや `.build` を編集・別プロセスでビルドしない。並行作業には別worktreeを使う。
 

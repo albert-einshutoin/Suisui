@@ -235,6 +235,12 @@ final class ReleasePipelineTests: XCTestCase {
         }
         XCTAssertTrue(builder.contains("RESOURCE_BUNDLE_DESTINATION=\"$APP_RESOURCES/$resource_bundle_name\""))
         XCTAssertFalse(builder.contains("--build-system swiftbuild"))
+        XCTAssertTrue(builder.contains("--build-system native"))
+        XCTAssertTrue(builder.contains("-Xswiftc -plugin-path -Xswiftc"))
+        XCTAssertTrue(builder.contains("$platform_path/Developer/usr/lib/swift/host/plugins"))
+        let cleanup = try XCTUnwrap(builder.range(of: "trap cleanup_build_and_run EXIT"))
+        let platform = try XCTUnwrap(builder.range(of: "--show-sdk-platform-path"))
+        XCTAssertLessThan(cleanup.lowerBound, platform.lowerBound)
         XCTAssertTrue(builder.contains("--arch arm64"))
         XCTAssertTrue(builder.contains("--scratch-path \"$SWIFTPM_APP_SCRATCH_PATH\""))
         XCTAssertTrue(builder.contains("normalize_swiftpm_resource_accessors.sh"))
@@ -422,10 +428,13 @@ final class ReleasePipelineTests: XCTestCase {
 
         let sdkPath = try runTool(["xcrun", "--sdk", "macosx", "--show-sdk-path"])
         XCTAssertEqual(sdkPath.exitCode, 0, sdkPath.output)
+        let sdk = sdkPath.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The Swift driver can pass --sysroot alone, leaving clang to infer a different SDK version.
         let compile = try runTool([
             "xcrun", "swiftc",
             "-target", "arm64-apple-macosx14.0",
-            "-sdk", sdkPath.output.trimmingCharacters(in: .whitespacesAndNewlines),
+            "-sdk", sdk,
+            "-Xclang-linker", "-isysroot", "-Xclang-linker", sdk,
             "-o", activeBinary.path,
             source.path
         ])
@@ -1473,7 +1482,26 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(result.output.contains("release evidence app bundle path does not match metadata"))
     }
 
+    func testReleaseEvidenceScriptRejectsDirtyTrackedFixture() throws {
+        try useEvidenceFixture()
+        let checksum = packageRoot().appendingPathComponent(".build/test.dmg.sha256")
+        let evidence = packageRoot().appendingPathComponent(".build/evidence.json")
+        _ = try writeArtifactChecksum(to: checksum, artifactPath: ".build/test.dmg")
+        _ = try writePackageEvidence(for: checksum, artifactPath: ".build/test.dmg")
+        let metadata = packageRoot().appendingPathComponent("packaging/app_metadata.env")
+        try (String(contentsOf: metadata, encoding: .utf8) + "\n# unpublished change\n")
+            .write(to: metadata, atomically: true, encoding: .utf8)
+        let result = try runScript("script/create_release_evidence.sh", arguments: ["--force"], environment: [
+            "SUISUI_RELEASE_EVIDENCE_FILE": evidence.path,
+            "SUISUI_RELEASE_ARTIFACT_SHA256_FILE": checksum.path
+        ])
+        XCTAssertNotEqual(result.exitCode, 0)
+        XCTAssertTrue(result.output.contains("requires a clean tracked source tree"), result.output)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: evidence.path))
+    }
+
     func testReleaseEvidenceScriptCreatesMetadataBoundEvidenceWithChecksum() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-created.json")
         let checksumURL = packageRoot()
@@ -1556,6 +1584,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceValidateOnlyRunsFullValidationWithoutWritingEvidence() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-validate-only.json")
         let checksumURL = packageRoot()
@@ -1618,6 +1647,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceValidateOnlyRejectsPlaceholdersWithoutWritingEvidence() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-validate-only-placeholder.json")
         try? FileManager.default.removeItem(at: evidenceURL)
@@ -1645,6 +1675,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptAcceptsRelativePackageEvidencePathForAbsoluteChecksum() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-absolute-checksum.json")
         let checksumURL = packageRoot()
@@ -1694,6 +1725,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsPackageEvidenceFromDifferentSourceCommit() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-stale-source.json")
         let checksumURL = packageRoot()
@@ -1741,6 +1773,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsInvalidReleaseAppcast() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-invalid-appcast.json")
         let checksumURL = packageRoot()
@@ -1785,6 +1818,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRequiresSparkleContextForSuccessfulEvidence() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-missing-sparkle-context.json")
         let checksumURL = packageRoot()
@@ -1821,6 +1855,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRequiresSigningContextForSuccessfulEvidence() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-missing-signing-context.json")
         let checksumURL = packageRoot()
@@ -1854,6 +1889,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsMissingPackagedArtifact() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-missing-packaged-artifact.json")
         let missingChecksumURL = packageRoot()
@@ -1881,6 +1917,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsMissingArtifactFileReferencedByChecksum() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-missing-artifact-file.json")
         let checksumURL = packageRoot()
@@ -1914,6 +1951,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsArtifactFileHashMismatch() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-artifact-file-hash.json")
         let checksumURL = packageRoot()
@@ -1951,6 +1989,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsManualChecksWithoutPackagedArtifact() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-missing-artifact.json")
         let missingChecksumURL = packageRoot()
@@ -1983,6 +2022,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsManualChecksWithoutEnvironment() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-missing-manual-environment.json")
         let checksumURL = packageRoot()
@@ -2020,6 +2060,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsBlankManualEnvironment() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-blank-manual-environment.json")
         let checksumURL = packageRoot()
@@ -2058,6 +2099,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsBoilerplateManualReviewNote() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-boilerplate-review-note.json")
         let checksumURL = packageRoot()
@@ -2108,6 +2150,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsTemplateManualEnvironment() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-template-manual-environment.json")
         let checksumURL = packageRoot()
@@ -2146,6 +2189,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsWeakManualEnvironment() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-weak-manual-environment.json")
         let checksumURL = packageRoot()
@@ -2202,6 +2246,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRequiresExplicitReviewNoteForManualChecks() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-manual-without-note.json")
         let checksumURL = packageRoot()
@@ -2257,6 +2302,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsManualFlagWithoutMatchingReviewNoteProof() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-missing-manual-proof-note.json")
         let checksumURL = packageRoot()
@@ -2313,6 +2359,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsBlankReviewer() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-blank-reviewer.json")
         let checksumURL = packageRoot()
@@ -2349,6 +2396,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsPlaceholderReviewer() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-placeholder-reviewer.json")
         let checksumURL = packageRoot()
@@ -2385,6 +2433,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsBlankReviewNote() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-blank-review-note.json")
         let checksumURL = packageRoot()
@@ -2421,6 +2470,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsSmokePackageEvidence() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-smoke-package.json")
         let checksumURL = packageRoot()
@@ -2458,6 +2508,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testReleaseEvidenceScriptRejectsPackageEvidenceWithoutArtifactPath() throws {
+        try useEvidenceFixture()
         let evidenceURL = packageRoot()
             .appendingPathComponent(".build/test-release-evidence-package-without-artifact-path.json")
         let checksumURL = packageRoot()
@@ -3793,7 +3844,7 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(script.contains("cd \"$ROOT_DIR\""))
         XCTAssertFalse(script.contains("missing SwiftPM Xcode workspace"))
         XCTAssertTrue(script.contains("-scheme \"$XCODE_SCHEME\""))
-        XCTAssertTrue(script.contains("section \"Real visual regression\""))
+        XCTAssertTrue(script.contains("section \"Stored visual baselines\""))
         XCTAssertTrue(script.contains("./scripts/ci.sh ui-visual"))
         XCTAssertTrue(script.contains("section \"Release launch performance smoke\""))
         XCTAssertTrue(script.contains("SUISUI_PERFORMANCE_PROFILE=release"))
@@ -3804,7 +3855,7 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(script.contains("./script/prepare_voiceover_review_candidate.sh --skip-build --no-launch"))
         XCTAssertTrue(script.contains("./script/check_accessibility_preflight.sh --runtime --launch-env .tmp/voiceover-review/launch.env --timeout 30"))
         let runtimeGateRange = try XCTUnwrap(script.range(of: "section \"Production UI runtime gate\""))
-        let visualGateRange = try XCTUnwrap(script.range(of: "section \"Real visual regression\""))
+        let visualGateRange = try XCTUnwrap(script.range(of: "section \"Stored visual baselines\""))
         let performanceSmokeRange = try XCTUnwrap(script.range(of: "section \"Release launch performance smoke\""))
         let voiceOverCandidateRange = try XCTUnwrap(script.range(of: "./script/prepare_voiceover_review_candidate.sh --skip-build --no-launch"))
         let runtimeAccessibilityRange = try XCTUnwrap(script.range(of: "section \"Runtime accessibility preflight\""))
@@ -4542,6 +4593,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testVoiceOverEvidenceGeneratorWritesPendingAndPassedEvidence() throws {
+        try useEvidenceFixture()
         let pendingURL = packageRoot()
             .appendingPathComponent(".build/test-voiceover-evidence-pending.md")
         let passedURL = packageRoot()
@@ -5489,6 +5541,7 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     func testCompetitorHandsOnEvidenceGeneratorWritesPendingAndPassedEvidence() throws {
+        try useEvidenceFixture()
         let pendingURL = packageRoot()
             .appendingPathComponent(".build/test-competitor-hands-on-pending.md")
         let passedURL = packageRoot()
@@ -8088,7 +8141,7 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertFalse(script.contains("set appMatches to application processes whose unix id is appPID"))
         XCTAssertTrue(script.contains("BLOCKER: failed to resize named PID-owned app window"))
         XCTAssertTrue(script.contains("assert_no_negative_or_overlapping_frames()"))
-        XCTAssertTrue(script.contains("capture_layout_screenshot()"))
+        XCTAssertFalse(script.contains("screencapture"))
         XCTAssertTrue(script.contains("t=0ms"))
         XCTAssertTrue(script.contains("t=50ms"))
         XCTAssertTrue(script.contains("t=150ms"))
@@ -8350,8 +8403,9 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(script.contains("measure_review_assistant_queue"))
         XCTAssertTrue(script.contains("try_click_destination \"work-destination-pending-actions\""))
         XCTAssertTrue(script.contains("click_sidebar_destination \"work-hub-compact-navigation\" \"Work view chooser\""))
-        XCTAssertTrue(script.contains("click_destination_until_available \"work-destination-pending-actions\" \"Pending Actions\""))
-        XCTAssertTrue(script.contains("wait_for_marker \"assistant-queue-workflow\""))
+        let compactAction = try XCTUnwrap(script.range(of: #"run_ax_press_before_deadline "$deadline_ms" --menu-press-title "Pending Actions" "保留中のアクション""#))
+        let queueReady = try XCTUnwrap(script.range(of: #"wait_for_marker "assistant-queue-workflow""#))
+        XCTAssertLessThan(compactAction.lowerBound, queueReady.lowerBound)
         XCTAssertFalse(script.contains("sidebar-destination-assistant-queue"))
         XCTAssertTrue(script.contains("measure_destination \"destination-secretary\" \"$sample_index\" \"sidebar-destination-secretary\" \"Secretary\" \"voice-conversation-workspace\""))
         XCTAssertTrue(script.contains("measure_destination \"destination-work\" \"$sample_index\" \"sidebar-destination-work\" \"Work\" \"work-hub\""))
@@ -9129,7 +9183,7 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(script.contains("INFO: required AX identifiers missing after"))
         XCTAssertTrue(script.contains("retrying AX collection"))
         XCTAssertTrue(script.contains("require_ax_identifiers \"$frame_file\" \"${required_identifiers[@]}\""))
-        XCTAssertTrue(script.contains("if ! capture_layout_screenshot \"$label\" \"t=${offset_ms}ms\"; then"))
+        XCTAssertFalse(script.contains("capture_layout_screenshot"))
         XCTAssertTrue(script.contains("if ! assert_no_negative_or_overlapping_frames \"$label\" \"$frame_file\" \"${required_identifiers[@]}\"; then"))
         XCTAssertTrue(script.contains("baseSeen[key] = 1"))
         XCTAssertTrue(script.contains("if (!(key in baseSeen))"))
@@ -9408,7 +9462,8 @@ final class ReleasePipelineTests: XCTestCase {
 
         - Release CI: passed
         - Release launch performance smoke: passed
-        - Real visual regression: passed
+        - Stored visual baselines: passed
+        - Real visual regression: not run (development captures only)
         - Local CRUD smoke: passed
         - Runtime accessible CRUD smoke: passed
         - Layout stability smoke: passed
@@ -9640,7 +9695,8 @@ final class ReleasePipelineTests: XCTestCase {
 
         - Release CI: passed
         - Release launch performance smoke: passed
-        - Real visual regression: passed
+        - Stored visual baselines: passed
+        - Real visual regression: not run (development captures only)
         - Local CRUD smoke: passed
         - Runtime accessible CRUD smoke: passed
         - Layout stability smoke: passed
@@ -9755,7 +9811,8 @@ final class ReleasePipelineTests: XCTestCase {
 
         - Release CI: passed
         - Release launch performance smoke: passed
-        - Real visual regression: passed
+        - Stored visual baselines: passed
+        - Real visual regression: not run (development captures only)
         - Local CRUD smoke: passed
         - Runtime accessible CRUD smoke: passed
         - Layout stability smoke: passed
@@ -9837,7 +9894,8 @@ final class ReleasePipelineTests: XCTestCase {
         ## Passed Gates
 
         - Release CI: passed
-        - Real visual regression: passed
+        - Stored visual baselines: passed
+        - Real visual regression: not run (development captures only)
         - Local CRUD smoke: passed
         - Runtime accessible CRUD smoke: passed
         - Layout stability smoke: passed
@@ -9926,7 +9984,8 @@ final class ReleasePipelineTests: XCTestCase {
 
         - Release CI: passed
         - Release launch performance smoke: passed
-        - Real visual regression: passed
+        - Stored visual baselines: passed
+        - Real visual regression: not run (development captures only)
         - Local CRUD smoke: passed
         - Runtime accessible CRUD smoke: passed
         - Layout stability smoke: passed
@@ -10007,7 +10066,8 @@ final class ReleasePipelineTests: XCTestCase {
 
         - Release CI: passed
         - Release launch performance smoke: passed
-        - Real visual regression: passed
+        - Stored visual baselines: passed
+        - Real visual regression: not run (development captures only)
         - Local CRUD smoke: passed
         - Runtime accessible CRUD smoke: passed
         - Layout stability smoke: passed
@@ -10283,8 +10343,8 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(script.contains("UI screenshot appears blank or too low contrast"))
         XCTAssertTrue(script.contains("missing or invalid $locale_name UI screenshot file"))
         XCTAssertTrue(script.contains("UI screenshot is unexpectedly small"))
-        XCTAssertTrue(script.contains("NEXT: run script/capture_ui_evidence.sh --doctor"))
-        XCTAssertTrue(script.contains("then run script/capture_ui_evidence.sh on a visible macOS session with Screen Recording permission"))
+        XCTAssertTrue(script.contains("NEXT: review existing UI evidence against docs/quality/ui-done-criteria.md"))
+        XCTAssertTrue(script.contains("Do not recapture the screen"))
         XCTAssertTrue(script.contains("section \"VoiceOver accessibility evidence\""))
         XCTAssertTrue(script.contains("script/check_accessibility_preflight.sh"))
         XCTAssertTrue(script.contains("--source-only"))
@@ -12612,7 +12672,8 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertTrue(report.contains("tasks/Phase14-QualityRegressionHardening.md"))
         XCTAssertTrue(report.contains("script/check_runtime_accessible_crud_smoke.sh"))
         XCTAssertTrue(report.contains("script/check_accessibility_preflight.sh --runtime"))
-        XCTAssertTrue(report.contains("script/capture_ui_evidence.sh --doctor"))
+        XCTAssertTrue(report.contains("./scripts/ci.sh ui-visual"))
+        XCTAssertFalse(report.contains("Use screenshot doctor first"))
         XCTAssertTrue(report.contains("script/release_readiness_report.sh"))
         XCTAssertTrue(report.contains("`./script/check_automated_release_preflight.sh`"))
         XCTAssertTrue(report.contains("git rev-parse --short=8 HEAD"))
@@ -14062,8 +14123,8 @@ final class ReleasePipelineTests: XCTestCase {
         XCTAssertNotEqual(result.exitCode, 0)
         XCTAssertTrue(result.output.contains("== UI screenshot evidence =="))
         XCTAssertTrue(result.output.contains("missing or invalid English visual capture manifest"))
-        XCTAssertTrue(result.output.contains("NEXT: run script/capture_ui_evidence.sh --doctor"))
-        XCTAssertTrue(result.output.contains("then run script/capture_ui_evidence.sh on a visible macOS session with Screen Recording permission"))
+        XCTAssertTrue(result.output.contains("NEXT: review existing UI evidence against docs/quality/ui-done-criteria.md"))
+        XCTAssertTrue(result.output.contains("Do not recapture the screen"))
         XCTAssertFalse(result.output.contains("READY: runtime, task checklist, automated proof gates, and release environment gates passed."))
     }
 
@@ -17344,19 +17405,9 @@ final class ReleasePipelineTests: XCTestCase {
     }
 
     private func currentGitCommit() throws -> String {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["git", "-C", packageRoot().path, "rev-parse", "HEAD"]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        try process.run()
-        process.waitUntilExit()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(data: data, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        XCTAssertEqual(process.terminationStatus, 0, output)
-        return output
+        let result = try runTool(["git", "-C", packageRoot().path, "rev-parse", "HEAD"])
+        XCTAssertEqual(result.exitCode, 0, result.output)
+        return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Tracked MCP evidence in the pre-digest format: every required marker,
@@ -18671,6 +18722,11 @@ final class ReleasePipelineTests: XCTestCase {
         // CI exports SUISUI_MCP_SOURCE_REF (the PR head) for the real verifier.
         // Report fixtures model "no ref requested" unless a test passes one.
         inheritedEnvironment.removeValue(forKey: "SUISUI_MCP_SOURCE_REF")
+        if evidenceRoot != nil {
+            inheritedEnvironment = inheritedEnvironment.filter { !$0.key.hasPrefix("GIT_") }
+            inheritedEnvironment["GIT_CONFIG_NOSYSTEM"] = "1"
+            inheritedEnvironment["GIT_CONFIG_GLOBAL"] = "/dev/null"
+        }
         process.environment = inheritedEnvironment.merging(isolatedEnvironment) { _, new in new }
 
         let output = Pipe()
@@ -18906,7 +18962,39 @@ final class ReleasePipelineTests: XCTestCase {
         }
     }
 
+    private var evidenceRoot: URL?
+
+    // Exercise the real clean-tree check without coupling generated evidence to a developer's checkout.
+    private func useEvidenceFixture() throws {
+        let source = packageRoot()
+        let root = source.appendingPathComponent(".build/test-evidence-\(UUID().uuidString)", isDirectory: true)
+        let files = FileManager.default
+        try files.createDirectory(at: root.appendingPathComponent(".build"), withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        for path in [
+            "packaging/app_metadata.env", "packaging/appcast.sample.xml",
+            "script/create_release_evidence.sh", "script/create_voiceover_evidence.sh",
+            "script/create_competitor_hands_on_evidence.sh", "script/verify_package_evidence_metrics.sh",
+            "script/validate_sparkle_release_config.sh", "script/verify_appcast.sh",
+            "docs/release/checklist.md", "tasks/Phase11-ProviderSyncUXProductization.md"
+        ] {
+            let destination = root.appendingPathComponent(path)
+            try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try files.copyItem(at: source.appendingPathComponent(path), to: destination)
+        }
+        evidenceRoot = root
+        let git = ["git", "-C", root.path, "-c", "core.hooksPath=/dev/null",
+                   "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid"]
+        for arguments in [["init", "-q", "--template="], ["add", "."], ["commit", "-qm", "fixture"]] {
+            let result = try runTool(git + arguments)
+            guard result.exitCode == 0 else {
+                throw NSError(domain: "ReleaseEvidenceFixture", code: Int(result.exitCode),
+                              userInfo: [NSLocalizedDescriptionKey: result.output])
+            }
+        }
+    }
+
     private func packageRoot() -> URL {
-        URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        evidenceRoot ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
     }
 }

@@ -409,6 +409,28 @@ final class LocalTriageTests: XCTestCase {
         XCTAssertTrue(decision.reasons.contains(.externalWriteRequiresApproval))
     }
 
+    func testEligibilityKeepsExclusionsDeterministicAcrossProviderOrder() {
+        func candidate(_ id: String, local: Bool = true, online: Bool = false) -> ProviderReadinessReference {
+            ProviderReadinessReference(
+                providerID: ProviderID(id), isReady: true, isLocal: local,
+                allowsLocalData: true, requiresNetwork: online, capabilities: [.taskRead]
+            )
+        }
+        let providers = [
+            candidate("b", online: true), candidate("a", local: false, online: true),
+            candidate("d"), candidate("c"), candidate("e", local: false), candidate("c", local: false)
+        ]
+        func eligibility(_ candidates: [ProviderReadinessReference]) -> ProviderEligibility {
+            ProviderEligibility(references: candidates, dataZone: .localOnly, networkAvailable: false, capability: .taskRead)
+        }
+        let result = eligibility(providers)
+        XCTAssertEqual(result, eligibility(providers.reversed()))
+        XCTAssertEqual(result.eligible, [ProviderID("d")])
+        XCTAssertTrue(result.localEligible)
+        XCTAssertEqual(result.prohibited, ["a", "b", "c", "e"].map { ProviderID($0) })
+        XCTAssertEqual(result.reasons, [.dataPolicyConflict, .networkUnavailable, .providerUnavailable])
+    }
+
     func testDuplicateProviderIDIsRejectedWithoutLocalityMixing() {
         let providerID = ProviderID("provider")
         let decision = router.evaluate(request(

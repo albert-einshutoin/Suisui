@@ -700,34 +700,16 @@ public enum AssistantQueueReadModel {
     private static func tokenUsageLabel(prefix: String, usage: ExecutionReceiptUsage) -> String {
         var parts: [String] = []
         if let totalTokens = usage.totalTokens {
-            parts.append("\(formattedInteger(totalTokens)) tokens")
+            parts.append("\(AssistantQueueCostPreview.formattedInteger(totalTokens)) tokens")
         } else {
             parts.append("usage")
         }
         if let estimatedCostCents = usage.estimatedCostCents,
            let currencyCode = usage.currencyCode,
            !currencyCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            parts.append("\(currencyCode) \(formattedMajorCurrency(fromCents: estimatedCostCents))")
+            parts.append("\(currencyCode) \(AssistantQueueCostPreview.formattedMajorCurrency(fromCents: estimatedCostCents))")
         }
         return "\(prefix): \(parts.joined(separator: ", "))"
-    }
-
-    private static func formattedMajorCurrency(fromCents cents: Double) -> String {
-        let value = cents / 100
-        let format = value > 0 && value < 0.01 ? "%.4f" : "%.2f"
-        return String(format: format, value)
-    }
-
-    private static func formattedInteger(_ value: Int) -> String {
-        let digits = Array(String(abs(value)).reversed())
-        let grouped = stride(from: 0, to: digits.count, by: 3)
-            .map { start -> String in
-                let end = min(start + 3, digits.count)
-                return String(digits[start..<end].reversed())
-            }
-            .reversed()
-            .joined(separator: ",")
-        return value < 0 ? "-\(grouped)" : grouped
     }
 
     static func label(for capability: AssistantQueueRequiredCapability) -> String {

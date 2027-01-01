@@ -28,7 +28,9 @@ needed for local work. The dependency direction above applies within it.
 | Board state, initial load, selection, typed failure/retry | `Sources/SuisuiCore/App/ProjectBoard.swift` |
 | Capture values shared by Inbox, menu bar, and palette | `WorkManagement/InboxTaskDraft.swift`, `QuickCaptureDraft.swift` |
 | Atomic Inbox creation, triage, task/project persistence | `WorkManagement/WorkManagementStore.swift`, `WorkManagementSQLiteStore.swift` |
-| Deterministic date, priority, and time-block decisions | `WorkManagement/LocalPlanningPolicy.swift` |
+| Today, missed work, priority and time-block decisions | `WorkManagement/LocalPlanningPolicy.swift` |
+| Work dates, review ranking and history | `WorkManagement/WorkDates.swift`, `TaskReviewCandidate.swift`, `WorkManagementAnalytics.swift` |
+| Configured day boundaries for reminders and periodic checks | `Deadline/DeadlineCalendar.swift` |
 | Board value/read models | `WorkManagement/ProjectBoardReadModels.swift`, `ProjectBoardPresentationModels.swift` |
 | Inbox, task commands, undo, local schedule, Today | `App/ProjectBoard/ProjectBoard+Inbox.swift`, `+Tasks.swift`, `+Undo.swift`, `+Schedule.swift`, `+Today.swift` |
 | Read-model publication and cache invalidation | `App/ProjectBoard/ProjectBoard+ReadModels.swift`, `+PlanningPolicy.swift` |
@@ -60,6 +62,13 @@ local content in a read-only preview, with no second network/file operation.
 Origin-tagged board notifications avoid a redundant refresh in the writing
 scene while keeping other scenes and untagged external changes up to date.
 
+Project Board owns the current workspace grant and artifact registration.
+For a user-requested link history check it validates the selected direct link
+and security-scoped bookmark, inspects metadata without following symlinks,
+and checks the same grant again before displaying a result. The local graph
+receives opaque references and registration time only. Missing access or
+incomplete evidence cannot establish delivery or a negative history result.
+
 ## Domain Table
 
 | Domain | Owns | Current code area | Boundary rule |
@@ -75,6 +84,101 @@ scene while keeping other scenes and untagged external changes up to date.
 | Settings, Entitlements & Billing | App settings, provider readiness, task automation settings, entitlements, managed AI usage, and billing-facing usage snapshots. | `AppSettings*.swift`, `Entitlements.swift`, `ManagedAI*.swift`, `Sources/SuisuiApp/Views/SettingsView.swift` | Local non-secret configuration may use settings stores. Secrets stay behind `SecretStore`/Keychain/OAuth stores, and readiness rows expose presentation-safe state only. |
 | Persistence, Security & Audit | SQLite connection/migrations, concrete stores, secret store abstractions, redaction, keychain access, permissions, and audit log writers. | `Sources/SuisuiCore/Database/*`, `Sources/SuisuiCore/Security/*`, `Sources/SuisuiCore/Audit/*`, `SQLite*Store` implementations | Infrastructure adapters may depend on SQLite, filesystem, Keychain, URLSession, or platform APIs only behind explicit ports. Errors and audit payloads are redacted before reaching UI. |
 | Developer Mode and OSS Operations | Local development workflows, repository file access, PR/issue creation, verification commands, release readiness evidence, and CLI read-only reporting. | `Sources/SuisuiCore/DeveloperMode/*`, `Sources/SuisuiCore/App/SuisuiHarness.swift`, `script/*`, `docs/quality/*`, `docs/release/*` | Owns OSS automation and evidence generation. It may use local process/filesystem abstractions, but secrets must be redacted and destructive operations remain approval-gated. |
+
+## Local decision and adapter boundaries
+
+These owners share the SuisuiCore target. Their callers retain the existing
+storage, approval and execution paths.
+
+| Input and output | Owner | Caller responsibility |
+| --- | --- | --- |
+| Board tasks and local day → ordered work, missed reasons and time blocks | `WorkManagement/LocalPlanningPolicy.swift` | The board supplies review history and displays read failures. The immediate queue preserves the order of the full review list. |
+| Capability, readiness, data zone and network state → eligible and excluded provider IDs with reasons | `ModelRouting/ProviderEligibility.swift` | Voice triage owns the transcript, route and required approval. Duplicate IDs are excluded as a group. |
+| Resolved intents and answers → validated answer, review draft or block | `Conversation/VoiceTaskConversationPlan.swift`, `VoiceTaskConversationContracts.swift` | The orchestrator serializes turns, persists state and coordinates publication. |
+| Search terms → bounded tokens and literal match expressions | `Knowledge/LocalSearchQuery.swift` | Each store owns ordering, page traversal and source validation. Repository indexing retains its own character classification. |
+| Search query and mode → ranked evidence | `Knowledge/HybridKnowledgeRetriever.swift` | Text, vector and embedding adapters retain their own access controls. Project memory and WeKnora keep separate approval paths. |
+| Query, mode and expected IDs → top-result match and elapsed time | `Evaluation/RetrievalEvaluation.swift` | The evaluator accepts a throwing lookup. No hit is a miss. A lookup failure stops the run. |
+| Proposed document drafts → reviewable drafts and cited sources | `Knowledge/DocumentDeliverableReview.swift` | The task planner and the document evaluation runner share a path comparison key. Comparing names grants no filesystem access. |
+| Review operation → tool and stable review ID | `DeveloperMode/DevelopmentPRPublishWorkflow.swift` | Voice and board callers prepare drafts. Push and PR creation share workspace checks while retaining their own approval and remote checks. |
+
+The existing Suisui harness evaluates scenarios. Document checks and run
+retention live in `Evaluation/`. Accessibility checks and scenario definitions
+remain in `App/SuisuiHarness.swift`. These checks cannot authorize execution.
+
+### Independently buildable decisions
+
+The [eight v1 contracts](../../contracts/README.md) describe resolved inputs
+and outputs. Each directory under `Sources/SuisuiCore/Products/` uses only its
+own generated records, `ProductWire.swift`, Swift and Foundation. It must compile
+from those files alone. `ProductBoundaryTests` checks dependency direction,
+and [the export and replacement procedure](products/packaging-v1.md) tests
+each package outside this target.
+
+These Swift files are the current embedded reference. Each product can
+compare other languages and algorithms independently. A trial stays outside
+the app and its package dependencies. The [selection record](products/language-selection.md)
+separates wire compatibility, evidence for the decision itself and the cost
+of crossing the host boundary. The five-file pin still applies to this
+Swift snapshot. A foreign build requires its own provenance and acceptance
+checks before the host can select it.
+
+`ModelRouting/ProviderEligibility.swift` maps voice readiness to the same
+filter used by `Products/model-router/RoutePolicy.swift`. The concrete
+retrieval adapter lives with `Knowledge/HybridKnowledgeRetriever.swift`.
+`App/MeetingReview.swift` composes the eight typed ports for a read-only
+document preview and a separate audit. The host selects trusted local
+implementations and owns document selection, revisions, consent, clocks and
+receiver observations. `DocumentScopedAutomationRequest` checks the current
+scope, revision and selected text again at handoff. The CLI process adapter
+lives only in the development proof. No product independently writes the
+ledger or authorizes external execution.
+
+`App/MeetingReview+Workflow.swift` schedules opt-in, local reads in one scope.
+The host pins the plan, document selection, report versions and budget inputs,
+and increments the generation on edits or access changes. Independent reads
+may run concurrently. A dependent read requires every declared predecessor to
+finish with a verified outcome and an independent passing audit. A receipt can
+block resending while another delivery of that operation remains unresolved.
+See the [workflow decisions and tests](products/noodle-takt.md).
+
+The [pinned product snapshots](../../contracts/products.lock.json) are imported
+from the eight independent projects. The host checks the selected revision,
+filters hidden edges before any graph adapter receives them, and never infers
+non-delivery from an empty result. A pending attempt takes precedence over
+document access. Loop timing, planner intent and the preflight decision converge
+on a single scope, work and operation key. The preview does not schedule a retry.
+
+For [historical comparisons](products/packaging-v1.md#research-integration),
+the host rechecks current access to every projected edge and verifies the
+scope, work ID and revision before reading and before returning either result.
+Only the embedded graph shares preparation within a call. A registered adapter
+receives two v1 requests with an additional access check between them. A failed
+check or exchange discards both results. The host never opens a document in
+this operation.
+
+### Date semantics
+
+Workload and schedule days use the supplied calendar. Planning uses a
+Gregorian calendar in the supplied time zone. Portfolio deadlines, missed
+work dates and stored completion history use UTC for bare dates. Weekly
+completion history interprets bare dates in its local calendar. SQLite
+timestamps with a time and no offset are UTC in both history views.
+Daily and weekly notification schedulers use the configured time zone,
+with ISO week numbering for the weekly delivery key.
+
+## Task review selection
+
+Work Management owns task eligibility, deadline classification and the
+deterministic review order in `WorkManagement/TaskReviewCandidate.swift`.
+The inputs are board tasks, a reference time, a calendar and a lookahead in
+hours. The ordering uses the local day, priority, whole-second deadline and
+task ID. Only high-priority work with a missing deadline can enter undated.
+An invalid date never qualifies as a missing deadline.
+
+Automation owns active-project filtering, cadence, cooldown, budgets and
+approval. The planning request builder independently repeats task selection
+before applying the cap and redacting the provider payload. A supplied
+decision is never proof of eligibility or permission to execute.
 
 ## Known Exceptions
 

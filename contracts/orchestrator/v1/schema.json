@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NextAction",
+  "description": "Return a single non-executing intent for a verified host snapshot.",
+  "oneOf": [{"$ref": "#/$defs/Request"}, {"$ref": "#/$defs/Response"}, {"$ref": "#/$defs/Failure"}, {"$ref": "#/$defs/TransportError"}],
+  "$defs": {
+    "Input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "snapshotRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "targetRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "coverage": {"type": "string", "enum": ["complete", "partial", "unknown"]},
+        "evidenceRefs": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+          "maxItems": 128
+        },
+        "cancelled": {"type": "boolean"},
+        "fulfilled": {"type": "boolean"},
+        "needsChoice": {"type": "boolean"},
+        "hasCandidate": {"type": "boolean"},
+        "remainingSteps": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+        "remainingMs": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+        "capabilities": {
+          "type": "array",
+          "items": {"type": "string", "enum": ["observe", "ask", "delegate", "propose"]},
+          "maxItems": 4
+        },
+        "pendingOperation": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"}
+      },
+      "required": ["snapshotRef", "targetRef", "coverage", "evidenceRefs", "cancelled", "fulfilled", "needsChoice", "hasCandidate", "remainingSteps", "remainingMs", "capabilities"]
+    },
+    "Output": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "intent": {"type": "string", "enum": ["stop", "observe", "ask", "delegate", "propose", "reconcile", "finish"]},
+        "reason": {
+          "type": "string",
+          "enum": ["unresolved", "cancelled", "exhausted", "incomplete", "confirmed", "ambiguous", "extract", "candidate", "unavailable"]
+        },
+        "targetRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "evidenceRefs": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+          "maxItems": 128
+        }
+      },
+      "required": ["intent", "reason", "targetRef", "evidenceRefs"]
+    },
+    "TransportError": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"transportError": {"type": "string", "enum": ["invalid", "limit"]}},
+      "required": ["transportError"]
+    },
+    "Error": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": ["invalid", "denied", "unsupported", "stale", "unavailable", "limit", "cancelled", "uncertain"]
+        },
+        "reason": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"}
+      },
+      "required": ["code", "reason"]
+    },
+    "Request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "orchestrator/next/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "revision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "input": {"$ref": "#/$defs/Input"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "revision", "input"]
+    },
+    "Response": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "orchestrator/next/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "expectedRevision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "output": {"$ref": "#/$defs/Output"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "expectedRevision", "output"]
+    },
+    "Failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "orchestrator/next/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "expectedRevision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "error": {"$ref": "#/$defs/Error"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "expectedRevision", "error"]
+    }
+  }
+}

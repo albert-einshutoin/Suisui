@@ -674,8 +674,8 @@ click_sidebar_destination() {
 }
 
 run_ax_press_before_deadline() {
-  local destination_identifier="$1"
-  local deadline_ms="$2"
+  local deadline_ms="$1"
+  shift
   local press_status
 
   if [[ "$(monotonic_ms)" -ge "$deadline_ms" ]]; then
@@ -692,7 +692,7 @@ run_ax_press_before_deadline() {
     $SIG{ALRM} = "DEFAULT";
     alarm($remaining_seconds);
     exec @ARGV or exit 126;
-  ' "$deadline_ms" "$AX_PRESS_ELEMENT_HELPER_EXECUTABLE" "$APP_PID" "$destination_identifier"; then
+  ' "$deadline_ms" "$AX_PRESS_ELEMENT_HELPER_EXECUTABLE" "$APP_PID" "$@"; then
     press_status=0
   else
     press_status=$?
@@ -724,7 +724,7 @@ click_destination_until_available() {
       ax_emit_failure_category "launch" "performance-owned-identity-changed"
       return 1
     fi
-    if run_ax_press_before_deadline "$destination_identifier" "$deadline_ms"; then
+    if run_ax_press_before_deadline "$deadline_ms" "$destination_identifier"; then
       return 0
     else
       press_status=$?
@@ -862,11 +862,21 @@ measure_review_assistant_queue() {
   if try_click_destination "work-destination-pending-actions"; then
     printf "OK: selected Pending Actions from wide Work navigation\n"
   else
-    # The default CI window can render Work in compact mode. Open the visible
-    # chooser and press its stable menu-item identifier without changing the
-    # product's adaptive breakpoint solely for performance evidence.
+    # Compact SwiftUI menus can expose the same "menuAction:" identifier for
+    # every entry. Require one visible, enabled localized item in the owned PID.
     click_sidebar_destination "work-hub-compact-navigation" "Work view chooser"
-    click_destination_until_available "work-destination-pending-actions" "Pending Actions"
+    local deadline_ms
+    deadline_ms=$(($(monotonic_ms) + TIMEOUT_SECONDS * 1000))
+    if ! ax_process_matches_identity "$APP_PID" "$APP_BINARY" "$APP_IDENTITY"; then
+      ax_emit_failure_category "launch" "performance-owned-identity-changed"
+      return 1
+    fi
+    if ! run_ax_press_before_deadline "$deadline_ms" --menu-press-title "Pending Actions" "保留中のアクション"; then
+      capture_current_app_failure_diagnostics
+      ax_emit_failure_category "product-marker" "performance-destination-unavailable"
+      echo "BLOCKER: could not select Pending Actions in the owned Work menu" >&2
+      return 1
+    fi
   fi
   wait_for_marker "assistant-queue-workflow"
   end_ms="$(now_ms)"

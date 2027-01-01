@@ -157,11 +157,19 @@ enum DailyWorkloadDashboardBuilder {
         )
         let referenceDayStart = calendar.dateInterval(of: .day, for: referenceDate)?.start ?? referenceDate
 
+        let dates = WorkDates(calendar: calendar)
+        let scheduled = committedProjects.map { project in
+            let tasks = project.tasks.compactMap { task in
+                dates.due(task.dueAt).map { (task: task, due: $0) }
+            }
+            return (project: project, tasks: tasks)
+        }
         let days = dayStarts.map { dayStart in
             day(
                 for: dayStart,
                 referenceDayStart: referenceDayStart,
-                projects: committedProjects,
+                projects: scheduled,
+                dateKey: dates.dayKey(dayStart),
                 calendar: calendar
             )
         }
@@ -179,22 +187,22 @@ enum DailyWorkloadDashboardBuilder {
     private static func day(
         for dayStart: Date,
         referenceDayStart: Date,
-        projects: [ProjectBoardProject],
+        projects: [(project: ProjectBoardProject, tasks: [(task: ProjectBoardTask, due: Date)])],
+        dateKey: String,
         calendar: Calendar
     ) -> DailyWorkloadDay {
         let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart
-        let contributions = projects.compactMap { project -> DailyWorkloadProjectContribution? in
-            let tasks = project.tasks
-                .filter { task in
-                    guard let dueDate = dueDate(for: task.dueAt, calendar: calendar) else {
-                        return false
-                    }
-                    return dueDate >= dayStart && dueDate < dayEnd
+        var overdueTaskCount = 0
+        let contributions = projects.compactMap { project, scheduled -> DailyWorkloadProjectContribution? in
+            let entries = scheduled.filter { $0.due >= dayStart && $0.due < dayEnd }
+            guard !entries.isEmpty else { return nil }
+            overdueTaskCount += entries.count { $0.task.status != .done && $0.due < referenceDayStart }
+            let tasks = entries.sorted { lhs, rhs in
+                if lhs.task.priority != rhs.task.priority {
+                    return lhs.task.priority.sortRank < rhs.task.priority.sortRank
                 }
-                .sorted { sortTasks($0, $1, calendar: calendar) }
-            guard !tasks.isEmpty else {
-                return nil
-            }
+                return lhs.due == rhs.due ? lhs.task.id > rhs.task.id : lhs.due < rhs.due
+            }.map(\.task)
             return DailyWorkloadProjectContribution(
                 projectID: project.id,
                 projectTitle: project.title,
@@ -211,14 +219,10 @@ enum DailyWorkloadDashboardBuilder {
         let totalTaskCount = tasks.count
         let doneTaskCount = tasks.filter { $0.status == .done }.count
         let openTaskCount = totalTaskCount - doneTaskCount
-        let overdueTaskCount = tasks.filter { task in
-            task.status != .done
-                && dueDate(for: task.dueAt, calendar: calendar).map { $0 < referenceDayStart } == true
-        }.count
 
         return DailyWorkloadDay(
             date: dayStart,
-            dateKey: dateKey(for: dayStart, calendar: calendar),
+            dateKey: dateKey,
             totalTaskCount: totalTaskCount,
             openTaskCount: openTaskCount,
             inProgressTaskCount: tasks.filter { $0.status == .inProgress }.count,
@@ -249,61 +253,13 @@ enum DailyWorkloadDashboardBuilder {
             .filter { task in
                 task.status != .done && task.dueAt == nil
             }
-            .sorted { sortTasks($0, $1, calendar: .current) }
-    }
-
-    private static func sortTasks(_ lhs: ProjectBoardTask, _ rhs: ProjectBoardTask, calendar: Calendar) -> Bool {
-        let lhsPriorityRank = priorityRank(lhs.priority)
-        let rhsPriorityRank = priorityRank(rhs.priority)
-        if lhsPriorityRank != rhsPriorityRank {
-            return lhsPriorityRank < rhsPriorityRank
-        }
-        let lhsDue = dueDate(for: lhs.dueAt, calendar: calendar) ?? .distantFuture
-        let rhsDue = dueDate(for: rhs.dueAt, calendar: calendar) ?? .distantFuture
-        if lhsDue != rhsDue {
-            return lhsDue < rhsDue
-        }
-        return lhs.id > rhs.id
-    }
-
-    private static func priorityRank(_ priority: ProjectTaskPriority) -> Int {
-        switch priority {
-        case .high:
-            0
-        case .medium:
-            1
-        case .low:
-            2
-        }
+            .sorted { lhs, rhs in
+                if lhs.priority != rhs.priority { return lhs.priority.sortRank < rhs.priority.sortRank }
+                return lhs.id > rhs.id
+            }
     }
 
     private static func isInboxProject(_ project: ProjectBoardProject) -> Bool {
-        project.title.caseInsensitiveCompare("Inbox") == .orderedSame
-    }
-
-    private static func dueDate(for rawDueAt: String?, calendar: Calendar) -> Date? {
-        guard let rawDueAt else {
-            return nil
-        }
-
-        if let date = ISO8601DateFormatter().date(from: rawDueAt) {
-            return date
-        }
-
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.date(from: rawDueAt)
-    }
-
-    private static func dateKey(for date: Date, calendar: Calendar) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+        LocalPlanningPolicy.isInboxProject(project)
     }
 }

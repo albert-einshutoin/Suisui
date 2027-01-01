@@ -97,28 +97,6 @@ extension ProjectBoardViewModel {
         }
     }
 
-    static func developmentPullRequestLifecycleToolName(
-        for operation: SyncDevelopmentPullRequestOperation
-    ) -> String {
-        switch operation {
-        case .reviewGate:
-            return ActionTool.developmentReviewPullRequestGate.rawValue
-        case .merge:
-            return ActionTool.developmentMergePullRequest.rawValue
-        }
-    }
-
-    private static func developmentPullRequestLifecycleOperationID(
-        for operation: SyncDevelopmentPullRequestOperation
-    ) -> String {
-        switch operation {
-        case .reviewGate:
-            return "review"
-        case .merge:
-            return "merge"
-        }
-    }
-
     private static func developmentPullRequestLifecycleOperationLabel(
         for operation: SyncDevelopmentPullRequestOperation
     ) -> String {
@@ -144,7 +122,7 @@ extension ProjectBoardViewModel {
             action = "Merge only after the review gate passes and execution rechecks the approved head commit."
         }
         return sanitizedDevelopmentAutomationReviewText(
-            "Project development PR \(developmentPullRequestLifecycleOperationID(for: operation)): \(pullRequestURL) head \(branchName) into \(baseBranch). \(action)"
+            "Project development PR \(operation.reviewID): \(pullRequestURL) head \(branchName) into \(baseBranch). \(action)"
         )
     }
 
@@ -411,6 +389,6 @@ extension ProjectBoardViewModel {
             .prefix(8)
             .map { String(format: "%02x", $0) }
             .joined()
-        return "project-development-pr-\(developmentPullRequestLifecycleOperationID(for: operation)):\(projectID):\(taskID):\(digest)"
+        return "project-development-pr-\(operation.reviewID):\(projectID):\(taskID):\(digest)"
     }
 }

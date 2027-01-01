@@ -182,7 +182,7 @@ public struct ClaudeMessagesProvider: StreamingLLMProvider {
         var accumulated = ""
         do {
             for try await line in lines {
-                guard let payload = ClaudeMessagesSSEParser.dataPayload(from: line) else {
+                guard let payload = ServerSentEventLine.dataPayload(from: line) else {
                     continue
                 }
                 switch try ClaudeMessagesSSEParser.parse(payload) {
@@ -307,17 +307,6 @@ enum ClaudeMessagesSSEEvent: Equatable {
 }
 
 enum ClaudeMessagesSSEParser {
-    static func dataPayload(from line: String) -> String? {
-        guard line.hasPrefix("data:") else {
-            return nil
-        }
-        let payload = line.dropFirst("data:".count).trimmingCharacters(in: .whitespaces)
-        guard !payload.isEmpty else {
-            return nil
-        }
-        return payload
-    }
-
     static func parse(_ payload: String) throws -> ClaudeMessagesSSEEvent {
         guard let data = payload.data(using: .utf8),
               let envelope = try? JSONDecoder().decode(ClaudeMessagesSSEEnvelope.self, from: data) else {

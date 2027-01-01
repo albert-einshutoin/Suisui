@@ -399,7 +399,7 @@ final class LocalStoreTests: XCTestCase {
         let longToken = String(repeating: "a", count: 129)
         let tokens = [" ", longToken] + (0..<40).map { "token-\($0)" }
 
-        let bounded = SQLiteTaskStore.boundedSearchTokens(tokens)
+        let bounded = LocalSearchQuery.boundedSearchTokens(tokens)
 
         XCTAssertEqual(bounded.count, 32)
         XCTAssertEqual(bounded.first, String(repeating: "a", count: 128))
@@ -410,7 +410,7 @@ final class LocalStoreTests: XCTestCase {
         let tokens = (0..<33).map { "filler\($0)" } + ["tailneedle"]
 
         XCTAssertEqual(
-            SQLiteTaskStore.boundedSearchTokens(tokens),
+            LocalSearchQuery.boundedSearchTokens(tokens),
             Array(tokens.prefix(16)) + Array(tokens.suffix(16))
         )
     }

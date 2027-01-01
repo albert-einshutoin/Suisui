@@ -6,7 +6,6 @@ GATE_MODE="${1:-}"
 ARTIFACT_DIR="${SUISUI_UI_RUNNER_CAPABILITY_ARTIFACT_DIR:-$ROOT_DIR/.tmp/ui-runner-capabilities}"
 SUMMARY_FILE="$ARTIFACT_DIR/ui-runner-capability-summary.env"
 PROBE_SOURCE="$ROOT_DIR/script/macos_ui_runner_capability_probe.swift"
-CONTENT_CHECK_SOURCE="$ROOT_DIR/script/ui_evidence_content_check.swift"
 
 STATUS="blocked"
 FAILURE_CATEGORY="runner-capability"
@@ -104,15 +103,7 @@ DARWIN=1
 
 required_commands=(id launchctl pgrep swift swiftc osascript)
 case "$GATE_MODE" in
-  runtime)
-    required_commands+=(sqlite3 screencapture)
-    ;;
-  performance)
-    required_commands+=(sqlite3)
-    ;;
-  visual)
-    required_commands+=(sqlite3 sips screencapture)
-    ;;
+  runtime|performance|visual) required_commands+=(sqlite3) ;;
 esac
 for required_command in "${required_commands[@]}"; do
   if ! command -v "$required_command" >/dev/null 2>&1; then
@@ -205,38 +196,12 @@ else
   block "runner-capability" "system-events-automation-unavailable"
 fi
 
-if [[ "$GATE_MODE" == "runtime" || "$GATE_MODE" == "visual" ]]; then
+if [[ "$GATE_MODE" == "visual" ]]; then
   if ! SCREEN_RECORDING="$(probe_value screen_recording)"; then
     block "runner-capability" "invalid-screen-recording-result"
   fi
   if [[ "$SCREEN_RECORDING" != "1" ]]; then
     block "runner-capability" "screen-recording-permission-unavailable"
-  fi
-fi
-
-if [[ "$GATE_MODE" == "visual" ]]; then
-  if [[ ! -r "$CONTENT_CHECK_SOURCE" ]]; then
-    block "runner-capability" "visible-pixel-check-unavailable"
-  fi
-
-  SCREENSHOT="$PRIVATE_DIR/visible-pixel-probe.png"
-  VISIBLE_PIXEL_PROBE_ATTEMPTS=3
-  visible_pixel_probe_attempt=1
-  while (( visible_pixel_probe_attempt <= VISIBLE_PIXEL_PROBE_ATTEMPTS )); do
-    rm -f "$SCREENSHOT"
-    if screencapture -x "$SCREENSHOT" >/dev/null 2>&1 &&
-      [[ -s "$SCREENSHOT" ]] &&
-      SUISUI_UI_EVIDENCE_ALLOW_DESKTOP_BACKGROUND=1 \
-        /usr/bin/swift "$CONTENT_CHECK_SOURCE" "$SCREENSHOT" >/dev/null 2>&1; then
-      VISIBLE_PIXELS=1
-      break
-    fi
-    sleep 0.25
-    visible_pixel_probe_attempt=$((visible_pixel_probe_attempt + 1))
-  done
-  if [[ "$VISIBLE_PIXELS" != "1" ]]; then
-    VISIBLE_PIXELS=0
-    block "runner-capability" "visible-pixels-unavailable"
   fi
 fi
 

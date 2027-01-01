@@ -51,7 +51,7 @@ private struct ProjectBoardStoreIndexes {
 }
 
 public final class SQLiteProjectBoardStore: ProjectBoardStore, @unchecked Sendable {
-    private let connection: SQLiteConnection
+    let connection: SQLiteConnection
     private let projectStore: SQLiteProjectStore
     private let taskStore: SQLiteTaskStore
     private let artifactStore: SQLiteArtifactStore
@@ -416,16 +416,26 @@ public final class SQLiteProjectBoardStore: ProjectBoardStore, @unchecked Sendab
         try taskStore.delete(id: id)
     }
 
-    /// Delete Undo crosses three foreign-key-linked tables. Restoring them in
+    func deleteForUndo(id: Int64) throws -> TaskReviewArchive? {
+        var archive: TaskReviewArchive?
+        _ = try taskStore.delete(id: id, expectedSnapshotFingerprint: nil) {
+            archive = try TaskReviewArchive(connection: self.connection, taskID: id)
+        }
+        return archive
+    }
+
+    /// Delete Undo crosses several foreign-key-linked tables. Restoring them in
     /// one SQLite transaction avoids relying on best-effort compensating
     /// deletes, which can fail for the same storage error as a capture insert.
     func restoreDeletedTask(
         from snapshot: ProjectBoardTask,
         triageRecord: InboxTriageRecord?,
-        captures: [InboxCaptureRecord]
+        captures: [InboxCaptureRecord],
+        reviews: TaskReviewArchive?
     ) throws -> ProjectBoardTask {
         try connection.transaction {
             let restoredTask = try restoreTask(from: snapshot)
+            try reviews?.restore(connection: connection, taskID: restoredTask.id)
             if let triageRecord {
                 let restoredRecord = try InboxTriageRecord(
                     taskID: restoredTask.id,
@@ -537,6 +547,23 @@ public final class SQLiteProjectBoardStore: ProjectBoardStore, @unchecked Sendab
             createdState: .expected
         )
         return makeBoardArtifact(record)
+    }
+
+    // One read binds the selected link to its current project and local workspace grant.
+    // A task's inferred project does not confer access to its attachments.
+    func artifactLink(projectID: Int64, artifact: ProjectBoardArtifact) throws -> SQLiteMaterializedRow {
+        let rows = try connection.queryRows("""
+            SELECT p.workspace_path, p.workspace_bookmark, p.status, a.created_state, a.updated_at,
+                   strftime('%Y-%m-%dT%H:%M:%SZ', a.created_at) AS registered
+            FROM artifacts AS a JOIN projects AS p ON p.id = a.project_id
+            WHERE a.id = ? AND p.id = ? AND a.expected_path = ? AND a.task_id IS NULL
+              AND p.status IN ('active', 'completed') AND a.created_state IN ('expected', 'created')
+              AND p.workspace_bookmark IS NOT NULL AND p.workspace_path IS NOT NULL;
+            """, parameters: [.integer(artifact.id), .integer(projectID), .text(artifact.expectedPath)])
+        guard artifact.projectID == projectID, artifact.taskID == nil, let row = rows.first else {
+            throw ArtifactStoreError.notFound(artifact.id)
+        }
+        return row
     }
 
     public func deleteProjectArtifact(id: Int64) throws {
@@ -848,6 +875,17 @@ public final class SQLiteProjectBoardStore: ProjectBoardStore, @unchecked Sendab
             artifacts: projectArtifacts,
             milestones: indexes.milestonesByProjectID[project.id, default: []]
         )
+    }
+
+    func currentReviewRecord(_ task: ProjectBoardTask, forUpdate: Bool = true) throws -> TaskRecord {
+        let record = try taskStore.get(id: task.id)
+        guard try makeBoardTask(record) == task else { throw ProductFailure.stale }
+        guard !forUpdate || (task.status != .blocked && task.status != .done) else { throw ProductFailure.stale }
+        if forUpdate {
+            guard try projectStore.get(id: task.projectID).status == "active"
+            else { throw ProductFailure.stale }
+        }
+        return record
     }
 
     private func makeBoardTask(

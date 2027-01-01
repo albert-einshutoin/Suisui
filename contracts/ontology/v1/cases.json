@@ -1,0 +1,288 @@
+[
+  {
+    "name": "confirmed",
+    "input": {
+      "packRef": "meetings/v1",
+      "subject": "m1",
+      "coverage": "complete",
+      "facts": [
+        {
+          "id": "f1",
+          "subject": "m1",
+          "relation": "meeting_document",
+          "target": "pdf1",
+          "targetType": "document",
+          "certainty": "confirmed",
+          "evidenceRef": "src1"
+        }
+      ]
+    },
+    "output": {"status": "valid", "reason": "confirmed", "typedFactIds": ["f1"], "candidates": ["pdf1"], "evidenceRefs": ["src1"]}
+  },
+  {
+    "name": "unconfirmed",
+    "input": {
+      "packRef": "meetings/v1",
+      "subject": "m1",
+      "coverage": "complete",
+      "facts": [
+        {
+          "id": "f1",
+          "subject": "m1",
+          "relation": "meeting_document",
+          "target": "pdf1",
+          "targetType": "document",
+          "certainty": "inferred",
+          "evidenceRef": "src1"
+        }
+      ]
+    },
+    "output": {"status": "unresolved", "reason": "unconfirmed", "typedFactIds": [], "candidates": ["pdf1"], "evidenceRefs": ["src1"]}
+  },
+  {
+    "name": "type",
+    "input": {
+      "packRef": "meetings/v1",
+      "subject": "m1",
+      "coverage": "complete",
+      "facts": [
+        {
+          "id": "f1",
+          "subject": "m1",
+          "relation": "meeting_document",
+          "target": "pdf1",
+          "targetType": "person",
+          "certainty": "confirmed",
+          "evidenceRef": "src1"
+        }
+      ]
+    },
+    "output": {"status": "invalid", "reason": "type_mismatch", "typedFactIds": [], "candidates": ["pdf1"], "evidenceRefs": ["src1"]}
+  },
+  {
+    "name": "two",
+    "input": {
+      "packRef": "meetings/v1",
+      "subject": "m1",
+      "coverage": "complete",
+      "facts": [
+        {
+          "id": "f1",
+          "subject": "m1",
+          "relation": "meeting_document",
+          "target": "pdf1",
+          "targetType": "document",
+          "certainty": "confirmed",
+          "evidenceRef": "src1"
+        },
+        {
+          "id": "f2",
+          "subject": "m1",
+          "relation": "meeting_document",
+          "target": "pdf2",
+          "targetType": "document",
+          "certainty": "confirmed",
+          "evidenceRef": "src1"
+        }
+      ]
+    },
+    "output": {"status": "invalid", "reason": "conflict", "typedFactIds": [], "candidates": ["pdf1", "pdf2"], "evidenceRefs": ["src1"]}
+  },
+  {
+    "name": "partial",
+    "input": {
+      "packRef": "meetings/v1",
+      "subject": "m1",
+      "coverage": "partial",
+      "facts": [
+        {
+          "id": "f1",
+          "subject": "m1",
+          "relation": "meeting_document",
+          "target": "pdf1",
+          "targetType": "document",
+          "certainty": "confirmed",
+          "evidenceRef": "src1"
+        }
+      ]
+    },
+    "output": {"status": "unresolved", "reason": "incomplete", "typedFactIds": [], "candidates": ["pdf1"], "evidenceRefs": ["src1"]}
+  },
+  {
+    "name": "billing",
+    "input": {
+      "packRef": "contacts/v1",
+      "subject": "m1",
+      "coverage": "complete",
+      "facts": [
+        {
+          "id": "f1",
+          "subject": "m1",
+          "relation": "billing_contact",
+          "target": "p1",
+          "targetType": "person",
+          "certainty": "confirmed",
+          "evidenceRef": "src1"
+        }
+      ]
+    },
+    "output": {"status": "valid", "reason": "confirmed", "typedFactIds": ["f1"], "candidates": ["p1"], "evidenceRefs": ["src1"]}
+  },
+  {
+    "name": "other-subject",
+    "input": {
+      "packRef": "meetings/v1",
+      "subject": "m1",
+      "coverage": "complete",
+      "facts": [
+        {
+          "id": "f1",
+          "subject": "other",
+          "relation": "meeting_document",
+          "target": "pdf1",
+          "targetType": "document",
+          "certainty": "confirmed",
+          "evidenceRef": "src1"
+        }
+      ]
+    },
+    "error": "denied"
+  },
+  {
+    "name": "missing",
+    "input": {
+      "packRef": "contacts/v1",
+      "subject": "c1",
+      "coverage": "complete",
+      "facts": []
+    },
+    "output": {"status": "unresolved", "reason": "missing", "typedFactIds": [], "candidates": [], "evidenceRefs": []}
+  },
+  {
+    "name": "unknown-empty",
+    "input": {
+      "packRef": "contacts/v1",
+      "subject": "c1",
+      "coverage": "unknown",
+      "facts": []
+    },
+    "output": {"status": "unresolved", "reason": "incomplete", "typedFactIds": [], "candidates": [], "evidenceRefs": []}
+  },
+  {
+    "name": "unknown-confirmed",
+    "input": {
+      "packRef": "contacts/v1",
+      "subject": "c1",
+      "coverage": "unknown",
+      "facts": [
+        {"id": "f1", "subject": "c1", "relation": "billing_contact", "target": "p1", "targetType": "person", "certainty": "confirmed", "evidenceRef": "src1"}
+      ]
+    },
+    "output": {"status": "unresolved", "reason": "incomplete", "typedFactIds": [], "candidates": ["p1"], "evidenceRefs": ["src1"]}
+  },
+  {
+    "name": "explicit-only",
+    "input": {
+      "packRef": "contacts/v1",
+      "subject": "c1",
+      "coverage": "complete",
+      "facts": [
+        {"id": "f3", "subject": "c1", "relation": "billing_contact", "target": "p1", "targetType": "person", "certainty": "explicit", "evidenceRef": "src3"}
+      ]
+    },
+    "output": {"status": "unresolved", "reason": "unconfirmed", "typedFactIds": [], "candidates": ["p1"], "evidenceRefs": ["src3"]}
+  },
+  {
+    "name": "competing-inference",
+    "input": {
+      "packRef": "contacts/v1",
+      "subject": "c1",
+      "coverage": "complete",
+      "facts": [
+        {"id": "f2", "subject": "c1", "relation": "billing_contact", "target": "p2", "targetType": "person", "certainty": "inferred", "evidenceRef": "src2"},
+        {"id": "f1", "subject": "c1", "relation": "billing_contact", "target": "p1", "targetType": "person", "certainty": "confirmed", "evidenceRef": "src1"}
+      ]
+    },
+    "output": {"status": "unresolved", "reason": "ambiguous", "typedFactIds": [], "candidates": ["p1", "p2"], "evidenceRefs": ["src1", "src2"]}
+  },
+  {
+    "name": "partial-competing",
+    "input": {
+      "packRef": "contacts/v1",
+      "subject": "c1",
+      "coverage": "partial",
+      "facts": [
+        {"id": "f1", "subject": "c1", "relation": "billing_contact", "target": "p1", "targetType": "person", "certainty": "confirmed", "evidenceRef": "src1"},
+        {"id": "f2", "subject": "c1", "relation": "billing_contact", "target": "p2", "targetType": "person", "certainty": "inferred", "evidenceRef": "src2"}
+      ]
+    },
+    "output": {"status": "unresolved", "reason": "incomplete", "typedFactIds": [], "candidates": ["p1", "p2"], "evidenceRefs": ["src1", "src2"]}
+  },
+  {
+    "name": "partial-conflict",
+    "input": {
+      "packRef": "contacts/v1",
+      "subject": "c1",
+      "coverage": "partial",
+      "facts": [
+        {"id": "f1", "subject": "c1", "relation": "billing_contact", "target": "p1", "targetType": "person", "certainty": "confirmed", "evidenceRef": "src1"},
+        {"id": "f2", "subject": "c1", "relation": "billing_contact", "target": "p2", "targetType": "person", "certainty": "confirmed", "evidenceRef": "src2"}
+      ]
+    },
+    "output": {"status": "invalid", "reason": "conflict", "typedFactIds": [], "candidates": ["p1", "p2"], "evidenceRefs": ["src1", "src2"]}
+  },
+  {
+    "name": "general-role",
+    "input": {
+      "packRef": "contacts/v1",
+      "subject": "c1",
+      "coverage": "complete",
+      "facts": [
+        {"id": "f1", "subject": "c1", "relation": "billing_contact", "target": "p1", "targetType": "person", "certainty": "confirmed", "evidenceRef": "src1"},
+        {"id": "f3", "subject": "c1", "relation": "contact", "target": "p1", "targetType": "person", "certainty": "explicit", "evidenceRef": "src3"}
+      ]
+    },
+    "output": {"status": "invalid", "reason": "wrong_relation", "typedFactIds": [], "candidates": ["p1"], "evidenceRefs": ["src1", "src3"]}
+  },
+  {
+    "name": "mixed-types",
+    "input": {
+      "packRef": "contacts/v1",
+      "subject": "c1",
+      "coverage": "unknown",
+      "facts": [
+        {"id": "f1", "subject": "c1", "relation": "billing_contact", "target": "p1", "targetType": "person", "certainty": "confirmed", "evidenceRef": "src1"},
+        {"id": "f2", "subject": "c1", "relation": "billing_contact", "target": "p2", "targetType": "department", "certainty": "inferred", "evidenceRef": "src2"}
+      ]
+    },
+    "output": {"status": "invalid", "reason": "type_mismatch", "typedFactIds": [], "candidates": ["p1", "p2"], "evidenceRefs": ["src1", "src2"]}
+  },
+  {
+    "name": "same-target",
+    "input": {
+      "packRef": "contacts/v1",
+      "subject": "c1",
+      "coverage": "complete",
+      "facts": [
+        {"id": "f3", "subject": "c1", "relation": "billing_contact", "target": "p1", "targetType": "person", "certainty": "explicit", "evidenceRef": "src3"},
+        {"id": "f2", "subject": "c1", "relation": "billing_contact", "target": "p1", "targetType": "person", "certainty": "confirmed", "evidenceRef": "src2"},
+        {"id": "f1", "subject": "c1", "relation": "billing_contact", "target": "p1", "targetType": "person", "certainty": "confirmed", "evidenceRef": "src1"},
+        {"id": "f4", "subject": "c1", "relation": "billing_contact", "target": "p1", "targetType": "person", "certainty": "inferred", "evidenceRef": "src3"}
+      ]
+    },
+    "output": {"status": "valid", "reason": "confirmed", "typedFactIds": ["f1", "f2"], "candidates": ["p1"], "evidenceRefs": ["src1", "src2", "src3"]}
+  },
+  {
+    "name": "duplicate-id",
+    "input": {
+      "packRef": "contacts/v1",
+      "subject": "c1",
+      "coverage": "complete",
+      "facts": [
+        {"id": "f1", "subject": "c1", "relation": "billing_contact", "target": "p1", "targetType": "person", "certainty": "confirmed", "evidenceRef": "src1"},
+        {"id": "f1", "subject": "c1", "relation": "billing_contact", "target": "p1", "targetType": "person", "certainty": "explicit", "evidenceRef": "src3"}
+      ]
+    },
+    "error": "invalid"
+  }
+]

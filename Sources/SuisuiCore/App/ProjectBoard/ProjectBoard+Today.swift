@@ -178,12 +178,13 @@ extension ProjectBoardViewModel {
         }
         // Prefer yesterday's overdue for the chip so older mid-week dues do not
         // steal the slot from a distinct "clear overdue" action.
+        let dates = WorkDates.gregorian(timeZone: calendar.timeZone)
         let yesterdayStart = calendar.date(byAdding: .day, value: -1, to: dayStart) ?? dayStart
         if let task = firstTask(matching: {
-            guard let due = LocalPlanningPolicy.dueDate(for: $0.dueAt, calendar: calendar) else { return false }
+            guard let due = dates.due($0.dueAt) else { return false }
             return due < dayStart && due >= yesterdayStart
         }) ?? firstTask(matching: {
-            LocalPlanningPolicy.dueDate(for: $0.dueAt, calendar: calendar).map { $0 < dayStart } == true
+            dates.due($0.dueAt).map { $0 < dayStart } == true
         }) {
             usedTaskIDs.insert(task.id)
             chips.append(TodayRecommendationChip(
@@ -237,42 +238,19 @@ extension ProjectBoardViewModel {
 
         let staleCutoff = calendar.date(byAdding: .day, value: -max(staleAfterDays, 1), to: dayInterval.start) ?? dayInterval.start
         var didFailToLoadReviewState = false
-        let items = inputs.committedActiveProjects
-            .flatMap { project in
-                project.tasks.compactMap { task -> MissedTaskReviewItem? in
-                    guard task.status != .done else {
-                        return nil
-                    }
-
-                    let reasons = LocalPlanningPolicy.missedTaskReasons(
-                        for: task,
-                        dayInterval: dayInterval,
-                        staleCutoff: staleCutoff
-                    )
-                    guard !reasons.isEmpty else {
-                        return nil
-                    }
-
-                    let reviewState = missedTaskReviewState(
-                        taskID: task.id,
-                        referenceDate: referenceDate,
-                        calendar: calendar,
-                        didFail: &didFailToLoadReviewState
-                    )
-                    return MissedTaskReviewItem(
-                        task: task,
-                        projectTitle: project.title,
-                        reasons: reasons,
-                        lastReviewedAt: reviewState.lastReviewedAt,
-                        isNewlyMissed: reviewState.isNewlyMissed
-                    )
-                }
-            }
-            .sorted(by: LocalPlanningPolicy.sortMissedTaskReviewItems)
-
-        let immediateQueue = items
-            .filter { $0.isNewlyMissed && LocalPlanningPolicy.isImmediateMissedTask($0) }
-            .sorted(by: LocalPlanningPolicy.sortMissedTaskReviewItems)
+        let items = LocalPlanningPolicy.missedTaskItems(
+            projects: inputs.committedActiveProjects,
+            dayInterval: dayInterval,
+            staleCutoff: staleCutoff
+        ) { taskID in
+            missedTaskReviewState(
+                taskID: taskID,
+                referenceDate: referenceDate,
+                calendar: calendar,
+                didFail: &didFailToLoadReviewState
+            )
+        }
+        let immediateQueue = items.filter { $0.isNewlyMissed && LocalPlanningPolicy.isImmediateMissedTask($0) }
 
         return MissedTaskReviewSummary(
             items: items,

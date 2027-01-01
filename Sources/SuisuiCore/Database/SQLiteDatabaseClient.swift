@@ -2355,6 +2355,49 @@ public enum CoreMigrations {
                     """
                 )
             },
+            DatabaseMigration(id: "0038_task_review_decisions") { connection in
+                try connection.execute(
+                    """
+                    CREATE TABLE task_review_decisions (
+                        seq INTEGER PRIMARY KEY,
+                        token TEXT NOT NULL UNIQUE,
+                        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                        revision INTEGER NOT NULL,
+                        project_id INTEGER NOT NULL,
+                        policy TEXT NOT NULL,
+                        opened_at TEXT NOT NULL,
+                        active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0, 1)),
+                        notice TEXT NOT NULL DEFAULT 'waiting'
+                            CHECK(notice IN ('waiting','muted','claimed','scheduled','failed')),
+                        choice TEXT CHECK(choice IN ('scope','schedule')),
+                        decided_at TEXT,
+                        initial_ms INTEGER CHECK(initial_ms BETWEEN 1 AND 300000),
+                        reused_at TEXT,
+                        reuse_ms INTEGER CHECK(reuse_ms BETWEEN 1 AND 300000),
+                        CHECK ((choice IS NULL) = (decided_at IS NULL)),
+                        CHECK (initial_ms IS NULL OR choice IS NOT NULL),
+                        CHECK (reused_at IS NULL OR choice IS NOT NULL),
+                        CHECK (reuse_ms IS NULL OR reused_at IS NOT NULL)
+                    );
+                    CREATE UNIQUE INDEX task_review_current ON task_review_decisions(task_id) WHERE active = 1;
+                    CREATE TABLE task_review_measurement_epoch (
+                        id INTEGER PRIMARY KEY CHECK(id = 1), generation INTEGER NOT NULL
+                    );
+                    INSERT INTO task_review_measurement_epoch VALUES(1, 0);
+                    CREATE INDEX task_review_history ON task_review_decisions(task_id, seq);
+                    CREATE INDEX task_review_due ON task_review_decisions(opened_at)
+                        WHERE active = 1 AND choice IS NULL AND notice = 'waiting';
+                    -- Invalidate even a change followed by undo or a same-second edit.
+                    CREATE TRIGGER task_review_edit AFTER UPDATE ON tasks BEGIN
+                        UPDATE task_review_decisions SET active = 0 WHERE task_id = OLD.id AND active = 1;
+                    END;
+                    CREATE TRIGGER task_review_project AFTER UPDATE OF status ON projects
+                    WHEN NEW.status != OLD.status BEGIN
+                        UPDATE task_review_decisions SET active = 0 WHERE project_id = OLD.id AND active = 1;
+                    END;
+                    """
+                )
+            },
         ]
     }
 }

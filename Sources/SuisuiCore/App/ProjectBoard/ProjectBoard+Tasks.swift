@@ -560,21 +560,27 @@ extension ProjectBoardViewModel {
             return
         }
         do {
-            try store.deleteTask(id: selectedTaskID)
+            let archived: TaskReviewArchive?
+            if let atomic = store as? any ProjectBoardDeleteUndoRestoring {
+                archived = try atomic.deleteForUndo(id: selectedTaskID)
+            } else {
+                try store.deleteTask(id: selectedTaskID)
+                archived = nil
+            }
             if let deletedTask {
                 if let deletedTriageRecord {
                     boardOperationUndo.push(.restoreInboxTask(
                         snapshot: deletedTask,
                         triageRecord: deletedTriageRecord,
                         captures: deletedCaptures
-                    ))
+                    ), reviews: archived)
                 } else if deletedCaptures.isEmpty {
-                    boardOperationUndo.push(.restoreTask(snapshot: deletedTask))
+                    boardOperationUndo.push(.restoreTask(snapshot: deletedTask), reviews: archived)
                 } else {
                     boardOperationUndo.push(.restoreTaskWithCaptures(
                         snapshot: deletedTask,
                         captures: deletedCaptures
-                    ))
+                    ), reviews: archived)
                 }
             }
             self.selectedTaskID = nil

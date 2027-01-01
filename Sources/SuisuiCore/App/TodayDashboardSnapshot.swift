@@ -484,8 +484,8 @@ public enum TodayDashboardSnapshotBuilder {
     }
 
     private static func isHigherPriority(_ lhs: ProjectBoardTask, _ rhs: ProjectBoardTask) -> Bool {
-        let lhsRank = priorityRank(lhs.priority)
-        let rhsRank = priorityRank(rhs.priority)
+        let lhsRank = lhs.priority.sortRank
+        let rhsRank = rhs.priority.sortRank
         return lhsRank == rhsRank ? lhs.id < rhs.id : lhsRank < rhsRank
     }
 
@@ -497,14 +497,6 @@ public enum TodayDashboardSnapshotBuilder {
         task.priority == .high
             || task.status == .blocked
             || task.isOverdueForToday(on: now, calendar: calendar)
-    }
-
-    private static func priorityRank(_ priority: ProjectTaskPriority) -> Int {
-        switch priority {
-        case .high: 0
-        case .medium: 1
-        case .low: 2
-        }
     }
 
     private static func greeting(displayName: String, now: Date, calendar: Calendar, locale: Locale) -> String {

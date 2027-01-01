@@ -269,14 +269,14 @@ public struct AssistantQueueCostPreview: Codable, Equatable, Sendable {
         return trimmed.isEmpty ? "USD" : trimmed
     }
 
-    private static func formattedMajorCurrency(fromCents cents: Double) -> String {
+    static func formattedMajorCurrency(fromCents cents: Double) -> String {
         let value = cents / 100
         let format = value > 0 && value < 0.01 ? "%.4f" : "%.2f"
         return String(format: format, value)
     }
 
-    private static func formattedInteger(_ value: Int) -> String {
-        let digits = Array(String(abs(value)).reversed())
+    static func formattedInteger(_ value: Int) -> String {
+        let digits = Array(String(value.magnitude).reversed())
         let grouped = stride(from: 0, to: digits.count, by: 3)
             .map { start -> String in
                 let end = min(start + 3, digits.count)

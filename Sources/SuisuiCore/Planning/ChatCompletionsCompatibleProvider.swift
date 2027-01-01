@@ -155,23 +155,14 @@ public struct ChatCompletionsResponseMetadataExtractor: Sendable {
     ) -> PlanningResponseMetadata {
         guard let response = try? JSONDecoder().decode(ChatCompletionsResponseBody.self, from: data) else {
             return PlanningResponseMetadata(
-                model: redactedModel(providerID: providerID, name: fallbackModelName),
+                model: .redacted(providerID: providerID, name: fallbackModelName),
                 usage: .unknown
             )
         }
 
         return PlanningResponseMetadata(
-            model: redactedModel(providerID: providerID, name: response.model ?? fallbackModelName),
+            model: .redacted(providerID: providerID, name: response.model ?? fallbackModelName),
             usage: response.usage?.executionReceiptUsage ?? .unknown
-        )
-    }
-
-    private func redactedModel(providerID: String, name: String) -> ExecutionReceiptModel {
-        let provider = AssistantQueueCostPreview.redactedMetadataText(providerID)
-        let model = AssistantQueueCostPreview.redactedMetadataText(name)
-        return ExecutionReceiptModel(
-            provider: provider.isEmpty ? "unknown" : provider,
-            name: model.isEmpty ? "unknown" : model
         )
     }
 }
@@ -271,7 +262,7 @@ public struct ChatCompletionsCompatibleProvider: StreamingLLMProvider {
         var accumulated = ""
         do {
             deltaLoop: for try await line in lines {
-                guard let payload = ChatCompletionsSSEParser.dataPayload(from: line) else {
+                guard let payload = ServerSentEventLine.dataPayload(from: line) else {
                     continue
                 }
                 switch try ChatCompletionsSSEParser.parse(payload) {
@@ -401,17 +392,6 @@ enum ChatCompletionsSSEEvent: Equatable {
 }
 
 enum ChatCompletionsSSEParser {
-    static func dataPayload(from line: String) -> String? {
-        guard line.hasPrefix("data:") else {
-            return nil
-        }
-        let payload = line.dropFirst("data:".count).trimmingCharacters(in: .whitespaces)
-        guard !payload.isEmpty else {
-            return nil
-        }
-        return payload
-    }
-
     static func parse(_ payload: String) throws -> ChatCompletionsSSEEvent {
         // The terminal marker is not JSON, so it must short-circuit decoding.
         guard payload != "[DONE]" else {

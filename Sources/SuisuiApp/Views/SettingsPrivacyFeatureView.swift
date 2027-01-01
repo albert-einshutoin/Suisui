@@ -8,6 +8,7 @@ struct SettingsPrivacyFeatureView: View {
     @ObservedObject var settingsViewModel: AppSettingsViewModel
     let context: SettingsPrivacyDependencies
     @AppStorage("suisui.publicAlphaMeasurementEnabled") private var measurementEnabled = false
+    @AppStorage("suisui.measureTaskReview") private var timingEnabled = false
     @State private var confirmingMeasurementDeletion = false
     @State private var measurementWeek = VisualEvidenceRuntimeContext.referenceDate()
 
@@ -195,11 +196,14 @@ struct SettingsPrivacyFeatureView: View {
                 Button {
                     context.presentBackupExportPanel()
                 } label: {
-                    Label("Back Up All Data…", systemImage: "arrow.down.doc")
+                    Label(reviewLabel("Back up projects, tasks and knowledge…"), systemImage: "arrow.down.doc")
                 }
                 .help("Save all projects, tasks, and knowledge frames to a local JSON file")
                 .accessibilityIdentifier("settings-backup-export")
                 .accessibilityHint("Writes a local backup file. No data leaves this Mac.")
+                Text(reviewLabel("Task review history and timings stay on this Mac and are excluded from backups."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Button {
                     context.presentBackupRestorePanel()
                 } label: {
@@ -255,6 +259,9 @@ struct SettingsPrivacyFeatureView: View {
             Section("Local measurement") {
                 Toggle("Record local measurement", isOn: $measurementEnabled)
                     .accessibilityIdentifier("settings-alpha-measurement-toggle")
+                Toggle(reviewLabel("Time task reviews on this Mac only"), isOn: $timingEnabled)
+                    .disabled(!measurementEnabled)
+                    .accessibilityIdentifier("settings-task-review-timing")
                 Text("Records opaque work references and event counts on this Mac. No transcript or task content is included. Missing measurements remain unknown.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

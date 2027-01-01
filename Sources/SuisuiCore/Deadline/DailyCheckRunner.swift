@@ -118,8 +118,7 @@ public final class DailyCheckRunner: DailyCheckRunnable, @unchecked Sendable {
     }
 
     private func isSameConfiguredDay(_ lhs: Date, _ rhs: Date) -> Bool {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: settings.timeZoneIdentifier) ?? .current
+        let calendar = settings.deadlineCalendar
         return calendar.isDate(lhs, inSameDayAs: rhs)
     }
 
@@ -257,8 +256,7 @@ public final class WatcherDiagnosticsProvider: @unchecked Sendable {
 
     private func nextCheckAt(after lastRunAt: Date?) -> Date {
         let now = dateProvider.now
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: settings.timeZoneIdentifier) ?? .current
+        let calendar = settings.deadlineCalendar
 
         guard let lastRunAt, calendar.isDate(lastRunAt, inSameDayAs: now) else {
             return now

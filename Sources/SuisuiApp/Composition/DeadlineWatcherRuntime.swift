@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SuisuiCore
 
 extension AppRuntimeFactory {
@@ -91,7 +92,7 @@ final class DeadlineWatcherRuntime {
         guard !didStart else {
             return
         }
-        guard Self.shouldStart(environment: environment, bundleIdentifier: bundleIdentifier) else {
+        guard Self.isLiveSession(environment: environment, bundleIdentifier: bundleIdentifier) else {
             return
         }
         didStart = true
@@ -108,7 +109,7 @@ final class DeadlineWatcherRuntime {
         self.timer = timer
     }
 
-    private static func shouldStart(environment: [String: String], bundleIdentifier: String?) -> Bool {
+    static func isLiveSession(environment: [String: String], bundleIdentifier: String?) -> Bool {
         // Notification scheduling requires a real app bundle (see
         // SuisuiNotificationResponder), while release/evidence harnesses use
         // isolated app-bundle launches whose databases and timing must stay
@@ -126,6 +127,19 @@ final class DeadlineWatcherRuntime {
 
     private nonisolated static func tick(reason: DailyCheckReason) {
         Task.detached(priority: .utility) {
+            do {
+                let loaded = AppRuntimeFactory.loadRuntimeSettings()
+                if loaded.errorMessage == nil, loaded.settings.notificationsEnabled {
+                    let board = try SQLiteProjectBoardStore(connection: AppRuntimeFactory.migratedConnection())
+                    let client = UserNotificationsNotificationClient(isPendingReview: { id in
+                        try board.reviewDestination(notificationID: id) != nil
+                    })
+                    try board.sendReviewReminder(settings: loaded.settings, client: client,
+                        at: Date(), title: "Suisui", body: reviewLabel("A task review is waiting."))
+                }
+            } catch {
+                Logger(subsystem: "dev.suisui.app", category: "task-review").error("Local review reminder failed.")
+            }
             if let runner = try? AppRuntimeFactory.makeSafeDailyCheckRunner() {
                 _ = runner.run(reason: reason)
             }

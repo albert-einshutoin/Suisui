@@ -105,6 +105,48 @@ final class TaskAutoExecutionPolicyTests: XCTestCase {
         ])
     }
 
+    func testPlannerAndProviderAgreeAcrossShortLocalDayAndExactLookahead() throws {
+        // Midnight in Los Angeles. The next local midnight is only 23 hours away.
+        let now = try isoDate("2026-03-08T08:00:00Z")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        let settings = TaskAutoExecutionSettings(isEnabled: true, maxTasksPerRun: 10, lookaheadHours: 24)
+        let tasks = [
+            makeTask(id: 8, title: "Invalid", priority: .high, dueAt: "not a date"),
+            makeTask(id: 7, title: "Outside", priority: .high, dueAt: "2026-03-09T08:00:00.001Z"),
+            makeTask(id: 6, title: "Undated", priority: .high),
+            makeTask(id: 5, title: "At horizon", priority: .high, dueAt: "2026-03-09T08:00:00Z"),
+            makeTask(id: 4, title: "Tomorrow", priority: .high, dueAt: "2026-03-09"),
+            makeTask(id: 3, title: "Earlier fraction", priority: .low, dueAt: "2026-03-08T08:00:00.100Z"),
+            makeTask(id: 2, title: "Older ID", priority: .low, dueAt: "2026-03-08T08:00:00.900Z"),
+            makeTask(id: 1, title: "Yesterday", dueAt: "2026-03-07T23:59:59-08:00")
+        ]
+        var decision = TaskAutoExecutionPlanner().makeDecision(
+            snapshot: ProjectBoardSnapshot(projects: [makeProject(tasks: tasks)]),
+            settings: settings,
+            history: .empty,
+            referenceDate: now,
+            calendar: calendar
+        )
+        XCTAssertEqual(decision.selectedTasks.map(\.id), [1, 2, 3, 4, 5, 6])
+
+        // An independently constructed decision must go through the same selection rules.
+        decision.selectedTasks = tasks
+        let request = try TaskAutoExecutionPlanningRequestBuilder().makePlanningRequest(
+            decision: decision,
+            settings: settings,
+            referenceDate: now,
+            timeZoneIdentifier: calendar.timeZone.identifier
+        )
+        let payload = try jsonPayload(from: request.userInput)
+        let selected = try XCTUnwrap(payload["selectedTasks"] as? [[String: Any]])
+        XCTAssertEqual(selected.map { $0["taskId"] as? Int }, [1, 2, 3, 4, 5, 6])
+        XCTAssertEqual(selected.map { $0["selectionReason"] as? String }, [
+            "overdue by 1 day", "due today", "due today",
+            "due within 23 hours", "due within 24 hours", "high priority without due date"
+        ])
+    }
+
     func testPlannerIgnoresCompletedAndArchivedProjectsEvenWhenTasksLookUrgent() throws {
         let referenceDate = try isoDate("2026-06-22T09:00:00Z")
         let snapshot = ProjectBoardSnapshot(projects: [

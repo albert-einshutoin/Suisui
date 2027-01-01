@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RoutePolicy",
+  "description": "Choose an eligible provider from a host-resolved calibration snapshot. All monetary amounts are integer micro-USD.",
+  "oneOf": [{"$ref": "#/$defs/Request"}, {"$ref": "#/$defs/Response"}, {"$ref": "#/$defs/Failure"}, {"$ref": "#/$defs/TransportError"}],
+  "$defs": {
+    "Candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "local": {"type": "boolean"},
+        "requiresNetwork": {"type": "boolean"},
+        "allowsLocalData": {"type": "boolean"},
+        "ready": {"type": "boolean"},
+        "eligible": {"type": "boolean"},
+        "maxCost": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+        "expectedCost": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+        "p95Ms": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+        "qualityBps": {"type": "integer", "minimum": 0, "maximum": 10000},
+        "calibrationRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"}
+      },
+      "required": ["id", "local", "requiresNetwork", "allowsLocalData", "ready", "eligible", "expectedCost", "p95Ms", "qualityBps", "calibrationRef"]
+    },
+    "Input": {
+      "type": "object",
+      "description": "Require now < validUntil. A local_only or offline request can use only local providers that do not require network access. External providers also require allowRemote.",
+      "additionalProperties": false,
+      "properties": {
+        "task": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "locale": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "policyRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "zone": {"type": "string", "enum": ["standard", "local_only"]},
+        "network": {"type": "boolean"},
+        "allowRemote": {"type": "boolean"},
+        "ambiguous": {"type": "boolean"},
+        "remainingMs": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+        "remainingCost": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+        "minimumBps": {"type": "integer", "minimum": 0, "maximum": 10000},
+        "now": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "validUntil": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "candidates": {"type": "array", "items": {"$ref": "#/$defs/Candidate"}, "maxItems": 64}
+      },
+      "required": ["task", "locale", "policyRef", "zone", "network", "allowRemote", "ambiguous", "remainingMs", "remainingCost", "minimumBps", "now", "validUntil", "candidates"]
+    },
+    "Exclusion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "reason": {
+          "type": "string",
+          "enum": ["duplicate_id", "data_zone", "network", "not_ready", "capability", "consent", "cost", "latency", "quality"]
+        }
+      },
+      "required": ["id", "reason"]
+    },
+    "Output": {
+      "type": "object",
+      "description": "Use the first applicable exclusion per rejected ID in ascending ID order. Among qualified providers, minimize (expectedCost, p95Ms, id). Ambiguity takes precedence over selection or abstention.",
+      "additionalProperties": false,
+      "properties": {
+        "decision": {"type": "string", "enum": ["select", "clarify", "abstain"]},
+        "reason": {"type": "string", "enum": ["qualified", "ambiguous", "no_eligible_route"]},
+        "selectedId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "calibrationRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "excluded": {"type": "array", "items": {"$ref": "#/$defs/Exclusion"}, "maxItems": 64}
+      },
+      "required": ["decision", "reason", "excluded"],
+      "oneOf": [
+        {
+          "properties": {"decision": {"const": "select"}, "reason": {"const": "qualified"}},
+          "required": ["selectedId", "calibrationRef"]
+        },
+        {
+          "properties": {"decision": {"const": "clarify"}, "reason": {"const": "ambiguous"}, "selectedId": false, "calibrationRef": false}
+        },
+        {
+          "properties": {"decision": {"const": "abstain"}, "reason": {"const": "no_eligible_route"}, "selectedId": false, "calibrationRef": false}
+        }
+      ]
+    },
+    "TransportError": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"transportError": {"type": "string", "enum": ["invalid", "limit"]}},
+      "required": ["transportError"]
+    },
+    "Error": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": ["invalid", "denied", "unsupported", "stale", "unavailable", "limit", "cancelled", "uncertain"]
+        },
+        "reason": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"}
+      },
+      "required": ["code", "reason"]
+    },
+    "Request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "model-router/route/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "revision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "input": {"$ref": "#/$defs/Input"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "revision", "input"]
+    },
+    "Response": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "model-router/route/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "expectedRevision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "output": {"$ref": "#/$defs/Output"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "expectedRevision", "output"]
+    },
+    "Failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "model-router/route/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "expectedRevision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "error": {"$ref": "#/$defs/Error"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "expectedRevision", "error"]
+    }
+  }
+}

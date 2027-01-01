@@ -101,9 +101,8 @@ public final class MorningDigestScheduler: @unchecked Sendable {
 
     public func scheduleIfNeeded() -> MorningDigestResult {
         let now = dateProvider.now
-        var calendar = Calendar(identifier: .gregorian)
-        let timeZone = TimeZone(identifier: settings.timeZoneIdentifier) ?? .current
-        calendar.timeZone = timeZone
+        let calendar = settings.deadlineCalendar
+        let timeZone = calendar.timeZone
         let day = Self.dayString(for: now, timeZone: timeZone)
 
         guard settings.notificationsEnabled else {
