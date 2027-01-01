@@ -1,5 +1,7 @@
 # ExecLatch 設計書（Harness）
 
+**2027-01-01・[業務規則](../business-review.md)（P1）**　矛盾と未達条件は実行を止める。一致した返品も承認待ちとし、同じ操作の照会や受理済み拒否を保持。
+
 **2027-01-01・[統合範囲](../model-free.md)**　ホストが固定した主体・宛先・引数と現在の権限を照合する。下見と予約済み操作を区別し、結果は実行権に変換しない。 [ExecLatchの正本](https://github.com/albert-einshutoin/ExecLatch/blob/main/docs/design.md)
 
 **P0 承認と同一効果**　同一範囲・業務の原因、効果、対象、対象版を独立した検索結果と照合する。操作IDが変わっても承認を引き継がない。 [haroの比較とSuisuiの適用範囲](../haro.md)

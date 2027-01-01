@@ -1,5 +1,7 @@
 # Mochiwaza 設計書（Agents）
 
+**2027-01-01・[業務規則](../business-review.md)（P0）**　単体技能と共通の金額・数量抽出を1資料ずつ使用。業務別の換算・合算と対象照合は呼出側が担当。
+
 **2027-01-01・[統合範囲](../model-free.md)**　選択済みテキストの根拠と矛盾を検査する。技能登録・金額と数量の照合は独立版の機能で、会議抽出のv1には追加しない。 [Mochiwazaの正本](https://github.com/albert-einshutoin/Mochiwaza/blob/main/docs/design.md)
 
 **P1 確認箇所の持ち越し**　選択済みの原文に限り、欠落、矛盾、判読不能、指定版との差をページ・文字範囲とともに渡す。 [haroの比較とSuisuiの適用範囲](../haro.md)

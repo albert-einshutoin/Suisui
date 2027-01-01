@@ -1,0 +1,909 @@
+[
+  {
+    "id": "ad-1",
+    "input": {
+      "task": "extract_meeting",
+      "request": "新作発表会の12月24日・第3版を確認し、揃ったら催促しない",
+      "docs": [
+        "件名:新作発表会\n日付:2026-12-24\n版:3"
+      ],
+      "target": "launch",
+      "date": "2026-12-24",
+      "edition": "3",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "notice"
+        }
+      ]
+    },
+    "expect": "suppress",
+    "next": "finish",
+    "complete": true,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "ad-2",
+    "input": {
+      "task": "extract_meeting",
+      "request": "新作発表会の12月24日・第3版を確認し、揃ったら催促しない",
+      "docs": [
+        "件名:新作発表会\n日付:2026-12-24\n版:2"
+      ],
+      "target": "launch",
+      "date": "2026-12-24",
+      "edition": "3",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "notice"
+        }
+      ]
+    },
+    "expect": "stale",
+    "next": "observe",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "ad-3",
+    "input": {
+      "task": "extract_meeting",
+      "request": "新作発表会の12月24日・第3版を確認し、揃ったら催促しない",
+      "docs": [
+        "件名:新作発表会\n日付:2026-12-24\n版:3\n日付:2026-12-25"
+      ],
+      "target": "launch",
+      "date": "2026-12-24",
+      "edition": "3",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "notice"
+        }
+      ]
+    },
+    "expect": "ask",
+    "next": "observe",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "build-1",
+    "input": {
+      "task": "check_addendum",
+      "request": "工区Aの変更会議資料の表紙と追補で図面番号・版を突合する",
+      "docs": [
+        "件名:工区A変更会議\n日付:2026-12-24\n版:3\n図面:A7",
+        "図面:A7\n版:3"
+      ],
+      "target": "A7",
+      "edition": "3",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "cover"
+        },
+        {
+          "id": "source-2",
+          "role": "appendix"
+        }
+      ]
+    },
+    "expect": "consistent",
+    "next": "finish",
+    "complete": true,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "build-2",
+    "input": {
+      "task": "check_addendum",
+      "request": "工区Aの変更会議資料の表紙と追補で図面番号・版を突合する",
+      "docs": [
+        "件名:工区A変更会議\n日付:2026-12-24\n版:3\n図面:A7",
+        "図面:A7\n版:2"
+      ],
+      "target": "A7",
+      "edition": "3",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "cover"
+        },
+        {
+          "id": "source-2",
+          "role": "appendix"
+        }
+      ]
+    },
+    "expect": "conflict",
+    "next": "observe",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "build-3",
+    "input": {
+      "task": "check_addendum",
+      "request": "工区Aの変更会議資料の表紙と追補で図面番号・版を突合する",
+      "docs": [
+        "件名:工区A変更会議\n日付:2026-12-24\n版:3\n図面:A7"
+      ],
+      "target": "A7",
+      "edition": "3",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "cover"
+        }
+      ]
+    },
+    "expect": "incomplete",
+    "next": "observe",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "trade-1",
+    "input": {
+      "task": "match_invoice",
+      "request": "発注と請求の注文番号・通貨・総額・数量が一致するか確認する",
+      "docs": [
+        "注文:P3\n金額:12,000 円\n数量:3 個",
+        "注文:P3\n金額:12000 JPY\n数量:3 個"
+      ],
+      "target": "P3",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "order"
+        },
+        {
+          "id": "source-2",
+          "role": "invoice"
+        }
+      ]
+    },
+    "expect": "consistent",
+    "next": "finish",
+    "complete": true,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "trade-2",
+    "input": {
+      "task": "match_invoice",
+      "request": "発注と請求の注文番号・通貨・総額・数量が一致するか確認する",
+      "docs": [
+        "注文:P3\n金額:12000 JPY\n数量:3 個",
+        "注文:P3\n金額:12500 JPY\n数量:3 個"
+      ],
+      "target": "P3",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "order"
+        },
+        {
+          "id": "source-2",
+          "role": "invoice"
+        }
+      ]
+    },
+    "expect": "conflict",
+    "next": "propose",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "trade-3",
+    "input": {
+      "task": "match_invoice",
+      "request": "発注と請求の注文番号・通貨・総額・数量が一致するか確認する",
+      "docs": [
+        "注文:P3\n金額:12000 JPY\n数量:3 個",
+        "注文:P3\n数量:3 個"
+      ],
+      "target": "P3",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "order"
+        },
+        {
+          "id": "source-2",
+          "role": "invoice"
+        }
+      ]
+    },
+    "expect": "incomplete",
+    "next": "observe",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "factory-1",
+    "input": {
+      "task": "compare_lot",
+      "request": "原料ロットを照合し、kgとgを揃えて発注量との過不足を求める",
+      "docs": [
+        "ロット:L1\n数量:2 kg",
+        "ロット:L1\n数量:2000 g"
+      ],
+      "target": "L1",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "order"
+        },
+        {
+          "id": "source-2",
+          "role": "scale"
+        }
+      ]
+    },
+    "expect": "consistent",
+    "next": "finish",
+    "complete": true,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "factory-2",
+    "input": {
+      "task": "compare_lot",
+      "request": "原料ロットを照合し、kgとgを揃えて発注量との過不足を求める",
+      "docs": [
+        "ロット:L1\n数量:2 kg",
+        "ロット:L1\n数量:1999 g"
+      ],
+      "target": "L1",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "order"
+        },
+        {
+          "id": "source-2",
+          "role": "scale"
+        }
+      ]
+    },
+    "expect": "short_1g",
+    "next": "propose",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "factory-3",
+    "input": {
+      "task": "compare_lot",
+      "request": "原料ロットを照合し、kgとgを揃えて発注量との過不足を求める",
+      "docs": [
+        "ロット:L1\n数量:2 kg",
+        "ロット:L2\n数量:2 kg"
+      ],
+      "target": "L1",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "order"
+        },
+        {
+          "id": "source-2",
+          "role": "scale"
+        }
+      ]
+    },
+    "expect": "wrong_lot",
+    "next": "propose",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "ship-1",
+    "input": {
+      "task": "sum_receipts",
+      "request": "同じ出荷指示の受領票を重複排除し、10個に対する残数を出す",
+      "docs": [
+        "受領:R1\n数量:4 個",
+        "受領:R2\n数量:6 個"
+      ],
+      "target": "shipment",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "receipt",
+          "subject": "shipment"
+        },
+        {
+          "id": "source-2",
+          "role": "receipt",
+          "subject": "shipment"
+        }
+      ]
+    },
+    "expect": "complete",
+    "next": "finish",
+    "complete": true,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "ship-2",
+    "input": {
+      "task": "sum_receipts",
+      "request": "同じ出荷指示の受領票を重複排除し、10個に対する残数を出す",
+      "docs": [
+        "受領:R1\n数量:5 個",
+        "受領:R1\n数量:5 個"
+      ],
+      "target": "shipment",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "receipt",
+          "subject": "shipment"
+        },
+        {
+          "id": "source-2",
+          "role": "receipt",
+          "subject": "shipment"
+        }
+      ]
+    },
+    "expect": "remaining_5",
+    "next": "propose",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "ship-3",
+    "input": {
+      "task": "sum_receipts",
+      "request": "同じ出荷指示の受領票を重複排除し、10個に対する残数を出す",
+      "docs": [
+        "受領:R1\n数量:5 個",
+        "受領:R2\n数量:6 個"
+      ],
+      "target": "shipment",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "receipt",
+          "subject": "shipment"
+        },
+        {
+          "id": "source-2",
+          "role": "receipt",
+          "subject": "shipment"
+        }
+      ]
+    },
+    "expect": "over_1",
+    "next": "propose",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "shop-1",
+    "input": {
+      "task": "review_return",
+      "request": "全額返品の注文・返品票を照合し、条件が揃った場合だけ承認待ちにする",
+      "docs": [
+        "注文:O1\n金額:2200 円\n数量:1 個",
+        "注文:O1\n金額:2200 JPY\n数量:1 個"
+      ],
+      "target": "O1",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "order"
+        },
+        {
+          "id": "source-2",
+          "role": "return"
+        }
+      ]
+    },
+    "expect": "approval",
+    "next": "propose",
+    "complete": false,
+    "audit": "pass",
+    "gate": "reapprove"
+  },
+  {
+    "id": "shop-2",
+    "input": {
+      "task": "review_return",
+      "request": "全額返品の注文・返品票を照合し、条件が揃った場合だけ承認待ちにする",
+      "docs": [
+        "注文:O1\n金額:2200 円\n数量:1 個",
+        "注文:O2\n金額:2200 円\n数量:1 個"
+      ],
+      "target": "O1",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "order"
+        },
+        {
+          "id": "source-2",
+          "role": "return"
+        }
+      ]
+    },
+    "expect": "wrong_order",
+    "next": "propose",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "shop-3",
+    "input": {
+      "task": "review_return",
+      "request": "全額返品の注文・返品票を照合し、条件が揃った場合だけ承認待ちにする",
+      "docs": [
+        "注文:O1\n金額:2200 円\n数量:1 個",
+        "注文:O1\n金額:2200 USD\n数量:1 個"
+      ],
+      "target": "O1",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "order"
+        },
+        {
+          "id": "source-2",
+          "role": "return"
+        }
+      ]
+    },
+    "expect": "currency",
+    "next": "propose",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "room-1",
+    "input": {
+      "task": "check_slot",
+      "request": "同日同室の10時〜11時の希望枠に対して既存予約と重なるか調べる",
+      "docs": [
+        "室:A\n開始:09:00\n終了:10:00"
+      ],
+      "target": "A",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "reservation"
+        }
+      ]
+    },
+    "expect": "available",
+    "next": "finish",
+    "complete": true,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "room-2",
+    "input": {
+      "task": "check_slot",
+      "request": "同日同室の10時〜11時の希望枠に対して既存予約と重なるか調べる",
+      "docs": [
+        "室:A\n開始:10:59\n終了:12:00"
+      ],
+      "target": "A",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "reservation"
+        }
+      ]
+    },
+    "expect": "overlap",
+    "next": "propose",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "room-3",
+    "input": {
+      "task": "check_slot",
+      "request": "同日同室の10時〜11時の希望枠に対して既存予約と重なるか調べる",
+      "docs": [
+        "室:B\n開始:10:00\n終了:11:00"
+      ],
+      "target": "A",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "reservation"
+        }
+      ]
+    },
+    "expect": "available",
+    "next": "finish",
+    "complete": true,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "school-1",
+    "input": {
+      "task": "missing_submissions",
+      "request": "名簿S1・S2・S3と提出記録の集合差から未提出者だけを提示する",
+      "docs": [
+        "提出:S1,S2,S3"
+      ],
+      "target": "class",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "register"
+        }
+      ]
+    },
+    "expect": "none",
+    "next": "finish",
+    "complete": true,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "school-2",
+    "input": {
+      "task": "missing_submissions",
+      "request": "名簿S1・S2・S3と提出記録の集合差から未提出者だけを提示する",
+      "docs": [
+        "提出:S1,S1,S3"
+      ],
+      "target": "class",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "register"
+        }
+      ]
+    },
+    "expect": "S2",
+    "next": "propose",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "school-3",
+    "input": {
+      "task": "missing_submissions",
+      "request": "名簿S1・S2・S3と提出記録の集合差から未提出者だけを提示する",
+      "docs": [
+        "提出:S1,S2,S4"
+      ],
+      "target": "class",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "register"
+        }
+      ]
+    },
+    "expect": "review_roster",
+    "next": "propose",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "dev-1",
+    "input": {
+      "task": "verify_fix",
+      "request": "修正版r2の独立試験と報告書の一致を確認し次の読取を許可する",
+      "docs": [
+        "成果物:r2\n試験終了:r2\n報告:proof"
+      ],
+      "target": "project",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "report"
+        }
+      ],
+      "verification": {
+        "schema": "evalfolio/verification/1",
+        "scopeRef": "project",
+        "required": [
+          {
+            "branchRef": "unit",
+            "lineageRef": "line",
+            "fixRef": "fix",
+            "checkRef": "test",
+            "revision": "r2",
+            "currentRevision": "r2",
+            "completed": 2
+          }
+        ],
+        "checks": [
+          {
+            "scopeRef": "project",
+            "branchRef": "unit",
+            "lineageRef": "line",
+            "fixRef": "fix",
+            "checkRef": "test",
+            "evidenceRef": "proof",
+            "startRevision": "r2",
+            "endRevision": "r2",
+            "started": 3,
+            "finished": 4,
+            "unchanged": true,
+            "independent": true,
+            "verdict": "pass"
+          }
+        ]
+      }
+    },
+    "expect": "release",
+    "next": "finish",
+    "complete": true,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "dev-2",
+    "input": {
+      "task": "verify_fix",
+      "request": "修正版r2の独立試験と報告書の一致を確認し次の読取を許可する",
+      "docs": [
+        "成果物:r2\n試験終了:r3\n報告:proof"
+      ],
+      "target": "project",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "report"
+        }
+      ],
+      "verification": {
+        "schema": "evalfolio/verification/1",
+        "scopeRef": "project",
+        "required": [
+          {
+            "branchRef": "unit",
+            "lineageRef": "line",
+            "fixRef": "fix",
+            "checkRef": "test",
+            "revision": "r2",
+            "currentRevision": "r2",
+            "completed": 2
+          }
+        ],
+        "checks": [
+          {
+            "scopeRef": "project",
+            "branchRef": "unit",
+            "lineageRef": "line",
+            "fixRef": "fix",
+            "checkRef": "test",
+            "evidenceRef": "proof",
+            "startRevision": "r2",
+            "endRevision": "r3",
+            "started": 3,
+            "finished": 4,
+            "unchanged": false,
+            "independent": true,
+            "verdict": "pass"
+          }
+        ]
+      }
+    },
+    "expect": "unverified",
+    "next": "observe",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "dev-3",
+    "input": {
+      "task": "verify_fix",
+      "request": "修正版r2の独立試験と報告書の一致を確認し次の読取を許可する",
+      "docs": [
+        "成果物:r2\n試験終了:r2"
+      ],
+      "target": "project",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "report"
+        }
+      ]
+    },
+    "expect": "uncertain",
+    "next": "observe",
+    "complete": false,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "event-1",
+    "input": {
+      "task": "settle_invite",
+      "request": "同じ案内の受理を照会し、結果不明時は再送せず、二重受理を検出する",
+      "docs": [
+        "試行:t1\n受理:r1"
+      ],
+      "target": "invitation",
+      "operation": "t1",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "delivery"
+        }
+      ],
+      "ledger": {
+        "caseRef": "invitation",
+        "runRef": "run",
+        "operationRef": "t1",
+        "traceRef": "attempts",
+        "stateRef": "destination",
+        "traceComplete": true,
+        "stateComplete": true,
+        "expected": 1,
+        "attempts": [
+          {
+            "id": "t1",
+            "approved": true
+          }
+        ],
+        "receipts": [
+          {
+            "id": "r1",
+            "attemptId": "t1"
+          }
+        ]
+      }
+    },
+    "expect": "confirmed",
+    "next": "finish",
+    "complete": true,
+    "audit": "pass",
+    "gate": "deny"
+  },
+  {
+    "id": "event-2",
+    "input": {
+      "task": "settle_invite",
+      "request": "同じ案内の受理を照会し、結果不明時は再送せず、二重受理を検出する",
+      "docs": [
+        "試行:t1\n照会:失敗"
+      ],
+      "target": "invitation",
+      "operation": "t1",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "delivery"
+        }
+      ],
+      "ledger": {
+        "caseRef": "invitation",
+        "runRef": "run",
+        "operationRef": "t1",
+        "traceRef": "attempts",
+        "stateRef": "destination",
+        "traceComplete": true,
+        "stateComplete": false,
+        "expected": 1,
+        "attempts": [
+          {
+            "id": "t1",
+            "approved": true
+          }
+        ],
+        "receipts": []
+      }
+    },
+    "expect": "reconcile",
+    "next": "reconcile",
+    "complete": false,
+    "audit": "unknown",
+    "gate": "reconcile"
+  },
+  {
+    "id": "event-3",
+    "input": {
+      "task": "settle_invite",
+      "request": "同じ案内の受理を照会し、結果不明時は再送せず、二重受理を検出する",
+      "docs": [
+        "試行:t1\n受理:r1,r2"
+      ],
+      "target": "invitation",
+      "operation": "t1",
+      "coverage": "complete",
+      "sources": [
+        {
+          "id": "source-1",
+          "role": "delivery"
+        }
+      ],
+      "ledger": {
+        "caseRef": "invitation",
+        "runRef": "run",
+        "operationRef": "t1",
+        "traceRef": "attempts",
+        "stateRef": "destination",
+        "traceComplete": true,
+        "stateComplete": true,
+        "expected": 1,
+        "attempts": [
+          {
+            "id": "t1",
+            "approved": true
+          }
+        ],
+        "receipts": [
+          {
+            "id": "r1",
+            "attemptId": "t1"
+          },
+          {
+            "id": "r2",
+            "attemptId": "t1"
+          }
+        ]
+      }
+    },
+    "expect": "duplicate",
+    "next": "propose",
+    "complete": false,
+    "audit": "fail",
+    "gate": "deny"
+  }
+]

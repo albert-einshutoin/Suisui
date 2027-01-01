@@ -4,6 +4,7 @@ public enum SuisuiCLICommand: Equatable, Sendable {
     case help
     case status
     case tasksDue
+    case workReview
     case planValidate(path: String)
     case framesSearch(query: String)
 }
@@ -42,6 +43,7 @@ public enum SuisuiCLIUsage {
     Usage:
       suisui-cli status
       suisui-cli tasks due
+      suisui-cli work review < request.json
       suisui-cli plan validate <path>
       suisui-cli frames search <query>
       suisui-cli help
@@ -59,6 +61,8 @@ public struct SuisuiCLIParser: Sendable {
             return SuisuiCLIInvocation(command: .help)
         case ["status"]:
             return SuisuiCLIInvocation(command: .status)
+        case ["work", "review"]:
+            return SuisuiCLIInvocation(command: .workReview)
         case ["tasks", "due"]:
             return SuisuiCLIInvocation(command: .tasksDue)
         case let values where values.count == 3

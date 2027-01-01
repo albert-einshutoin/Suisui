@@ -1,5 +1,7 @@
 # EriMichi 設計書（Model Router）
 
+**2027-01-01・[業務規則](../business-review.md)（P1）**　登録したローカルの規則だけを選択。選択不可でもモデルや外部処理へ自動で切り替えない。
+
 **2027-01-01・[統合範囲](../model-free.md)**　必須工程の枠を差し引いた同じ入力で適格な処理先の費用、遅延、品質差を比較する。説明はv1の選択を変更しない。 [EriMichiの正本](https://github.com/albert-einshutoin/EriMichi/blob/main/docs/design.md)
 
 **P2 工程別の費用・時間**　明示した直列工程で、必須レビューの費用と時間の両方を確保する。モデル名の固定やp95の単純加算は見送る。 [haroの比較とSuisuiの適用範囲](../haro.md)

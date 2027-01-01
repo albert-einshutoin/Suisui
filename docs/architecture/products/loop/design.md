@@ -1,5 +1,7 @@
 # NemuOki 設計書（Loop）
 
+**2027-01-01・[業務規則](../business-review.md)（P1）**　担当・理由・期限を検査。期限前は待ち、到来後は再読、未照合なら期限より元の操作の照会を優先。
+
 **2027-01-01・[統合範囲](../model-free.md)**　一時的に失敗した読み取り専用照会に限り、元の操作と残手数、試行上限、残時間から次の待ち時間を返す。 [NemuOkiの正本](https://github.com/albert-einshutoin/NemuOki/blob/main/docs/design.md)
 
 **P0 再発と再観測**　範囲・確定原因・発生回の組で元の作業を引く。別通知を新しい作業と扱わず、解決後の再発は別に扱う。 [haroの比較とSuisuiの適用範囲](../haro.md)
