@@ -207,6 +207,10 @@ jobs:
           SUISUI_SWIFTPM_ARTIFACT_DIR: ${{ github.workspace }}/.tmp/ci-artifacts/swiftpm
         run: ./ci/run-full.sh
 
+      - name: Exercise crash recovery for the read-only peer check
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: python3 -B script/products/peer_recovery.py --checkpoint "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+
       - name: Upload complete SwiftPM test evidence
         if: always()
         uses: actions/upload-artifact@v4

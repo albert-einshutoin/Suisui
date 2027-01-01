@@ -74,3 +74,35 @@ JSON
 元の30件の依頼文、タスク、資料、期待結果を保持した。前回の説明や試験側で与えていた会議室A、年・指定版、出荷指示、確認済み原本の役割・範囲、検収記録、送達側の台帳を入力データとして明示した。これは構造化された合成条件である。次の一手も比較し、読取完了10件、差分・承認待ちの提示12件、再取得7件、照会1件を確認した。業務全体の実運用完結率には換算できない。
 
 追加の負例には同じ誤った注文番号、原本の再配信と内容変更、部分観測、受領記録の食い違い、年・版の不一致、不正な時刻や数量、期限後の再開を含めた。次の検証では未使用の帳票、訂正履歴、端末間の復旧、実台帳からの収集と出典確認を別々に測る。
+
+## 形式を指定した帳票と再開
+
+2027-01-01 追記。上記の取込版は最初の30件を固定した時点。次の版では各製品のv1通信形式を維持し、検証済みの入力をアプリ内の判定にも渡す。
+
+| 取込元 | 今回の役割 |
+| --- | --- |
+| [Yomikaji 837bba11](https://github.com/albert-einshutoin/Yomikaji/tree/837bba11971ac172d2f777934978fea2da5bb492) | 現行の証拠での完了と再計画。重複根拠を拒否 |
+| [ExecLatch c58aa389](https://github.com/albert-einshutoin/ExecLatch/tree/c58aa389d0dcb1124469f24afca6c320374c1501) | 持ち越した未確定試行と、同一試行の受領を照合 |
+| [NemuOki e90ef102](https://github.com/albert-einshutoin/NemuOki/tree/e90ef102ce10c637ce714d79db1f671ced9e543a) | 操作、状態、期限を固定し残手数の巻戻りを拒否 |
+| [SenseLint bfdefde9](https://github.com/albert-einshutoin/SenseLint/tree/bfdefde9076de1b523d067c4feecb181c6fad0d3) | 出典・役割・原本・版と対象の一致 |
+| [TokiGraph ecc98494](https://github.com/albert-einshutoin/TokiGraph/tree/ecc98494d3095aa97ea3dea58b0c2cc04ee83502) | 再取得した資料版と必要資料の網羅性 |
+| [Mochiwaza 0e9323ae](https://github.com/albert-einshutoin/Mochiwaza/tree/0e9323ae4148367dc660f4bfb40ffe969d4bf065) | 金額・数量の表記と重複・競合の検査 |
+| [EriMichi 5a276f63](https://github.com/albert-einshutoin/EriMichi/tree/5a276f63a018cfb2689b8fcfa80b815afe573941) | ローカルの処理と規則版が一致する場合だけ選択 |
+| [EvalFolio e01b4882](https://github.com/albert-einshutoin/EvalFolio/tree/e01b48827a85d56c9e41d5373ffedeb373c2667e) | 監査と業務完結を分離。独立版で固定分母・累計配賦を検算 |
+
+権限確認済みの原本ごとに `sources[i].format` を指定できる。省略すると従来のラベル付きテキストを読む。明示した `tsv-v1` は見出し1行とデータ1行で1原本。列の順番は自由で、規則の `columns` に定めた日英の見出しを使う。例えば、同じ受領票を表す入力は次の通り。
+
+```json
+{
+  "task":"sum_receipts", "request":"10個の残数", "target":"d-8", "coverage":"complete",
+  "sources":[{"id":"f-1","role":"receipt","subject":"d-8","format":"tsv-v1"}],
+  "docs":["Quantity\tReceipt\r\n3 個\tR-12"]
+}
+```
+
+この例は `remaining_7` を提示する。複数レコード、未定義列、空欄、重複する別名は拒否する。引用符で囲んだ改行やタブの解釈、PDFのレイアウト推定、未知の列名の推測は行わない。テストの新しい10件は合成した別様式。実務帳票の精度の推定には、独立して収集した未使用資料が必要。
+
+- `snapshot` を指定する場合、読取り時の `revision`、ホストが独立に再確認した `currentRevision`、使用した `policyRef`（現在は `rules-v1`）を渡す。対象・権限・原本集合や内容が変われば版を更新する。資料版が異なると完了できない。規則版の不一致は入力を拒否する。
+- 図面、注文、ロットについて別管理の原本台帳がある場合は、各 `source.revision` と `originals` の配列を渡す。行のキーは `source, role, origin, authority, revision, value, target`。取込ID、役割、コピー前の原本ID、発行元ID、資料の版、照合する資料上のID、指定対象を表す。コピーや単一の発行元だけで独立した裏付けを増やせない。未指定時は既存の取込IDによる照合に限られる。
+- `settle_invite` の端末間引継ぎは `snapshot` と `handoff` を使う。`handoff` は `target, runRef, revision, previous, restored`。独立に保持した元の未確定状態と復元候補を照合する。受領台帳を添えるときはその原本の `ledgerRevision` も必須。新しい版への旧受領の流用を拒否する。引継ぎと新しい期限指定は併用しない。確定時にだけ `recovered` の操作を消し、手数は増やさない。保存と権限の確認は引き続きホストが担当する。
+- 入力の整合性が確認できても、任意のJSONの発行元を保証することはできない。[実際のGitHub台帳と端末間試験](field-trial.md#actions-recovery)では取得先、対象、版、実行、試行、ジョブと成功したステップを固定する。

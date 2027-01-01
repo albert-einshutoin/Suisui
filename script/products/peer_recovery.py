@@ -2,6 +2,7 @@
 import ipaddress
 import json
 from pathlib import Path
+import re
 import secrets
 import socket
 import sqlite3
@@ -41,24 +42,43 @@ def call(packages, product, case, *, after=None):
     return reply['output']
 
 
+def commit_then_exit(db, operation, receipt):
+    # Kill the isolated writer after a durable commit, before acknowledging it.
+    job = """import os, sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute('PRAGMA journal_mode=WAL')
+c.execute('PRAGMA synchronous=FULL')
+c.execute('CREATE TABLE receipt(operation TEXT PRIMARY KEY, value TEXT)')
+c.execute("INSERT INTO receipt VALUES (?,?)", sys.argv[2:])
+c.commit()
+os._exit(73)
+"""
+    result = subprocess.run([sys.executable, '-I', '-c', job, str(db), operation, receipt], timeout=5)
+    check(result.returncode == 73)
+
+
+def publish(folder, revision, run, attempt):
+    """The hosted runner exports only synthetic recovery evidence, never a database."""
+    check(re.fullmatch('[a-f0-9]{40}', revision) and
+          all(re.fullmatch('[1-9][0-9]{0,19}', n) for n in (run, attempt)))
+    db = folder / 'test.sqlite'
+    check(not db.exists())
+    operation = 'op-' + revision
+    previous = dict(state='reconciling', operationRef=operation, remainingSteps=0)
+    commit_then_exit(db, operation, secrets.token_hex(16))
+    with sqlite3.connect(db.as_uri() + '?mode=ro', uri=True) as conn:
+        rows = conn.execute('SELECT operation,value FROM receipt').fetchall()
+    check(len(rows) == 1 and rows[0][0] == operation)
+    return dict(revision=revision, run=run+'.'+attempt, restored=previous,
+                receipt=rows[0][1], count=len(rows))
+
+
 def recover(packages, folder, stage):
     db = folder / 'test.sqlite'
     if stage == 'submit':
         check(not db.exists() and call(packages, 'harness', 'approved') ==
               dict(decision='allow', reason='approved', operationRef='op1'))
-        # Exit the worker without SQLite cleanup or an acknowledgement. The
-        # receiver must recover the receipt from disk, never from a client flag.
-        job = """import os, sqlite3, sys
-c = sqlite3.connect(sys.argv[1])
-c.execute('PRAGMA journal_mode=WAL')
-c.execute('PRAGMA synchronous=FULL')
-c.execute('CREATE TABLE receipt(operation TEXT PRIMARY KEY, value TEXT)')
-c.execute("INSERT INTO receipt VALUES ('op1','committed')")
-c.commit()
-os._exit(73)
-"""
-        result = subprocess.run([sys.executable, '-I', '-c', job, str(db)], timeout=5)
-        check(result.returncode == 73)
+        commit_then_exit(db, 'op1', 'committed')
         return 'lost'
     if stage == 'query':
         check(call(packages, 'harness', 'uncertain') ==
@@ -199,5 +219,8 @@ def serve(address, packages, folder, publish, seconds=75):
 if __name__ == '__main__':
     # CLI intended for a disposable, private network only. The terminal URL expires at exit.
     with tempfile.TemporaryDirectory() as tmp:
-        result = serve(sys.argv[1], Path(sys.argv[2]), Path(tmp), lambda url: print(url, flush=True))
-        print(json.dumps(result))
+        if sys.argv[1] == "--checkpoint":
+            print("SUISUI_RECOVERY", json.dumps(publish(Path(tmp), *sys.argv[2:]), separators=(",", ":")))
+        else:
+            result = serve(sys.argv[1], Path(sys.argv[2]), Path(tmp), lambda url: print(url, flush=True))
+            print(json.dumps(result))
