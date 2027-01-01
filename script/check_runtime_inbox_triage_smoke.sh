@@ -446,7 +446,7 @@ SELECT id, name, body FROM knowledge_frames WHERE name='AX Local Knowledge';
 COMMIT;
 SQL
 knowledge_id="$(query_single_value "SELECT id FROM knowledge_frames WHERE name='AX Local Knowledge';")"
-pressButtonContaining "sidebar-open-search"
+pressButtonContaining "project-board-search"
 setTextFieldContaining "command-palette-input" "architecturepreviewmarker"
 wait_for_identifier "command-palette-fts-knowledge-$knowledge_id"
 pressButtonContaining "command-palette-fts-knowledge-$knowledge_id"
@@ -456,7 +456,7 @@ pressButtonContaining "knowledge-preview-close"
 # Temporarily remove only the knowledge lookup table to exercise failure and
 # recovery through Retry. Keep the board's task/project tables intact.
 "$SQLITE3" "$database_path" "ALTER TABLE knowledge_frames RENAME TO smoke_unavailable_knowledge_frames;"
-pressButtonContaining "sidebar-open-search"
+pressButtonContaining "project-board-search"
 setTextFieldContaining "command-palette-input" "axsearchabsentfixture"
 wait_for_identifier "command-palette-search-error"
 "$SQLITE3" "$database_path" "ALTER TABLE smoke_unavailable_knowledge_frames RENAME TO knowledge_frames;"

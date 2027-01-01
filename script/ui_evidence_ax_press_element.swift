@@ -255,7 +255,7 @@ func descendants(of roots: [AXUIElement]) -> [AXUIElement] {
 }
 
 if countsToolbar {
-    let projectBoardIdentifiers = Set(["project-board-sidebar-toggle", "project-board-integrations-menu"])
+    let projectBoardIdentifiers = Set(["project-board-places", "project-board-more-menu"])
     let projectBoardWindows = windows.filter { window in
         let identifiers = Set(descendants(of: [window]).compactMap {
             stringValue(copyAttribute($0, "AXIdentifier" as CFString))

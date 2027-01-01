@@ -362,7 +362,7 @@ launch_state_case "normal-database" "$normal_database_path" "project:$seed_proje
 
 prepare_seed_database "$many_database_path" >/dev/null
 seed_many_projects_and_tasks "$many_database_path"
-# The many scenario opens the portfolio destination so sidebar/detail restore
+# The many scenario opens the portfolio destination so place/detail restore
 # must stay stable under a large project/task list:
 # SUISUI_PROJECT_BOARD_SELECTED_DESTINATION="projects"
 launch_state_case "many-database" "$many_database_path" "projects"

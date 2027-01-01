@@ -924,7 +924,7 @@ createInlineTaskUntilSQLiteValue() {
     # SwiftUI can replace the inline form between any two AX operations. Treat
     # opening, filling, submitting, and the SQLite postcondition as one bounded
     # transaction so a vanished form restarts from a known product state.
-    if ! setTextFieldUntilValueContaining "inline-task-title" "$title" "project-header-add-task" "$FORM_POSTCONDITION_TIMEOUT_SECONDS" "0"; then
+    if ! setTextFieldUntilValueContaining "inline-task-title" "$title" "project-board-add-task" "$FORM_POSTCONDITION_TIMEOUT_SECONDS" "0"; then
       if [[ "$SECONDS" -ge "$deadline" ]]; then
         echo "BLOCKER: $label inline task form did not remain available for its title" >&2
         return 1

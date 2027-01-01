@@ -5,7 +5,7 @@ import Foundation
 guard CommandLine.arguments.count == 4,
       let rawPID = Int32(CommandLine.arguments[1]), rawPID > 0,
       let keyCode = UInt16(CommandLine.arguments[2]),
-      [9, 18, 19, 20, 21, 40, 43].contains(keyCode),
+      [9, 18, 19, 20, 21, 23, 38, 40, 43].contains(keyCode),
       ["command", "command-shift"].contains(CommandLine.arguments[3]) else {
     fputs("Keyboard shortcut requires an owned PID, supported key code, and command or command-shift.\n", stderr)
     exit(2)

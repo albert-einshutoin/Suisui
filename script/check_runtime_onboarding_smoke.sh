@@ -148,12 +148,12 @@ wait_sql_value() {
 }
 
 launch_app 0 1
-press_button "Try Suisui now" "今すぐSuisuiを試す"
+press_button "Try with a Sample" "見本で試す"
 wait_sql_value "SELECT count(*) FROM projects WHERE source_command='onboarding-sample';" "1"
 wait_sql_value "SELECT count(*) FROM tasks WHERE source_command='onboarding-sample';" "6"
 first_lesson_id="$($SQLITE3 "$database_path" "SELECT id FROM tasks WHERE source_command='onboarding-sample' ORDER BY id LIMIT 1;")"
 wait_ax_signals "today-workflow" "Press ⌘K and search for anything"
-wait_ax_signals "workflow-task-row-$first_lesson_id" "Selected"
+wait_ax_signals "today-task-open-$first_lesson_id" "Press ⌘K and search for anything"
 press_button "workflow-task-completion-$first_lesson_id"
 wait_sql_value "SELECT status FROM tasks WHERE id=$first_lesson_id;" "completed"
 
@@ -161,14 +161,14 @@ wait_sql_value "SELECT status FROM tasks WHERE id=$first_lesson_id;" "completed"
 # onboarding, then the visible Settings button must reopen exactly one sheet.
 launch_app 1
 press_button "Run Setup Again" "セットアップを再実行"
-press_button "Try Suisui now" "今すぐSuisuiを試す"
+press_button "Try with a Sample" "見本で試す"
 wait_sql_value "SELECT count(*) FROM projects WHERE source_command='onboarding-sample';" "1"
 wait_sql_value "SELECT count(*) FROM tasks WHERE source_command='onboarding-sample';" "6"
 wait_sql_value "SELECT status FROM tasks WHERE id=$first_lesson_id;" "completed"
 
 launch_app 1
 press_button "Run Setup Again" "セットアップを再実行"
-press_button "Skip Setup" "セットアップをスキップ"
+press_button "Set Up Later" "あとで設定"
 wait_sql_value "SELECT count(*) FROM projects WHERE source_command='onboarding-sample';" "1"
 wait_sql_value "SELECT count(*) FROM tasks WHERE source_command='onboarding-sample';" "6"
 wait_sql_value "SELECT status FROM tasks WHERE id=$first_lesson_id;" "completed"

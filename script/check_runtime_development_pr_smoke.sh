@@ -370,6 +370,7 @@ launch_app_for_development_detail() {
   # the seeded task selection and reveal the project automation controls via
   # the same header button before each project-detail runtime step.
   pressButtonContainingBounded "project-header-open-inspector"
+  openProjectDeveloperTools
   revealProjectAutomationControls
 }
 
@@ -663,6 +664,13 @@ APPLESCRIPT
     wait_for_visible_windows >/dev/null 2>&1 || true
     sleep 1
   done
+}
+
+# Folder access and Git automation stay folded at the end of the project
+# inspector so everyday editing is short. Open them the way a user does.
+openProjectDeveloperTools() {
+  waitForAXMarkerContaining "project-inspector-developer-toggle"
+  pressButtonContainingBounded "project-inspector-developer-toggle"
 }
 
 revealProjectAutomationControls() {
@@ -1228,6 +1236,7 @@ WHERE id=$seed_project_id;
   # before exercising the directory picker.
   pressButtonContainingBounded "project-header-open-inspector"
   waitForAXMarkerContaining "project-inspector"
+  openProjectDeveloperTools
   waitForAXSubtreeMarkerContaining "project-workspace-current" "Not set"
   chooseRuntimeProjectWorkspaceViaOpenPanel "$UI_WORKSPACE"
   waitForSQLiteValue \

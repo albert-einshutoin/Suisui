@@ -164,6 +164,13 @@ ax_set_text() {
   done
 }
 
+# Command-J also closes the conversation, so it is posted once; the caller's
+# marker wait is what proves it opened.
+ax_open_conversation() {
+  ax_process_matches_identity "$app_pid" "$APP_BINARY" "$app_identity" || return 1
+  /usr/bin/swift "$ROOT_DIR/script/ui_evidence_ax_keyboard_shortcut.swift" "$app_pid" 38 "command" >/dev/null 2>&1
+}
+
 ax_press() {
   local identifier="$1"
   local deadline=$((SECONDS + TIMEOUT_SECONDS))
@@ -257,11 +264,11 @@ run_all() {
   write_witness "fixed_fixture_seed" "fixture_project_id=$PROJECT_ID" "fixture_project_title=$PROJECT_TITLE" "fixture_task_one_id=$TASK_ONE_ID" "fixture_task_one_title=$TASK_ONE_TITLE" "fixture_task_two_id=$TASK_TWO_ID" "fixture_task_two_title=$TASK_TWO_TITLE"
 
   # Do not use the evidence-only direct Voice window: it bypasses ScopeBridge.
-  # The toolbar action is the normal Project Board route and carries the
+  # Command-J over the project is the normal Project Board route and carries the
   # selected project/task into the persisted conversation session.
   launch_owned_app "project:$PROJECT_ID" "$TASK_TWO_ID" "0" || fail "normal_product_route" "launch" "normal_route_launch_failed"
   wait_for_marker "project-board-detail" || fail "normal_product_route" "ax" "project_board_marker_missing"
-  ax_press "sidebar-destination-secretary" || fail "normal_product_route" "ax" "secretary_control_missing"
+  ax_open_conversation || fail "normal_product_route" "ax" "secretary_control_missing"
   wait_for_marker "voice-conversation-workspace" || fail "normal_product_route" "ax" "voice_workspace_marker_missing"
   write_witness "normal_product_route" "project_board_ax=visible" "voice_command_ax=visible"
   session_id="$("$SQLITE3" -readonly -noheader "$DATABASE_PATH" "SELECT id FROM voice_task_conversation_sessions ORDER BY updated_at DESC LIMIT 1;" | tr -d '\r')"
@@ -281,7 +288,6 @@ run_all() {
   ax_set_text "voice-conversation-input" "$DUE_DATE" || fail "clarification" "ax" "clarification_input_missing"
   ax_press "voice-conversation-submit-clarification" || fail "clarification" "ax" "clarification_submit_missing"
   write_witness "clarification" "clarification_count=1"
-  ax_press "voice-conversation-understanding-disclosure" || fail "proposal" "ax" "understanding_disclosure_missing"
   wait_for_marker "voice-conversation-proposal" || fail "proposal" "plan" "proposal_missing"
   wait_for_marker "voice-conversation-queue-handoff" || fail "proposal" "plan" "review_queue_handoff_missing"
   write_witness "proposal" "proposal_due_date=$DUE_DATE" "proposal_priority=high"
@@ -309,7 +315,7 @@ run_all() {
   terminate_owned_app
   launch_owned_app "project:$PROJECT_ID" "$TASK_TWO_ID" "0" || fail "restart" "launch" "owned_restart_failed"
   wait_for_marker "project-board-detail" || fail "restart" "ax" "project_board_marker_missing"
-  ax_press "sidebar-destination-secretary" || fail "restart" "ax" "secretary_control_missing"
+  ax_open_conversation || fail "restart" "ax" "secretary_control_missing"
   wait_for_marker "voice-conversation-workspace" || fail "restart" "window" "voice_workspace_not_restored"
   write_witness "restart" "app_restarted=true"
   local resumed resume_summary resume_summary_sha256

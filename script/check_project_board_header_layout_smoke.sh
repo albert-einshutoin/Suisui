@@ -160,7 +160,7 @@ on run argv
     tell item 1 of matchingProcesses
       set frontmost to true
       repeat with candidateWindow in windows
-        if my containsIdentifier(candidateWindow, "project-board-sidebar-toggle", 0) and my containsIdentifier(candidateWindow, "project-board-integrations-menu", 0) then
+        if my containsIdentifier(candidateWindow, "project-board-places", 0) and my containsIdentifier(candidateWindow, "project-board-more-menu", 0) then
           try
             perform action "AXRaise" of candidateWindow
           end try
@@ -354,7 +354,7 @@ launch_header_layout_candidate() {
   activate_app
   wait_for_visible_windows
   wait_for_project_detail_visible
-  ensure_sidebar_visible
+  wait_for_toolbar_buttons "launch" "project-board-places" "project-board-more-menu"
 }
 
 launch_runtime_crud_recovery_candidate() {
@@ -389,17 +389,17 @@ assert_single_native_toolbar() {
 resize_window_below_minimum() {
   local deadline initial_id initial_stamp positive_id positive_frame positive_stamp status=0
   local attempt requested_width positive_ready=0 transition_ready
-  # Start at a different supported width so an unsupported no-op at 960 cannot
+  # Start at a different supported width so an unsupported no-op at 640 cannot
   # pass. Every requested transition requires the same window and fresh content.
   # One attempt owns one window ID for the entire sequence. Hydration or frame
   # drift invalidates that attempt; the bounded retry restages both widths.
   for attempt in 1 2; do
     read_window_metadata
     initial_id="$window_id"
-    for requested_width in 1024 960; do
+    for requested_width in 1024 640; do
       read_window_metadata
       [[ "$window_id" == "$initial_id" ]] || break
-      if [[ "$requested_width" -eq 960 && "$window_width $window_height" != "1024 760" ]]; then
+      if [[ "$requested_width" -eq 640 && "$window_width $window_height" != "1024 760" ]]; then
         break
       fi
       if [[ "$requested_width" -eq 1024 && "$window_width $window_height" == "1024 760" ]]; then
@@ -433,7 +433,7 @@ resize_window_below_minimum() {
         sleep 0.1
       done
       [[ "$transition_ready" -eq 1 ]] || break
-      if [[ "$requested_width" -eq 960 ]]; then
+      if [[ "$requested_width" -eq 640 ]]; then
         assert_window_respects_minimum "$initial_id"
         positive_ready=1
         break 2
@@ -441,7 +441,7 @@ resize_window_below_minimum() {
     done
   done
   if [[ "$positive_ready" -ne 1 ]]; then
-    echo "BLOCKER: supported 960x760 resize did not produce fresh frame/content evidence" >&2
+    echo "BLOCKER: supported 640x760 resize did not produce fresh frame/content evidence" >&2
     return 1
   fi
   positive_id="$initial_id"
@@ -450,7 +450,7 @@ resize_window_below_minimum() {
   status=0
   run_bounded_ax_tool "$OUTPUT_DIR/ax_resize_window" \
     "$app_pid" "$window_x" "$window_y" "$window_width" "$window_height" \
-    700 500 120 160 || status=$?
+    560 480 120 160 || status=$?
   if [[ "$status" -ne 0 && "$status" -ne 3 ]]; then
     echo "BLOCKER: negative resize failed with unexpected AX helper status $status" >&2
     return 1
@@ -483,8 +483,8 @@ assert_window_respects_minimum() {
     return 1
   fi
   read -r content_width content_height < <("$OUTPUT_DIR/window_content_size" "$CONTENT_SIZE_FILE")
-  if [[ "$window_width" -ne 960 || "$content_width" -ne 960 || "$content_height" -lt 572 ]]; then
-    echo "BLOCKER: minimum-width window violated the 960x572 content floor: ${content_width}x${content_height}" >&2
+  if [[ "$window_width" -ne 640 || "$content_width" -ne 640 || "$content_height" -lt 520 ]]; then
+    echo "BLOCKER: minimum-width window violated the 640x520 content floor: ${content_width}x${content_height}" >&2
     return 1
   fi
   printf 'OK: minimum-width toolbar content is %sx%s (outer %sx%s)\n' \
@@ -494,7 +494,7 @@ assert_window_respects_minimum() {
 assert_utility_menu_items_reachable() {
   local automation_title="$1"
   local localized_automation_title="$2"
-  click_first_ax_identifier "project-board-integrations-menu"
+  click_first_ax_identifier "project-board-more-menu"
   local state
   state="$(run_bounded_ax_tool "$OUTPUT_DIR/ax_press_element" "$app_pid" --menu-item-state \
     "$automation_title" "$localized_automation_title")" || return 1
@@ -504,7 +504,7 @@ assert_utility_menu_items_reachable() {
 }
 
 open_utilities_menu() {
-  click_first_ax_identifier "project-board-integrations-menu"
+  click_first_ax_identifier "project-board-more-menu"
 }
 
 press_menu_identifier() {
@@ -628,12 +628,11 @@ press_ax_button() {
   done
 }
 
-exercise_sidebar_entrypoints() {
-  ensure_sidebar_visible
-  press_ax_button "sidebar-open-search"
+exercise_search_and_conversation_entrypoints() {
+  press_ax_button "project-board-search"
   wait_for_process_ax_identifier "command-palette-input" "present"
-  # Search is an overlay and Secretary is an in-board route. Exercise their
-  # dismissal/navigation without restarting the process between user actions.
+  # Search is an overlay and the conversation is a panel. Exercise opening and
+  # closing both without restarting the process between user actions.
   activate_app
   /usr/bin/osascript - "$app_pid" <<'APPLESCRIPT' >/dev/null
 on run argv
@@ -645,29 +644,18 @@ on run argv
 end run
 APPLESCRIPT
   wait_for_process_ax_identifier "command-palette-input" "absent"
-  press_ax_button "sidebar-destination-secretary"
+  press_keyboard_shortcut 38 "command"
   wait_for_process_ax_identifier "voice-conversation-workspace" "present"
-  printf "OK: sidebar Search and Secretary opened their destination surfaces\n"
-
+  press_ax_button "conversation-close"
+  wait_for_process_ax_identifier "voice-conversation-workspace" "absent"
+  printf "OK: Search and the conversation opened and closed in place\n"
 }
 
 exercise_settings_utility() {
-  ensure_sidebar_visible
-  press_ax_button "sidebar-action-settings"
+  open_utilities_menu
+  press_menu_identifier "project-board-open-settings"
   wait_for_process_ax_identifier "settings-status-overview" "present"
-  printf "OK: sidebar Settings opened the in-board Settings workspace\n"
-}
-
-ensure_sidebar_visible() {
-  # A failed frame probe is unknown, not proof that the sidebar is hidden.
-  # Reuse the bounded owned-window probe before deciding whether to toggle.
-  wait_for_toolbar_buttons "sidebar-visibility" \
-    "project-board-sidebar-toggle" "project-board-integrations-menu" || return 1
-  if awk -F $'\t' '$1 == "project-board-sidebar" { found = 1 } END { exit(found ? 0 : 1) }' "$button_state_file"; then
-    return 0
-  fi
-  click_sidebar_toggle
-  wait_for_ax_identifier_present "project-board-sidebar"
+  printf "OK: More menu Settings opened the in-board Settings workspace\n"
 }
 
 press_keyboard_shortcut() {
@@ -681,6 +669,7 @@ press_keyboard_shortcut() {
     19) command_character="2" ;;
     20) command_character="3" ;;
     21) command_character="4" ;;
+    38) command_character="J" ;;
     40) command_character="K" ;;
     43) command_character="," ;;
     *) echo "unsupported shortcut key code: $key_code" >&2; return 2 ;;
@@ -728,26 +717,25 @@ APPLESCRIPT
 }
 
 # Utility windows can remain in SwiftUI's scene list after AX close. Keep the
-# keyboard contract independent from the preceding sidebar/voice contract.
+# keyboard contract independent from the preceding toolbar/conversation contract.
 exercise_keyboard_entrypoints() {
   launch_header_layout_candidate
   wait_for_project_detail_visible
-  click_sidebar_toggle
-  wait_for_ax_identifier_absent "project-board-sidebar"
 
   press_keyboard_shortcut 40 "command"
   wait_for_process_ax_identifier "command-palette-input" "present"
   press_keyboard_shortcut 18 "command"
-  wait_for_process_ax_identifier "voice-conversation-workspace" "present"
-  press_keyboard_shortcut 19 "command" "skip-board-focus"
   wait_for_process_ax_identifier "today-workflow" "present"
-  wait_for_process_ax_identifier "voice-conversation-workspace" "absent"
-  press_keyboard_shortcut 21 "command" "skip-board-focus"
+  press_keyboard_shortcut 19 "command" "skip-board-focus"
   wait_for_process_ax_identifier "schedule-workflow" "present"
   wait_for_process_ax_identifier "today-workflow" "absent"
+  press_keyboard_shortcut 38 "command" "skip-board-focus"
+  wait_for_process_ax_identifier "voice-conversation-workspace" "present"
+  press_keyboard_shortcut 38 "command" "skip-board-focus"
+  wait_for_process_ax_identifier "voice-conversation-workspace" "absent"
   press_keyboard_shortcut 43 "command" "skip-board-focus"
   wait_for_process_ax_identifier "settings-status-overview" "present"
-  printf "OK: hidden-sidebar keyboard shortcuts opened Secretary, Today, Schedule, and Settings\n"
+  printf "OK: keyboard shortcuts opened Today, Schedule, the conversation, and Settings\n"
 }
 
 exercise_runtime_crud_recovery_entrypoints() {
@@ -815,7 +803,7 @@ on clickFirstMatching(uiElement)
     try
       set identifierValue to value of attribute "AXIdentifier" of uiElement
     end try
-    if identifierValue starts with "project-sidebar-row-" or identifierValue starts with "projects-portfolio-open-" then
+    if identifierValue starts with "projects-portfolio-open-" then
       try
         perform action "AXPress" of uiElement
       end try
@@ -938,7 +926,7 @@ capture_window() {
 assert_primary_ax_frames_are_nonzero() {
   local frame_file="$OUTPUT_DIR/screenshot-primary-frames.tsv"
   toolbar_items_deduplicated >"$frame_file"
-  for identifier in project-board-sidebar-toggle project-board-sidebar project-board-detail; do
+  for identifier in project-board-places project-board-more-menu project-board-detail; do
     if ! awk -F $'\t' -v wanted="$identifier" '
       $1 == wanted && $4 + 0 > 0 && $5 + 0 > 0 { found = 1 }
       END { exit(found ? 0 : 1) }
@@ -1028,7 +1016,7 @@ assert_semantic_regions_have_visible_variance() {
   local screenshot_path="$1"
   # These regions are expected to contain visible controls or seeded task
   # content even when the remainder of the dark board canvas is intentionally empty.
-  assert_ax_region_has_visible_variance "$screenshot_path" "project-header-add-task"
+  assert_ax_region_has_visible_variance "$screenshot_path" "project-board-add-task"
   assert_ax_region_has_visible_variance "$screenshot_path" "task-card-open-details"
 }
 
@@ -1072,7 +1060,7 @@ wait_for_toolbar_buttons() {
   shift
   local required_identifiers=("$@")
   if [[ "${#required_identifiers[@]}" -eq 0 ]]; then
-    required_identifiers=("project-board-sidebar-toggle" "project-board-inspector-toggle" "project-board-integrations-menu")
+    required_identifiers=("project-board-places" "project-board-inspector-toggle" "project-board-more-menu")
   fi
   local deadline=$((SECONDS + TIMEOUT_SECONDS))
   button_state_file="$OUTPUT_DIR/toolbar-${label}.tsv"
@@ -1101,23 +1089,25 @@ wait_for_toolbar_buttons() {
 assert_action_buttons_are_trailing() {
   local label="$1"
   local deadline=$((SECONDS + TIMEOUT_SECONDS))
-  local sidebar_x inspector_x utilities_x utilities_width window_right
+  local places_x places_width inspector_x utilities_x utilities_width window_right
 
   while true; do
     wait_for_window_metadata
     wait_for_toolbar_buttons "$label"
 
-    assert_button_present "project-board-sidebar-toggle"
+    assert_button_present "project-board-places"
     assert_button_present "project-board-inspector-toggle"
-    assert_button_present "project-board-integrations-menu"
+    assert_button_present "project-board-more-menu"
 
-    sidebar_x="$(button_x "project-board-sidebar-toggle")"
+    places_x="$(button_x "project-board-places")"
+    places_width="$(button_width "project-board-places")"
     inspector_x="$(button_x "project-board-inspector-toggle")"
-    utilities_x="$(button_x "project-board-integrations-menu")"
-    utilities_width="$(button_width "project-board-integrations-menu")"
+    utilities_x="$(button_x "project-board-more-menu")"
+    utilities_width="$(button_width "project-board-more-menu")"
     window_right=$((window_x + window_width))
 
-    if (( sidebar_x < inspector_x &&
+    if (( window_x <= places_x &&
+          places_x + places_width <= inspector_x &&
           inspector_x < utilities_x &&
           utilities_x + utilities_width <= window_right )); then
       printf "OK: native toolbar actions fit without overlap for %s\n" "$label"
@@ -1137,9 +1127,9 @@ assert_action_buttons_are_trailing() {
 
 toolbar_position_signature() {
   awk -F $'\t' '
-    $1 == "project-board-sidebar-toggle" ||
+    $1 == "project-board-places" ||
     $1 == "project-board-inspector-toggle" ||
-    $1 == "project-board-integrations-menu" {
+    $1 == "project-board-more-menu" {
       print $1 ":" $2 ":" $3 ":" $4 ":" $5
     }
   ' "$1"
@@ -1273,15 +1263,6 @@ click_terminal_close() {
   click_first_ax_identifier "embedded-terminal-close"
 }
 
-click_project_sidebar_row() {
-  local project_id="$1"
-  click_ax_identifier_center "project-sidebar-row-$project_id"
-}
-
-click_sidebar_toggle() {
-  press_ax_button "project-board-sidebar-toggle"
-}
-
 click_project_display_mode() {
   local mode="$1"
   local target_identifier fallback_identifier
@@ -1398,7 +1379,7 @@ launch_header_layout_candidate
 wait_for_project_detail_visible
 
 if [[ "${SUISUI_HEADER_LAYOUT_ENTRYPOINTS_ONLY:-0}" == "1" ]]; then
-  exercise_sidebar_entrypoints
+  exercise_search_and_conversation_entrypoints
   exercise_settings_utility
   exercise_runtime_crud_recovery_entrypoints
   exercise_keyboard_entrypoints
@@ -1407,8 +1388,8 @@ if [[ "${SUISUI_HEADER_LAYOUT_ENTRYPOINTS_ONLY:-0}" == "1" ]]; then
 fi
 
 assert_single_native_toolbar
-capture_window "sidebar-visible"
-assert_action_buttons_are_trailing "sidebar-visible"
+capture_window "default-width"
+assert_action_buttons_are_trailing "default-width"
 
 resize_window_below_minimum
 wait_for_visible_windows
@@ -1417,7 +1398,7 @@ assert_action_buttons_are_trailing "minimum-width"
 capture_window "minimum-width"
 assert_utility_menu_items_reachable "Review Task Automation" "タスク自動化を確認"
 exercise_toolbar_utilities
-exercise_sidebar_entrypoints
+exercise_search_and_conversation_entrypoints
 exercise_settings_utility
 
 launch_header_layout_candidate "japanese"
@@ -1430,7 +1411,7 @@ assert_action_buttons_are_trailing "minimum-width-japanese"
 capture_window "minimum-width-japanese"
 assert_utility_menu_items_reachable "Review Task Automation" "タスク自動化を確認"
 exercise_toolbar_utilities
-exercise_sidebar_entrypoints
+exercise_search_and_conversation_entrypoints
 exercise_settings_utility
 
 exercise_runtime_crud_recovery_entrypoints

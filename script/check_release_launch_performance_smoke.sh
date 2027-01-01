@@ -42,8 +42,10 @@ APP_STDERR_DIAGNOSTIC_FILE="$OUTPUT_DIR/app-stderr-sanitized.log"
 APP_UNIFIED_DIAGNOSTIC_FILE="$OUTPUT_DIR/app-unified-log-sanitized.log"
 AX_HELPERS="${AX_HELPERS:-$ROOT_DIR/script/ui_accessibility_smoke_helpers.sh}"
 AX_PRESS_ELEMENT_HELPER="${AX_PRESS_ELEMENT_HELPER:-$ROOT_DIR/script/ui_evidence_ax_press_element.swift}"
+AX_KEYBOARD_SHORTCUT_HELPER="${AX_KEYBOARD_SHORTCUT_HELPER:-$ROOT_DIR/script/ui_evidence_ax_keyboard_shortcut.swift}"
 AX_MARKER_HELPER="${AX_MARKER_HELPER:-$ROOT_DIR/script/ui_evidence_ax_marker_check.swift}"
 AX_PRESS_ELEMENT_HELPER_EXECUTABLE="$OUTPUT_DIR/ui-evidence-ax-press-element.$$"
+AX_KEYBOARD_SHORTCUT_HELPER_EXECUTABLE="$OUTPUT_DIR/ui-evidence-ax-keyboard-shortcut.$$"
 AX_MARKER_HELPER_EXECUTABLE="$OUTPUT_DIR/ui-evidence-ax-marker-checker.$$"
 SUISUI_PERFORMANCE_PROFILE="${SUISUI_PERFORMANCE_PROFILE:-release}"
 SUISUI_PERFORMANCE_USE_PREBUILT_APP="${SUISUI_PERFORMANCE_USE_PREBUILT_APP:-0}"
@@ -373,7 +375,7 @@ terminate_app() {
 cleanup() {
   terminate_app || true
   finish_app_stderr_capture || true
-  rm -f "$AX_PRESS_ELEMENT_HELPER_EXECUTABLE" "$AX_MARKER_HELPER_EXECUTABLE"
+  rm -f "$AX_PRESS_ELEMENT_HELPER_EXECUTABLE" "$AX_MARKER_HELPER_EXECUTABLE" "$AX_KEYBOARD_SHORTCUT_HELPER_EXECUTABLE"
 }
 
 prepare_ax_helpers() {
@@ -381,6 +383,7 @@ prepare_ax_helpers() {
   # so destination samples start with a ready AX selector and marker checker.
   /usr/bin/swiftc "$AX_PRESS_ELEMENT_HELPER" -o "$AX_PRESS_ELEMENT_HELPER_EXECUTABLE"
   /usr/bin/swiftc "$AX_MARKER_HELPER" -o "$AX_MARKER_HELPER_EXECUTABLE"
+  /usr/bin/swiftc "$AX_KEYBOARD_SHORTCUT_HELPER" -o "$AX_KEYBOARD_SHORTCUT_HELPER_EXECUTABLE"
 }
 
 activate_app() {
@@ -802,7 +805,7 @@ measure_cold_launch_sample() {
   # AX markers remain mandatory proof that the app-owned readiness milestones
   # correspond to real, operable UI rather than optimistic instrumentation.
   wait_for_visible_window
-  wait_for_marker "project-board-sidebar-toggle"
+  wait_for_marker "project-board-more-menu"
   wait_for_marker "voice-conversation-workspace"
 
   visible_elapsed_ms=$((visible_window_ms - launch_start_ms))
@@ -820,6 +823,27 @@ measure_cold_launch_sample() {
   record_elapsed_sample "cold-launch-today-ready-sample-$sample_index" "$today_ready_elapsed_ms"
 }
 
+measure_shortcut_destination() {
+  local label="$1"
+  local sample_index="$2"
+  local key_code="$3"
+  local marker="$4"
+  local start_ms end_ms
+  if ! ax_process_matches_identity "$APP_PID" "$APP_BINARY" "$APP_IDENTITY"; then
+    capture_current_app_failure_diagnostics
+    ax_emit_failure_category "launch" "performance-owned-identity-changed"
+    return 1
+  fi
+  start_ms="$(now_ms)"
+  # Posted once: Command-J also closes the conversation, so a retry could undo
+  # the very state being measured. A lost shortcut fails at the marker below.
+  "$AX_KEYBOARD_SHORTCUT_HELPER_EXECUTABLE" "$APP_PID" "$key_code" "command" >/dev/null
+  wait_for_marker "$marker"
+  end_ms="$(now_ms)"
+  LAST_DESTINATION_ELAPSED_MS=$((end_ms - start_ms))
+  record_elapsed_sample "$label-sample-$sample_index" "$LAST_DESTINATION_ELAPSED_MS"
+}
+
 measure_destination() {
   local label="$1"
   local sample_index="$2"
@@ -828,7 +852,7 @@ measure_destination() {
   local marker="$5"
   local start_ms end_ms
   start_ms="$(now_ms)"
-  # SwiftUI can briefly rebuild the sidebar AX subtree after the preceding
+  # SwiftUI can briefly rebuild the navigation AX subtree after the preceding
   # destination settles. Retry the same owned-PID press within the existing
   # deadline so transient AX absence is not misclassified as a product marker
   # regression; the helper still fails closed when the control stays missing.
@@ -912,10 +936,13 @@ record_elapsed_sample "cold-launch-today-ready" "$median_today_ready_ms"
 # foreground window without charging automation setup to launch latency.
 activate_app
 # SwiftUI may publish the workflow marker before rebuilding the selectable
-# sidebar subtree after activation. Resolve the stable sidebar marker outside
+# places after activation. Resolve the stable places marker outside
 # the measured destination samples so AX setup latency cannot be mistaken for
 # a product navigation regression.
-wait_for_marker "project-board-sidebar"
+wait_for_marker "project-board-places"
+# The measured launch opens with the conversation beside the work. Close it so
+# the first conversation sample measures an opening, not a panel already there.
+click_destination_until_available "conversation-close" "Close conversation"
 DESTINATION_SECRETARY_SAMPLES=()
 DESTINATION_SCHEDULE_SAMPLES=()
 DESTINATION_ASSISTANT_QUEUE_SAMPLES=()
@@ -926,14 +953,17 @@ LAST_DESTINATION_ELAPSED_MS=""
 # destination. This preserves the product route under test while median
 # enforcement filters one contended hosted-runner transition.
 for sample_index in $(seq 1 "$DESTINATION_SAMPLE_COUNT"); do
-  measure_destination "destination-secretary" "$sample_index" "sidebar-destination-secretary" "Secretary" "voice-conversation-workspace"
-  DESTINATION_SECRETARY_SAMPLES+=("$LAST_DESTINATION_ELAPSED_MS")
-  measure_destination "destination-schedule" "$sample_index" "sidebar-destination-schedule" "Schedule" "schedule-workflow"
+  measure_destination "destination-schedule" "$sample_index" "place-schedule" "Schedule" "schedule-workflow"
   DESTINATION_SCHEDULE_SAMPLES+=("$LAST_DESTINATION_ELAPSED_MS")
-  measure_destination "destination-today" "$sample_index" "sidebar-destination-today" "Today" "today-workflow"
+  measure_destination "destination-today" "$sample_index" "place-today" "Today" "today-workflow"
   DESTINATION_TODAY_SAMPLES+=("$LAST_DESTINATION_ELAPSED_MS")
-  measure_destination "destination-assistant-queue" "$sample_index" "sidebar-destination-pending-actions" "Pending Actions" "assistant-queue-workflow"
+  # A closed menu publishes no items, so the deeper screen and the conversation
+  # are opened the other way people open them: Command-5 and Command-J.
+  measure_shortcut_destination "destination-assistant-queue" "$sample_index" 23 "assistant-queue-workflow"
   DESTINATION_ASSISTANT_QUEUE_SAMPLES+=("$LAST_DESTINATION_ELAPSED_MS")
+  measure_shortcut_destination "destination-secretary" "$sample_index" 38 "voice-conversation-workspace"
+  DESTINATION_SECRETARY_SAMPLES+=("$LAST_DESTINATION_ELAPSED_MS")
+  click_destination_until_available "conversation-close" "Close conversation"
 done
 
 median_destination_secretary_ms="$(median_elapsed_ms "${DESTINATION_SECRETARY_SAMPLES[@]}")"

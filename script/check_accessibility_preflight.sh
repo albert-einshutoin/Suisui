@@ -27,7 +27,7 @@ MIN_AX_BUTTONS=5
 MIN_AX_TEXT_FIELDS=1
 MIN_AX_STATIC_TEXTS=5
 REQUIRED_RUNTIME_CRUD_MARKERS=(
-  "project-header-add-task"
+  "project-board-add-task"
   "task-card-open-details"
   "task-status-move-"
   "task-inspector-apply-suggestion"
@@ -37,15 +37,15 @@ REQUIRED_RUNTIME_CRUD_MARKERS=(
   "task-inspector-delete"
 )
 REQUIRED_RUNTIME_FOCUS_MARKERS=(
-  "Primary navigation=>project-board-sidebar"
+  "Primary navigation=>project-board-places"
   "Project board detail=>project-board-detail"
   "Open task=>task-card-open-details"
-  "Inline Task Composer=>project-header-add-task"
+  "Inline Task Composer=>project-board-add-task"
   "Status controls=>task-status-move-controls"
   "Task inspector=>task-inspector"
 )
 REQUIRED_RUNTIME_BUTTON_A11Y_MARKERS=(
-  "project-header-add-task=>Add task"
+  "project-board-add-task=>Add task"
   "task-card-open-details=>Open task"
   "task-status-move-=>Move"
   "task-inspector-apply-suggestion=>Applies the local next-step suggestion"
@@ -55,27 +55,27 @@ REQUIRED_RUNTIME_BUTTON_A11Y_MARKERS=(
   "task-inspector-delete=>Deletes the selected task"
 )
 REQUIRED_RUNTIME_SCREEN_MARKERS=(
-  "Secretary sidebar=>sidebar-destination-secretary"
-  "Schedule sidebar=>sidebar-destination-schedule"
-  "Today sidebar=>sidebar-destination-today"
-  "Inbox sidebar=>sidebar-destination-inbox"
-  "Pending Actions sidebar=>sidebar-destination-pending-actions"
-  "Completed sidebar=>sidebar-destination-completed"
-  "Projects sidebar=>sidebar-destination-projects"
-  "Settings sidebar=>sidebar-action-settings"
+  "Today place=>place-today"
+  "Schedule place=>place-schedule"
+  "Projects place=>place-projects"
+  "Search=>project-board-search"
+  "Ask the assistant=>composer-ask"
+  # A closed menu has no children in the AX tree. The source anchors below cover
+  # Inbox, Pending Actions, Completed, Automation Activity, and Settings in it.
+  "More menu=>project-board-more-menu"
 )
 REQUIRED_RUNTIME_DESTRUCTIVE_CANCEL_MARKERS=(
   "Delete task cancel=>task-inspector-delete-confirmation-cancel"
 )
 
 REQUIRED_FUNCTIONAL_SURFACE_ANCHORS=(
-  "project-board::project-board-sidebar"
+  "project-board::project-board-places"
   "project-board::Primary navigation"
   "project-board::project-board-detail"
   "project-board::project-kanban-board"
   "project-board::project-board-show-archived"
   "project-board::project-board-add-project"
-  "project-board::project-header-add-task"
+  "project-board::project-board-add-task"
   "project-board::task-card-open-details"
   "project-board::task-status-move-controls"
   "project-board::task-status-move-"
@@ -127,11 +127,16 @@ REQUIRED_FUNCTIONAL_SURFACE_ANCHORS=(
   "project-board::project-artifact-path"
   "project-board::project-artifact-track"
   "project-board::project-artifact-remove-"
-  "project-board::sidebar-destination-"
+  "project-board::.accessibilityIdentifier(\"place-\\(place.rawValue)\")"
+  "project-board::.accessibilityIdentifier(\"project-board-open-\\(screen.rawValue)\")"
+  "project-board::project-board-open-settings"
+  "project-board::project-board-more-menu"
+  "project-board::project-board-search"
+  "project-board::composer-ask"
   "project-board::assistant-queue-open-activity"
   "project-board::inbox-quick-add-button"
   "project-board::workflow-task-row-"
-  "project-board::workflow-task-completion-"
+  "project-board::workflow-task-completion"
   "project-board::inbox-action-panel"
   "project-board::inbox-row-triage-summary-"
   "project-board::inbox-action-grid"
@@ -148,8 +153,8 @@ REQUIRED_FUNCTIONAL_SURFACE_ANCHORS=(
   "project-board::today-plan-summary"
   "project-board::today-primary-action"
   "project-board::today-rail-actions-menu"
-  "project-board::catch-up-workflow"
-  "project-board::catch-up-missed-review-panel"
+  "project-board::today-catch-up-section"
+  "project-board::today-decision-deck"
   "project-board::catch-up-missed-review-row-"
   "project-board::catch-up-missed-complete-"
   "project-board::catch-up-missed-reschedule-"
@@ -163,8 +168,8 @@ REQUIRED_FUNCTIONAL_SURFACE_ANCHORS=(
 )
 REQUIRED_SOURCE_OWNER_ASSERTIONS=(
   "Sources/SuisuiApp/SuisuiApp.swift::.keyboardShortcut(\",\", modifiers: [.command])"
-  # Command-1 through Command-7 are generated from the sidebar order, so the source has one line.
-  "Sources/SuisuiApp/SuisuiApp.swift::.keyboardShortcut(KeyEquivalent(Character(\"\\(index + 1)\")), modifiers: [.command])"
+  # Command-1 through Command-7 are generated from the places and the More menu, so the source has one line.
+  "Sources/SuisuiApp/SuisuiApp.swift::.keyboardShortcut(KeyEquivalent(Character(\"\\(digit)\")), modifiers: [.command])"
   "Sources/SuisuiApp/Views/MenuBarPanel.swift::.keyboardShortcut(.return, modifiers: [.command])"
 )
 
