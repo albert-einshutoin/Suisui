@@ -518,19 +518,32 @@ extension MeetingExtraction {
                 table = nil
             }
             for line in text.split(whereSeparator: CharacterSet.newlines.contains) {
-                if let colon = line.firstIndex(where: { $0 == ":" || $0 == "：" }),
+                // Check every column before accepting an inline field. Another labelled cell
+                // can invalidate an earlier observation even when the first field is malformed.
+                let cells = line.contains("\t") ? line.split(separator: "\t", omittingEmptySubsequences: false).map(trimmed) : []
+                let keys = cells.compactMap { cell in
+                    Measure(label: String(trimmed(cell.prefix { $0 != ":" && $0 != "：" })))
+                }
+                if keys.count <= 1, let colon = line.firstIndex(where: { $0 == ":" || $0 == "：" }),
                    let key = Measure(label: String(trimmed(line[..<colon]))) {
                     closeTable()
-                    let cells = line[line.index(after: colon)...].split(maxSplits: 2, whereSeparator: space)
-                    if cells.count == 2 {
-                        readings[key, default: MeasureReading()].add(key.canonical(cells[0], cells[1]),
-                                                                    location: span(cells[0], through: cells[1]))
+                    var parts = line[line.index(after: colon)...].split(maxSplits: 2, whereSeparator: space)
+                    // A compact value still needs the complete, case-sensitive unit and numeric grammar.
+                    if parts.count == 1, let token = parts.first,
+                       let boundary = token.firstIndex(where: CharacterSet.letters.contains),
+                       boundary != token.startIndex {
+                        parts = [token[..<boundary], token[boundary...]]
+                    }
+                    if parts.count == 2 {
+                        readings[key, default: MeasureReading()].add(key.canonical(parts[0], parts[1]),
+                                                                    location: span(parts[0], through: parts[1]))
                     } else {
                         unreadable([key], at: line)
                     }
                     continue
                 }
-                guard line.contains("\t") else {
+                guard !cells.isEmpty else {
+                    if let empty = Measure(label: String(trimmed(line))) { unreadable([empty], at: line) }
                     // A number immediately below a row may have lost its unit column.
                     // Keep the broken row as evidence and do not carry its header past the break.
                     if let previous = table, !previous.empty, adjacent(previous.last, line),
@@ -541,9 +554,7 @@ extension MeetingExtraction {
                     closeTable()
                     continue
                 }
-                // Check all labels even when the table is too wide to accept.
-                let cells = line.split(separator: "\t", omittingEmptySubsequences: false).map(trimmed)
-                let keys = cells.compactMap { Measure(label: String($0)) }
+                // Only exact header cells may establish a table.
                 if !keys.isEmpty, cells.count == keys.count * 2, Set(keys).count == keys.count,
                    keys.enumerated().allSatisfy({ i, key in
                        Measure(label: String(cells[2*i])) == key && key.accepts(header: String(cells[2*i+1]))

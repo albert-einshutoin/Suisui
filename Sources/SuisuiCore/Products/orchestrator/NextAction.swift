@@ -34,8 +34,7 @@ enum NextAction: ProductKernel {
         try ProductWire.require(output.intent == expected.intent && output.reason == expected.reason)
     }
 
-    /// The host binds condition IDs and evidence to one job, revision and snapshot.
-    /// A single confirmed receipt can finish v1, but cannot prove a multi-condition job.
+    /// For checks made in this call. Delayed results must use the observation overload.
     static func review(_ input: Input, required: [String], verified: [String],
                        conflicting: Bool) throws -> Output {
         try validateInput(input)
@@ -46,7 +45,8 @@ enum NextAction: ProductKernel {
             && verified.allSatisfy(ProductWire.identifier))
         let conditions = Set(required)
         let proofs = Set(verified)
-        try ProductWire.require(conditions.count == required.count && proofs.count == verified.count)
+        try ProductWire.require(conditions.count == required.count && proofs.count == verified.count
+            && Set(input.evidenceRefs).count == input.evidenceRefs.count)
         guard proofs.isSubset(of: conditions) else { throw ProductFailure.denied }
 
         var claim = input
@@ -59,6 +59,48 @@ enum NextAction: ProductKernel {
         claim.fulfilled = input.fulfilled && !conflicting && claim.coverage == "complete"
         if difference { claim.needsChoice = false }
         return try evaluate(claim)
+    }
+
+    /// Freeze the checks with the exact read that produced them. Never restamp on handoff.
+    struct Observation: Sendable {
+        let context: ProductContext
+        let targetRef, snapshotRef, formatRef, handoffRef: String
+        let observedAt: UInt64
+        let evidence: [(ref: String, version: String)]
+        let verified: [String]
+        let conflicting: Bool
+    }
+
+    /// The current host owns the budget, cancellation, approved format and handoff generation.
+    static func review(_ input: Input, required: [String], observation: Observation?,
+                       plan: Replan, context: ProductContext, formatRef: String?, handoffRef: String,
+                       at now: UInt64, resuming prior: Replan? = nil) throws -> Output {
+        var claim = try plan.bound(input, context: context, resuming: prior)
+        // Recovery uses only current control state, even when the old read is unavailable.
+        if claim.pendingOperation != nil || claim.cancelled {
+            claim.evidenceRefs = []
+            return try evaluate(claim)
+        }
+        try ProductWire.require(ProductWire.identifier(handoffRef) && (formatRef.map(ProductWire.identifier) ?? true))
+        if let read = observation {
+            try read.context.validate()
+            try ProductWire.require([read.targetRef, read.snapshotRef, read.formatRef, read.handoffRef]
+                .allSatisfy(ProductWire.identifier) && read.observedAt <= now)
+            guard read.context.scopeRef == context.scopeRef, read.context.workId == context.workId,
+                  read.targetRef == claim.targetRef else { throw ProductFailure.denied }
+            try ProductWire.bound(read.evidence.count <= 128)
+            try ProductWire.require(read.evidence.allSatisfy {
+                ProductWire.identifier($0.ref) && ProductWire.identifier($0.version)
+            })
+            if read.context.requestId == context.requestId, read.context.revision == context.revision,
+               read.snapshotRef == claim.snapshotRef, read.formatRef == formatRef, read.handoffRef == handoffRef,
+               read.evidence.map(\.ref) == claim.evidenceRefs {
+                let checked = try plan.checkEvidence(claim, at: now, observation: read).input
+                return try review(checked, required: required, verified: read.verified, conflicting: read.conflicting)
+            }
+        }
+        claim.evidenceRefs = []
+        return try review(claim, required: required, verified: [], conflicting: false)
     }
 
     /// One host-owned plan. Each bit names a node in this generation's topological order.
@@ -169,6 +211,11 @@ extension NextAction {
         // v1 tests one joint claim. An exploration round can retain individual current proofs.
         private func checked(_ original: Input, context: ProductContext, at now: UInt64,
                              resuming prior: Self?) throws -> (input: Input, usable: [String: Bool]?) {
+            let input = try bound(original, context: context, resuming: prior)
+            return try checkEvidence(input, at: now)
+        }
+
+        fileprivate func bound(_ original: Input, context: ProductContext, resuming prior: Self?) throws -> Input {
             try context.validate()
             try original.validate()
             var input = original
@@ -189,7 +236,13 @@ extension NextAction {
                 if let other = input.pendingOperation, other != unresolved { throw ProductFailure.denied }
                 input.pendingOperation = unresolved
             }
+            if !authorized { input.capabilities.removeAll() }
+            return input
+        }
 
+        fileprivate func checkEvidence(_ original: Input, at now: UInt64, observation: Observation? = nil) throws
+            -> (input: Input, usable: [String: Bool]?) {
+            var input = original
             try ProductWire.bound(requiredRefs.count <= 128)
             try ProductWire.require(requiredRefs.allSatisfy(ProductWire.identifier))
             if let indexedParents {
@@ -199,7 +252,12 @@ extension NextAction {
                 try ProductWire.bound(evidence.count <= 32)
                 try ImpactIndex.validate(parents: evidence.map(\.parents))
             }
-            // Scan once in topological order. Expiration can move the frontier with no version change.
+            let observedAt = observation?.observedAt ?? now
+            var versions = [String: String]()
+            for proof in observation?.evidence ?? [] {
+                try ProductWire.require(versions.updateValue(proof.version, forKey: proof.ref) == nil)
+            }
+            // Proofs and their parents must cover both the read and the decision.
             var stale: UInt32 = 0
             var remainingEdges = 512
             // Keep stale IDs too. A later row must not replace a failed proof with the same ID.
@@ -208,7 +266,8 @@ extension NextAction {
                 try ProductWire.require(ProductWire.identifier(row.ref)
                     && ProductWire.identifier(row.recorded) && (row.current.map(ProductWire.identifier) ?? true)
                     && row.validFrom < row.expiresAt)
-                var valid = row.current == row.recorded && row.validFrom <= now && now < row.expiresAt
+                var valid = row.current == row.recorded && row.validFrom <= observedAt && now < row.expiresAt
+                if observation != nil, let version = versions[row.ref], version != row.recorded { valid = false }
                 if let indexedParents {
                     try ProductWire.require(row.parents == 0)
                     let parents = indexedParents[node]
@@ -227,8 +286,8 @@ extension NextAction {
                 if !valid && indexedParents == nil { stale |= 1 << node }
             }
 
-            if !authorized { input.capabilities.removeAll() }
-            let covered = try window?.covers(snapshotRef, at: now) ?? true
+            let covered = (try window?.covers(snapshotRef, at: now) ?? true)
+                && (window?.observedThrough ?? 0) <= observedAt
             if !authorized || !complete || !covered || requiredRefs != input.evidenceRefs ||
                 ((input.fulfilled || input.hasCandidate) && requiredRefs.isEmpty) ||
                 !requiredRefs.allSatisfy({ usable[$0] == true }) {
@@ -544,9 +603,10 @@ extension NextAction.Replan {
                      criticalPath: path, minimumMs: minimum, cost: cost, waves: timeline.waves,
                      startsMs: timeline.starts, elapsedMs: timeline.elapsed)
         }
-        let check = try checked(original, context: context, at: now, resuming: prior)
-        if let op = check.input.pendingOperation { return result(.reconcile(op)) }
+        let control = try bound(original, context: context, resuming: prior)
+        if let op = control.pendingOperation { return result(.reconcile(op)) }
         if original.cancelled { return result(.cancelled) }
+        let check = try checkEvidence(control, at: now)
         guard procedure.goal == targetRef else { throw ProductFailure.denied }
         guard procedure.revision == revision else { throw ProductFailure.stale }
         let steps = procedure.steps
@@ -558,7 +618,7 @@ extension NextAction.Replan {
         try ProductWire.bound(limits.slots <= 32 && limits.resources.count <= 32 && awaiting.count <= 32)
         try ProductWire.require(limits.slots > 0 && limits.funds >= 0 && limits.reserve >= 0
             && limits.resources.allSatisfy(ProductWire.identifier) && Set(limits.resources).count == limits.resources.count)
-        guard let usable = check.usable else { return result(.incomplete) }
+        guard original.coverage == "complete", let usable = check.usable else { return result(.incomplete) }
         let recorded = Dictionary(uniqueKeysWithValues: evidence.map { ($0.ref, $0.recorded) })
         var changed: UInt32 = 0
         for (i, step) in steps.enumerated() {
@@ -574,7 +634,6 @@ extension NextAction.Replan {
             if original.needsChoice { return result(.waiting) }
             return try result(NextAction.evaluate(check.input).intent == "finish" ? .finish : .incomplete)
         }
-        guard original.coverage == "complete" else { return result(.incomplete) }
         for i in remaining {
             guard original.capabilities.contains(steps[i].action.capability) else { throw ProductFailure.denied }
             if let resource = steps[i].resource, !limits.resources.contains(resource) { return result(.resource) }

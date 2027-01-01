@@ -29,6 +29,13 @@ enum EvidenceQuery: ProductKernel {
         return output.coverage == "complete" && targets.isSubset(of: output.bindings.map(\.targetId))
     }
 
+    // The host reads the current source revision independently of any saved projection.
+    static func covers(_ input: Input, required: [String], currentRevision: String) throws -> Bool {
+        try ProductWire.require(ProductWire.identifier(currentRevision))
+        // A mismatch must not mask invalid history or malformed requirements.
+        return try covers(input, required: required) && input.sourceRevision == currentRevision
+    }
+
     // A single host-authorized snapshot. Only observation time may vary within this call.
     static func evaluatePair(_ input: Input, knownAt second: String) throws -> (Output, Output) {
         try pair(input, validAt: input.validAt, knownAt: second)

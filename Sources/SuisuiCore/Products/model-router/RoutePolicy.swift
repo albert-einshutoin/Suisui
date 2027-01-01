@@ -207,6 +207,13 @@ enum RoutePolicy: ProductKernel {
         }
     }
 
+    // Bind a saved snapshot to the policy independently resolved on the receiving device.
+    static func deterministic(_ input: Input, registered: [String], currentPolicyRef: String) throws -> Output {
+        try ProductWire.require(ProductWire.identifier(input.policyRef) && ProductWire.identifier(currentPolicyRef))
+        guard input.policyRef == currentPolicyRef else { throw ProductFailure.stale }
+        return try deterministic(input, registered: registered)
+    }
+
     // The host supplies only verified deterministic handlers for this task.
     // Keep every row for duplicate detection and ordered exclusion reporting.
     static func deterministic(_ input: Input, registered: [String]) throws -> Output {

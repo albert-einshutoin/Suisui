@@ -220,6 +220,18 @@ enum ResumePolicy: ProductKernel {
         try ProductWire.require(output == expected)
     }
 
+    /// Compare the same unresolved operation before resuming on another device.
+    /// The host separately checks work identity, revision and the consumption ledger.
+    static func validateHandoff(previous: State, restored: State) throws {
+        try previous.validate()
+        try restored.validate()
+        try ProductWire.require(previous.operationRef != nil && restored.operationRef != nil)
+        guard previous.operationRef == restored.operationRef, previous.state == restored.state,
+              previous.wakeAt == restored.wakeAt, restored.remainingSteps <= previous.remainingSteps else {
+            throw ProductFailure.stale
+        }
+    }
+
     // Replay one recorded kernel decision. A host edit starts a new segment.
     // Validate before equality: Swift equates some non-ASCII spellings of IDs.
     static func verifyRecordedStep(_ input: Input, after previous: State,

@@ -48,6 +48,15 @@ enum ExecutionCheck: ProductKernel {
         return try evaluate(restricted)
     }
 
+    /// Keep the business decision and the original attempts to reconcile together.
+    static func review(_ input: Input, context: ProductContext, ledger: Preflight, effect: EffectKey,
+                       history: EffectHistory, required: [String], verified: [String], conflict: Bool)
+        throws -> (output: Output, pending: [EffectHistory.Entry]) {
+        let checked = try ledger.prepare(input, context: context, effect: effect, history: history)
+        let output = try review(checked.input, required: required, verified: verified, conflict: conflict)
+        return (output, checked.pending)
+    }
+
     /// Host-normalized identity. A new delivery, approval or policy cannot erase an effect.
     struct EffectKey: Hashable, Sendable {
         let scopeRef, workId, causeRef, effectRef, targetRef, targetRevision: String
@@ -66,10 +75,65 @@ enum ExecutionCheck: ProductKernel {
             let state: Preflight.Attempt
         }
 
+        enum Origin: Sendable {
+            case ordinary
+            /// No surviving records on a known transfer means the outcome is unknown.
+            case resuming([Entry])
+        }
+
         let key: EffectKey
         let revision, observedAt, policyRef: String
         let authorized, complete: Bool
         let entries: [Entry]
+        var origin: Origin = .ordinary
+
+        fileprivate func matching(operationRef: String) throws -> [Entry] {
+            var keys: [String: EffectKey] = [:]
+            var positions: [String: [String: Int]] = [:]
+            var matches: [Entry] = []
+
+            func collect(_ rows: [Entry], transferring: Bool) throws {
+                var seen: [String: Set<String>] = [:]
+                for row in rows {
+                    try row.key.validate()
+                    let op = row.operationRef
+                    try ProductWire.require(ProductWire.identifier(op) && ProductWire.identifier(row.attemptRef))
+                    guard row.key.scopeRef == key.scopeRef, row.key.workId == key.workId else {
+                        throw ProductFailure.denied
+                    }
+                    if let known = keys[op], known != row.key { throw ProductFailure.denied }
+                    keys[op] = row.key
+                    try ProductWire.require(seen[op, default: []].insert(row.attemptRef).inserted)
+                    if transferring {
+                        guard row.key.causeRef == key.causeRef, row.key.effectRef == key.effectRef else {
+                            throw ProductFailure.denied
+                        }
+                    } else if row.key != key && positions[op] == nil {
+                        continue
+                    }
+
+                    if let index = positions[op]?[row.attemptRef] {
+                        // Only a receipt for this exact attempt can settle a lost response.
+                        let old = matches[index].state
+                        if row.state == .accepted || old == .confirmedAbsent || (old == .running && row.state == .unknown) {
+                            matches[index] = row
+                        }
+                    } else {
+                        positions[op, default: [:]][row.attemptRef] = matches.count
+                        matches.append(row)
+                    }
+                }
+            }
+
+            if case .resuming(let carried) = origin {
+                try ProductWire.bound(carried.count <= 128)
+                try collect(carried, transferring: true)
+            }
+            // A carried operation keeps its original target, even if the proposed target changed.
+            if keys[operationRef] == nil { keys[operationRef] = key }
+            try collect(entries, transferring: false)
+            return matches
+        }
     }
 
     /// Both copies come from the host: frozen at approval and independently resolved
@@ -177,23 +241,13 @@ enum ExecutionCheck: ProductKernel {
             guard history.revision == revision, history.observedAt == observedAt,
                   history.policyRef == original.policyRef else { throw ProductFailure.stale }
 
-            var matches: [EffectHistory.Entry] = []
-            // Conflicting keys make the lookup ambiguous, even for a sibling operation.
-            var seen: [String: (key: EffectKey, ids: Set<String>)] = [operationRef: (effect, [])]
-            for entry in history.entries {
-                try entry.key.validate()
-                try ProductWire.require(ProductWire.identifier(entry.operationRef)
-                                        && ProductWire.identifier(entry.attemptRef))
-                guard entry.key.scopeRef == scopeRef, entry.key.workId == workId else { throw ProductFailure.denied }
-                if let known = seen[entry.operationRef], known.key != entry.key { throw ProductFailure.denied }
-                let inserted = seen[entry.operationRef, default: (entry.key, [])].ids.insert(entry.attemptRef)
-                try ProductWire.require(inserted.inserted)
-                if entry.key == effect { matches.append(entry) }
-            }
+            let matches = try history.matching(operationRef: operationRef)
+            var covered = complete && history.complete
+            if case .resuming(let carried) = history.origin, carried.isEmpty { covered = false }
             // Only the status crosses operations. Never reuse an older operation's grant.
             let combined = Self(scopeRef: scopeRef, workId: workId, revision: revision,
                                 operationRef: operationRef, observedAt: observedAt,
-                                complete: complete && history.complete,
+                                complete: covered,
                                 attempts: attempts + matches.map(\.state), confirmedApproval: confirmedApproval)
             let input = try combined.prepare(original, context: context)
             return (input, matches.filter { $0.state == .running || $0.state == .unknown })

@@ -62,7 +62,8 @@ enum RunEvaluation: ProductKernel {
                                 && verified.allSatisfy(ProductWire.identifier))
         let plan = Set(required)
         let confirmed = Set(verified)
-        try ProductWire.require(plan.count == required.count && confirmed.isSubset(of: plan))
+        try ProductWire.require(plan.count == required.count && confirmed.count == verified.count
+                                && confirmed.isSubset(of: plan))
         // Always check the records, even when a missing condition or conflict prevents completion.
         let audit = try evaluate(input)
         return audit.verdict == "pass" && !conflict && confirmed == plan

@@ -289,6 +289,50 @@ extension SenseLintReviewCore {
         return observed.allSatisfy { $0 == expected } && Set(origins).count >= minimum
     }
 
+    /// One target field per document. The host identifies the field in a specific form version.
+    struct TargetDocument: Hashable, Sendable {
+        let source, role, field, revision, value: String
+
+        fileprivate func validate() throws {
+            try ProductWire.require([source, role, field, revision, value].allSatisfy(ProductWire.identifier))
+        }
+    }
+
+    /// Independent host record for this exact spelling and revision, never inferred from the reading.
+    struct TargetOriginal: Sendable {
+        let document: TargetDocument
+        let origin, authority, target: String
+    }
+
+    static func sameTarget(expected: String, observed: [TargetDocument], originals: [TargetOriginal],
+                           requiredRoles: [String], minimum: Int) throws -> Bool {
+        try ProductWire.bound(observed.count <= 128 && originals.count <= 128 && requiredRoles.count <= 128)
+        try ProductWire.require(!requiredRoles.isEmpty && requiredRoles.allSatisfy(ProductWire.identifier)
+            && Set(requiredRoles).count == requiredRoles.count)
+        for document in observed { try document.validate() }
+        var sources = Set<String>()
+        for original in originals {
+            try original.document.validate()
+            try ProductWire.require(ProductWire.identifier(original.authority)
+                && sources.insert(original.document.source).inserted)
+        }
+        guard try sameTarget(expected: expected, observed: originals.map(\.target),
+                             origins: originals.map(\.origin), minimum: minimum) else { return false }
+
+        // Redelivery is harmless only if the whole reading agrees. Never pick a winner by order.
+        let documents = originals.map(\.document)
+        guard Set(observed) == Set(documents), Set(documents.map(\.role)) == Set(requiredRoles),
+              Set(originals.map(\.authority)).count >= minimum else { return false }
+        var roots = [String: TargetOriginal]()
+        for original in originals {
+            if let prior = roots.updateValue(original, forKey: original.origin) {
+                guard prior.authority == original.authority, prior.document.role == original.document.role,
+                      prior.document.revision == original.document.revision else { return false }
+            }
+        }
+        return true
+    }
+
     struct Vocabulary: Codable, Sendable {
         struct Rule: Codable, Equatable, Sendable {
             let relation, targetType: String
