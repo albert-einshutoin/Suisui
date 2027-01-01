@@ -35,15 +35,19 @@ cd Suisui
 ./script/build_and_run.sh --verify
 ```
 
-初回起動後は、Secretaryで文章を入力するか話しかけます。提案された計画を確認し、必要なら修正してから承認してください。Scheduleでは予定を確認し、WorkではToday、Inbox、Projects、Smart Lists、Completed、Pending Actionsをまとめて扱えます。
+初回起動後は、Secretaryで文章を入力するか話しかけます。提案された計画を確認し、必要なら修正してから承認してください。「今日」では次にやることを、「確認待ち」では承認を待っている操作を確認できます。
 
 アプリの言語はmacOSの設定を引き継ぎます。アプリ内の「設定 > 外観 > 言語」から日本語または英語に固定することもできます。
 
 ## 画面の役割
 
 - **Secretary**: 文章や音声を受け取り、Action Planをレビューする入口
-- **Schedule**: 予定と時間軸を確認する場所
-- **Work**: Today、Inbox、Projects、Smart Lists、Completed、Pending Actionsをまとめて扱う場所
+- **今日**: 次にやることを確かめ、集中して進める場所
+- **受信箱**: 受け取ったものをタスク、プロジェクト、あとで、に分ける場所
+- **スケジュール**: 予定と時間軸を確認する場所
+- **確認待ち**: 提案された操作を承認、編集、却下、復旧する場所
+- **完了**: 終えた作業と実行の控えを確かめる場所
+- **プロジェクト**: 看板とスマートリストを開く場所
 - **設定**: AI、STT、TTS、連携、MCP、権限、表示、言語を整える場所
 
 ## 最初のワークフロー
@@ -75,7 +79,7 @@ cd Suisui
 
 - 音声または文章からAction Planを作る
 - 提案をレビューしてからプロジェクトやタスクへ反映する
-- Secretary、Schedule、Work、Settingsから仕事を整理する
+- 受け取りから確認、完了までを一つのサイドバーで進める
 - Apple Calendar、Reminders、Notificationsと権限の範囲で連携する
 - Markdown成果物を安全な保存先へ下書きする
 - 期限超過やフォローアップ候補を見つける

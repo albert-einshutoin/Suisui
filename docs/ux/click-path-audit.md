@@ -21,12 +21,12 @@
 
 | 画面 | 入口 | 現状 |
 | --- | --- | --- |
-| Project Board | 起動時のメインwindow、menu barの `Work` | Secretary、Schedule、Workの3面を入口にし、Work内で既存のworkflowを扱う主要画面。 |
+| Project Board | 起動時のメインwindow、menu barの `Open Today` | 一段のsidebarから全ての行き先を1クリックで開く主要画面。 |
 | Secretary | board sidebarの `Secretary`、menu barの `Secretary` | Capture → Interpret → Reviewの入口。既存のVoice/Queue経路へつながる。 |
 | Schedule | board sidebarの `Schedule`、menu barの `Schedule` | 予定の確認、ローカルdraft、承認後のCalendar handoffを扱う。 |
-| Work | board sidebarの `Work`、menu barの `Work` | Today、Inbox、Projects、Smart Lists、Completed、Pending Actionsをまとめて扱う。 |
+| Pending Actions | board sidebarの `Pending Actions`、menu barの `Pending` | 承認、却下、復旧を扱う。自動化の履歴もここから開く。 |
 | Settings | macOS app menuの `Settings...`、`Command+,`、macOS Settings scene | 先頭のStatus OverviewでAI Provider、MCP、Sync、Privacyを確認でき、続くSettings Overview Pro Value rowでSync/MCPの有料価値とFree/local-only/fail-closed境界が分かる。ThemeはSettings内のAppearance tabに集約する。 |
-| Work destinations | Work内の `Today` / `Inbox` / `Projects` / `Smart Lists` / `Completed` / `Pending Actions` | 旧workflowを既存store・executor・receipt経路のまま再利用し、一次ナビゲーションだけを集約する。 |
+| その他の行き先 | board sidebarの `Today` / `Inbox` / `Completed` / `All Projects` / 個別project / Smart Lists | 既存store・executor・receipt経路のまま、入口だけを一段にする。 |
 | Project Detail | sidebarの個別project row | 1Projectの実行管理としてOverview / Board / List、Task、Artifact、Timeline、Milestone、Local Suggestionsを扱う。 |
 | Onboarding | fresh launchのfirst-run sheet | 最初のCaptureを `Open as Draft in Secretary` でSecretary会話の入力欄へ渡す（送信と承認はユーザー操作）か、サンプルProjectをTodayで試せる。完了ボタンもSecretary会話を開く。AIとCalendarは任意設定で、Skipも可能。 |
 
@@ -36,13 +36,13 @@ Phase 14 product review maps each major user goal as `app launch -> entry point 
 
 | User goal | Access flow | Current reachability | Follow-up / PR |
 | --- | --- | --- | --- |
-| Project Board work | app launch -> Project Board -> `Work` -> `Projects` / project row -> Overview / Board / List -> inspector/details | Reachable. Work is the primary container; existing project operations remain unchanged. | Issue #616 |
-| Inbox triage | app launch -> `Work` -> `Inbox` -> capture or select item -> `Make Task` / `Make Project` / `Schedule Today` / `Review Later` -> optional Undo | Reachable. Runtime Inbox triage smoke covers mutation and undo path. | Existing runtime smoke |
-| Today planning | app launch -> `Work` -> `Today` -> Daily Planning Review / command area / review rail -> Focus / Schedule Block / Reminder Draft | Reachable. Runtime Today completion smoke covers Today rail, local schedule draft, reminder draft, and visible completion. | Existing runtime smoke |
+| Project Board work | app launch -> Project Board -> `All Projects` / project row -> Overview / Board / List -> inspector/details | Reachable. Existing project operations remain unchanged. | Issue #616 |
+| Inbox triage | app launch -> `Inbox` -> capture or select item -> `Make Task` / `Make Project` / `Schedule Today` / `Review Later` -> optional Undo | Reachable. Runtime Inbox triage smoke covers mutation and undo path. | Existing runtime smoke |
+| Today planning | app launch -> `Today` -> next-action card / command area / Daily Planning Review -> Focus / Schedule Block / Reminder Draft | Reachable. Runtime Today completion smoke covers Today rail, local schedule draft, reminder draft, and visible completion. | Existing runtime smoke |
 | Schedule Calendar apply | app launch -> `Schedule` -> `Generate Draft` -> `Queue Calendar Apply` -> Assistant Queue approval | Reachable. Schedule remains a top-level planning surface and Calendar writes stay approval-gated. | Issue #616 |
-| Completed recovery/follow-up | app launch -> `Work` -> `Completed` -> completed task row -> `Follow Up` / `Reopen` | Reachable through the Work hub; row/action behavior is unchanged. | Issue #616 |
+| Completed recovery/follow-up | app launch -> `Completed` -> completed task row -> `Follow Up` / `Reopen` | Reachable from the sidebar; the row menu holds both actions. | Issue #616 |
 | Settings Google Calendar destination | app launch -> `Settings...` / `Command+,` -> `Sync` -> Google Calendar save flow -> `Save Calendar` -> `Check Readiness` | Source identifiers existed, but runtime AX proof was unstable until the save-flow group and settings smoke were hardened. | #208 / PR #218 |
-| Secretary planning or capture | app launch -> `Secretary` -> record or type -> `Save to Inbox` / `Generate Plan` -> Work Inbox or Pending Actions review | Reachable; the surface name is consolidated while the existing capture and review handoff remains. | Issue #616 |
+| Secretary planning or capture | app launch -> `Secretary` -> record or type -> `Save to Inbox` / `Generate Plan` -> Inbox or Pending Actions review | Reachable; the surface name is consolidated while the existing capture and review handoff remains. | Issue #616 |
 | Onboarding first capture | first-run sheet -> type first capture -> `Open as Draft in Secretary` -> Secretary conversation composer (prefilled) -> `Send for review` | Reachable. Onboarding closes and the capture becomes the opening Secretary turn; nothing is saved or queued until the user sends it. `Open Secretary` on the finish step opens the same conversation. | #616 / PR #623 |
 | Core Value Loop proof | clean source checkout -> Inbox capture/triage -> `Secretary` conversation -> type request -> `Send for review` -> Schedule `Queue Calendar Apply` (result stays on Schedule) -> `Pending Actions` approve -> Calendar write + execution receipt | Reachable and fail-closed. Runtime stages use only normal product routes and prove no write before approval; the approval stage uses an in-memory Calendar, so the proof makes no external writes. The manifest stores source commit plus redacted stage status only. | #617 / PR #624 |
 | Launch readiness proof | developer/release -> `./script/build_and_run.sh --verify` -> Project Board visible-window proof | Required for release evidence, but default timeout could false-block cold SwiftUI launch. | #212 / PR #214 |
@@ -56,14 +56,14 @@ Historical Phase 14 evidence remains linked to the preserved workflow owners: #2
 | Settings Google Calendar save/readiness | Runtime Settings save path could hang or miss `settings-google-calendar-id-save`; duplicate generic Save Settings identifiers made AX targeting brittle. | source + runtime + security | Fixed in #208 / PR #218; `./script/check_runtime_settings_save_smoke.sh` proves isolated UserDefaults persistence without token or path leakage. |
 | Schedule apply after draft generation | `Queue Calendar Apply` was below the cockpit flow (#209 / PR #217), and the draft must remain local until the user reviews the proposed Calendar writes. | source + runtime schedule smoke + visual | Fixed in #209 / PR #217 and #615 / PR #622; queueing keeps the user on Schedule, shows the queued/applied/failed result with its reason and next step in every Schedule mode, and still routes Calendar writes through Pending Actions approval. |
 | Done row recovery actions | `Follow Up` and `Reopen` were functionally present but visually detached from the completed task row on wide layouts. | source + visual | Fixed in #210 / PR #215; actions are attached to each completed row. |
-| Secretary first-run path | Empty state must teach that users can record or type, then either save to Work Inbox or generate an approval-reviewed plan. | source + localization + visual + runtime AX | Issue #616 keeps the existing VoiceCaptureView flow under the Secretary surface; #617 / PR #624 adds `./script/check_runtime_secretary_conversation_review_smoke.sh` for typed `Send for review` with no write before approval. |
+| Secretary first-run path | Empty state must teach that users can record or type, then either save to Inbox or generate an approval-reviewed plan. | source + localization + visual + runtime AX | Issue #616 keeps the existing VoiceCaptureView flow under the Secretary surface; #617 / PR #624 adds `./script/check_runtime_secretary_conversation_review_smoke.sh` for typed `Send for review` with no write before approval. |
 | Launch visible-window verifier | `build_and_run.sh --verify` could report a false blocker before the Project Board window appeared on a cold SwiftUI launch. | source + runtime verifier + security | Fixed in #212 / PR #214; default verify timeout now covers cold launch recovery. |
 
 ## クリック数
 
 | 操作 | 導線 | クリック数 | 判定 | メモ |
 | --- | --- | ---: | --- | --- |
-| menu barからWorkを開く | menu bar icon -> `Work` | 2 | Pass | 通常起動ではSecretaryが最初に出る。Workは1クリックで既存workflowへ入れる。 |
+| menu barからTodayを開く | menu bar icon -> `Open Today` | 2 | Pass | 通常起動ではSecretaryが最初に出る。最近のprojectも同じ手数で直接開ける。 |
 | menu bar Quick Add | menu bar icon -> `Quick Add`入力 -> `Add` | 2 | Pass | menu bar Quick AddからInboxへ0画面遷移で実タスクを作れる。Project Boardを開かなくてもlocal DBへ保存し、Board/MenuBar summaryへ変更通知する。 |
 | Project作成 | sidebarの `Add Project` | 1 | Pass | 速い。作成直後にtitle編集が明確である状態は維持したい。 |
 | Project選択 | sidebar project row | 1 | Pass | ネイティブsidebar listで繰り返し操作に向いている。 |
@@ -71,14 +71,14 @@ Historical Phase 14 evidence remains linked to the preserved workflow owners: #2
 | Project artifact確認 | Project overview -> `Artifacts` section | 1-2 | Pass | SQLite `artifacts` のproject/task linkを表示し、未連携時はno tracked artifactsとして扱う。 |
 | Project artifact追加 | Project overview -> `Expected artifact path` -> `Track Artifact` | 2 | Pass | 絶対パスだけをexpected artifactとしてlocal SQLiteへ保存し、相対パスはworkspace未確定として保存しない。 |
 | Project artifact削除 | Project overview -> Artifact row `Remove artifact link` | 1 | Pass | 実ファイルは削除せず、local SQLiteのartifact linkだけを削除する。存在しないlinkはmock successにしない。 |
-| Inbox確認 | `Work` -> `Inbox` | 2 | Pass | Capture先が見える。選択中itemは右inspectorで編集できる。 |
-| Inbox voice detail | `Work` -> `Inbox` -> item row | 3 | Pass | Seeded voice memo metadata、transcript、interpretation summaryをInbox内で確認できる。 |
-| Inbox / Todayのrow完了toggle | `Work` -> workflow rowのcheckbox button | 2 | Pass | Inspectorを開かず、local SQLiteのTask statusをDone/Plannedへ実mutationする。 |
-| Inbox item分類 | `Work` -> `Inbox` -> item選択 -> `Make Task` / `Make Project` / `Schedule Today` / `Review Later` | 3 | Pass | 分類action自体は1クリック。選択済みなら即実行され、store mutationを通る。 |
-| Today確認 | `Work` -> `Today` | 2 | Pass | 今日以前の未完了task、期限内訳、local focus suggestion、time blockがproject横断で見える。 |
-| Projects overview確認 | `Work` -> `Projects` | 2 | Pass | Project portfolio overviewで進捗、リスク、期限、次アクションを横断確認できる。 |
+| Inbox確認 | sidebar `Inbox` | 1 | Pass | Capture先が見える。選択中itemは右inspectorで編集できる。 |
+| Inbox voice detail | sidebar `Inbox` -> item row | 2 | Pass | Seeded voice memo metadata、transcript、interpretation summaryをInbox内で確認できる。 |
+| Inbox / Todayのrow完了toggle | sidebar `Inbox` / `Today` -> rowのcheckbox button | 2 | Pass | Inspectorを開かず、local SQLiteのTask statusをDone/Plannedへ実mutationする。 |
+| Inbox item分類 | sidebar `Inbox` -> item選択 -> `Make Task` / `Make Project` / `Schedule Today` / `Review Later` | 3 | Pass | 分類action自体は1クリック。選択済みなら即実行され、store mutationを通る。 |
+| Today確認 | sidebar `Today` | 1 | Pass | 今日以前の未完了task、期限内訳、local focus suggestion、time blockがproject横断で見える。 |
+| Projects overview確認 | sidebar `All Projects` | 1 | Pass | Project portfolio overviewで進捗、リスク、期限、次アクションを横断確認できる。 |
 | Schedule確認 | sidebar `Schedule` | 1 | Pass | Unscheduled tasks、draft blocks、approval tokenをCalendar write前に確認できる。 |
-| Completed確認 | `Work` -> `Completed` | 2 | Pass | completed_at履歴、完了Project、最近の完了taskを確認できる。 |
+| Completed確認 | sidebar `Completed` | 1 | Pass | completed_at履歴、完了Project、最近の完了taskを確認できる。 |
 | 選択中ProjectにTask作成 | headerの `Add Task` -> 入力 -> `Add` | 2 | Pass | 目標達成。columnの `+` と空columnの追加導線も2クリック。 |
 | 別ProjectにTask作成 | sidebar project -> `Add Task` -> 入力 -> `Add` | 3 | Pass | 目的地変更があるため3操作だが、`Add Task` はOverview/HeaderからでもBoardへ切り替えてinline composerを即表示するため、押下後に入力欄を探す必要はない。Inbox capture用途はmenu bar Quick Addを使う。 |
 | Taskを隣のstatusへ移動 | cardのchevron left/right | 1 | Pass | 目標達成。ドラッグしないユーザーにも分かりやすい。 |
@@ -105,7 +105,7 @@ Historical Phase 14 evidence remains linked to the preserved workflow owners: #2
 | Pro価値確認 | Settings -> OverviewのPro Value rowを見る | 1 | Pass | Settings Overview Pro Value rowで、SyncとAdvanced MCP Executionの価値、Free/local-only、backend未構成、tools/call前のentitlement/policy/approval境界がタブ移動なしで分かる。 |
 | Free userでSync開始 | Settings -> `External Sync` toggle | 2 | Pass | network前にupgrade gateで止まる。Free stays local / no data leaves this Mac の境界もtoggle前に見える。 |
 | text commandからplan生成 | Secretary -> 入力 -> `Generate Plan` | 2 | Pass | 生成後にreview panelが同じ画面へ出る。 |
-| 録音からplan生成 | Secretary -> `Record` -> `Stop` -> `Generate Plan` | 4 | Watch | 音声captureとしては自然だが、Work Inboxへの保存またはPending Actions reviewへ続く。 |
+| 録音からplan生成 | Secretary -> `Record` -> `Stop` -> `Generate Plan` | 4 | Watch | 音声captureとしては自然だが、Inboxへの保存またはPending Actions reviewへ続く。 |
 | Review実行 | `Approve` -> `Execute` | 2 | Pass | write actionは承認必須。approval不要なら1クリックで実行できる。 |
 
 ## ギャップ
@@ -119,7 +119,7 @@ Historical Phase 14 evidence remains linked to the preserved workflow owners: #2
 | Inspector summaryはsource-levelで改善済み | Task / Project inspector はcompact summaryを先頭に追加済み。Taskはstatus/priority/due/project、Projectはstatus/open tasks/total tasks/artifactsを詳細Form前に表示し、右ペインを開いた直後の文脈把握を早くする。 | Done | Light/Dark/Systemスクリーンショットでsummary、編集field、danger actionが狭いinspector幅でも重ならないことを確認済み。 |
 | Settings詳細Formはtab分割済み | Settings詳細FormはOverview / Appearance / AI / MCP / Sync / Privacyのtabへ分割済み。Status OverviewはOverview、ThemeはAppearance、provider詳細はAI、MCP登録/権限/auditはMCP、同期はSync、通知/起動/WatcherはPrivacyに分けた。 | Done | `settings-appearance-light.png` / `settings-appearance-dark.png` とsource testでTheme pickerがSettings Appearanceに1箇所だけ存在し、Project Boardには重複Theme controlがないことを確認済み。 |
 | Settings Overview Pro Value rowのスクリーンショット証跡は生成・目視確認済み | Settings OverviewはStatus Overview直下にPro Value rowを置き、Sync/MCPタブへ移動しなくても有料価値とFree/local-only/fail-closed境界を確認できる。`settings-overview-light.png` / `settings-overview-dark.png` でLight/Darkの表示崩れを確認する。 | Done | 以後のSettings Overview変更では `script/capture_ui_evidence.sh` を再実行し、Settings Overview PNGを目視確認する。 |
-| Provider詳細設定は選択中providerだけを表示するcompact panelへ分離済み | Provider pickerの下に選択中providerに必要なfieldだけを出すため、他providerのAPI key、model、local executableは同時表示されない。AI Provider readiness summaryでは全providerのConfigured / Not configured / Local / Setup required / Approval requiredを短く見られる。 | Done | 未選択providerの状態確認にprovider切替は不要。 |
+| Provider詳細設定は選択中providerだけを表示するcompact panelへ分離済み | Provider pickerの下に選択中providerに必要なfieldだけを出すため、他providerのAPI key、model、local executableは同時表示されない。AI Provider readiness summary（「ほかのプロバイダー」の折りたたみ）では残りのproviderのConfigured / Not configured / Local / Setup required / Approval requiredを短く見られる。 | Done | 未選択providerの状態確認にprovider切替は不要。 |
 | MCP server別の接続状態証跡は生成・目視確認済み | 複数server rowのinline statusとrow単位Checkは実装済み。`settings-mcp-light.png` / `settings-mcp-dark.png` で複数server、Free MCP execution gate、row単位Check導線を確認済み。 | Done | 以後のSettings変更では `script/capture_ui_evidence.sh` を再実行し、Settings Appearance / MCP PNGを目視確認する。 |
 | Phase 12 screenshot evidence | Inbox voice detail、Projects overview、Schedule cockpit、Done analytics、Settings integrationsを `inbox-voice-light.png`、`projects-overview-light.png`、`schedule-light.png`、`done-light.png`、`settings-integrations-light.png` と各Dark PNGで固定した。 | Done | Release evidence gateはこれらのPNGが欠けるとgreenにならない。 |
 | accessibility検証が未完了 | Task card、column add、status move、destructive confirmationのlabel/helpはsource testで固定し、Task cardのOpen Detailsとstatus move controlsも別フォーカス対象に分離した。Sidebar -> board detail -> task card -> Inline Task Composer -> inspectorのsource-level VoiceOver focus anchors are fixed。Inline Task Composerはrelease VoiceOver証跡の必須focus pathにも含めた。Task / Project inspectorのfield、提案適用、保存、complete、restore、archive、deleteはaccessibility identifier / hintを持ち、キーボードだけで実行できる。Inbox / Todayのrow、Quick Add、分類action、Today summary、time blockにsource-level accessibility identifiers / hints / keyboard anchorsを追加済み。Project OverviewのTask snapshot、Local Suggestions、Artifactsはaccessibility identifier / label / hint付きのCRUD入口になっている。Light/Dark/System screenshot evidenceは生成・目視確認済み。実機VoiceOver focus order確認は残る。 | P1 | VoiceOverでProject board -> card -> Inline Task Composer -> inspectorの順序を確認し、崩れを修正する。 |
@@ -145,7 +145,7 @@ PR未作成のため、現時点ではcurrent branchの改善commitとsource tes
 | Today planning | sidebarから1クリックでdue/overdue、focus suggestion、time blockを確認する。 | `Sources/SuisuiApp/Views/ProjectWorkflowTodayView.swift`, `Sources/SuisuiCore/App/ProjectBoard.swift` | `AppExperienceSourceTests.testTodayWorkflowShowsRecommendationDueCountsAndTimeBlocks`, `ProjectBoardStoreTests.testProjectBoardViewModelBuildsDeterministicTodayPlanWithTimeBlocks` |
 | Settings overview / Theme | macOS app menuまたは`Command+,`からSettingsを開き、Status OverviewはOverview tab、Theme segmentはAppearance tabへ集約する。Project Boardのサイドバー下/右上とMenuBarPanel右上にはTheme/Settings controlを置かない。 | `Sources/SuisuiApp/SuisuiApp.swift`, `Sources/SuisuiApp/Composition/SettingsRuntimeFactory.swift`, `Sources/SuisuiApp/Views/SettingsView.swift` | `AppExperienceSourceTests.testSettingsSurfaceStartsWithStatusOverviewForCoreOperationalAreas`, `AppExperienceSourceTests.testAppearanceSelectionIsConfiguredOnlyFromSettings`, `AppExperienceSourceTests.testProjectBoardSidebarAndToolbarDoNotHostThemeControls`, `AppExperienceSourceTests.testMenuBarPanelDoesNotHostSettingsOrThemeControls` |
 | AI Provider readiness row | Provider picker直下に選択中providerの状態、smoke readiness、次の操作を表示し、API keyやlocal executionの不足を詳細field前に分かるようにする。 | `Sources/SuisuiApp/Views/SettingsView.swift` | `AppExperienceSourceTests.testAISettingsTabShowsSelectedProviderReadinessBeforeProviderFields` |
-| AI Provider readiness summary | AI tab内に全providerの状態を短いsummaryとして表示し、provider切替なしでKeychain/API/local executionの不足を把握できるようにする。 | `Sources/SuisuiApp/Views/SettingsView.swift`, `Sources/SuisuiCore/App/AppSettings.swift` | `AppExperienceSourceTests.testAISettingsTabShowsSelectedProviderReadinessBeforeProviderFields`, `AppSettingsTests.testAppSettingsViewModelBuildsProviderReadinessRowsWithoutSecrets` |
+| AI Provider readiness summary | AI tab内の折りたたみ「ほかのプロバイダー」に残りのproviderの状態を短く表示し、provider切替なしでKeychain/API/local executionの不足を把握できるようにする。 | `Sources/SuisuiApp/Views/SettingsView.swift`, `Sources/SuisuiCore/App/AppSettings.swift` | `AppExperienceSourceTests.testAISettingsTabShowsSelectedProviderReadinessBeforeProviderFields`, `AppSettingsTests.testAppSettingsViewModelBuildsProviderReadinessRowsWithoutSecrets` |
 | AI provider設定 | provider pickerの選択を自動保存し、選択中providerのfieldだけを表示する。 | `Sources/SuisuiApp/Views/SettingsView.swift`, `Sources/SuisuiCore/App/AppSettings.swift`, `Sources/SuisuiCore/App/LLMProviderCatalog.swift` | `AppExperienceSourceTests.testAISettingsTabShowsOnlySelectedProviderFields`, `AppSettingsTests.testAppSettingsViewModelPersistsProviderSelectionWhenSelected` |
 | MCP接続確認 | Settings内のserver rowから対象serverを2クリックでCheckし、Picker切替を不要にする。 | `Sources/SuisuiApp/Views/SettingsView.swift`, `Sources/SuisuiCore/ExternalMCP/MCPRegistration.swift` | `AppExperienceSourceTests.testSettingsSurfaceShowsInlineMCPServerRowsWithCheckActions`, `ExternalMCPTests.testExternalMCPSettingsViewModelChecksSpecificRegistrationFromInlineRow` |
 | MCP paid execution boundary row | 登録編集前にPro実行価値、Freeで可能な登録/接続確認、tools/call前のentitlement/approval/policy境界を表示し、課金状態が危険toolを自動許可しないことを示す。 | `Sources/SuisuiApp/Views/SettingsView.swift`, `Sources/SuisuiCore/ExternalMCP/MCPExecution.swift` | `AppExperienceSourceTests.testMCPSettingsTabSurfacesPaidExecutionBoundaryBeforeRegistrationEditing`, `ExternalMCPTests.testExternalMCPExecutionRequiresPaidEntitlementBeforeToolCall`, `ExternalMCPTests.testPaidEntitlementDoesNotBypassDangerousOrApprovalGuards` |
@@ -158,7 +158,7 @@ Problem: Suisuiは実働するboardとlocal dataを持ったが、まだ日々�
 
 User pull: Project overviewでTask、Artifact、Timeline、Local suggestionが同じ画面にまとまり、Project inspectorで編集、削除、提案適用まで同じ右側の操作面に揃った。
 
-Retention hook: Secretaryがcapture、Scheduleが予定、Workが日次/案件単位の確認面を担う。次はkeyboard/focusとスクリーンショット検証を詰め、繰り返し操作の摩擦を減らす。
+Retention hook: Secretaryがcapture、Todayが次の一手、Pending Actionsが判断、Scheduleが予定、Projectsが案件単位の確認面を担う。次はkeyboard/focusとスクリーンショット検証を詰め、繰り返し操作の摩擦を減らす。
 
 Monetization: Syncとadvanced MCPのgateは実装済み。Pro価値はSettings Overview Pro Value row、Sync paid value row、MCP paid execution boundary rowで、disabled toggleではなくstatus rowとして見える。
 
@@ -203,7 +203,7 @@ fix shipped in this pass.
 | 英語の複数形が壊れていた（`1 open tasks`） | `localizedCount(_:one:other:)` を追加し、主要サーフェスの可算名詞を単複2キーに分離。 | `Sources/SuisuiApp/LocalizedDisplay.swift` ほか |
 | Todayに「次の一手」を指す面が4つあった | 内容が「他の候補はMoreにあります」だけの `TodayAISuggestionCard` を削除。焦点面はassistant railに一本化。 | `Sources/SuisuiApp/Views/ProjectWorkflowTodayView.swift` |
 | Settings Overviewが状態名だけの折りたたみ2行だった | グループラベルに件数と対象名を表示し、`Needs Attention` は既定で展開。`needsAction` をグレーからattentionトーンへ。 | `Sources/SuisuiApp/Views/SettingsStatusOverviewView.swift` |
-| `⌘1`–`⌘3` の一次導線を整理した | `⌘1` Secretary、`⌘2` Schedule、`⌘3` Workに割り当て、Work内の分類は既存のworkflow操作へ委譲。 | `Sources/SuisuiApp/SuisuiApp.swift`, `Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift` |
+| 毎日使う行き先が二手先にあった | sidebarを一段にし、`⌘1`–`⌘7` を表示順（Secretary、Today、Inbox、Schedule、Pending Actions、Completed、All Projects）に割り当てた。 | `Sources/SuisuiApp/SuisuiApp.swift`, `Sources/SuisuiCore/App/ProjectBoardSidebarPresentation.swift` |
 | カードのタイトルが1行で切れ、説明文が3行取っていた | タイトルを3行 + `layoutPriority(1)`、説明を2行に。 | `Sources/SuisuiApp/Views/ProjectBoardDetailViews.swift` |
 | Projects overviewが全カードに同じ判定ルール文を繰り返していた | ヘッダーの `info.circle` に1回だけ表示。 | `Sources/SuisuiApp/Views/ProjectBoardDetailViews.swift` |
 | Assistant Queueが空でも `0 selected` と無効ボタンを表示していた | 行がない間はtriage/batchツールバーを出さない。 | `Sources/SuisuiApp/Views/ProjectWorkflowAssistantQueueView.swift` |
