@@ -147,7 +147,7 @@ public struct LocalHashEmbeddingProvider: EmbeddingProvider {
             frameID: request.frameID,
             values: values,
             providerID: providerID,
-            redactedPreview: redactedPreview(request.text)
+            redactedPreview: DeveloperSecretRedactor().redact(request.text).text
         )
     }
 
@@ -453,6 +453,8 @@ public final class SQLiteKnowledgeVectorIndex: CandidateKnowledgeVectorIndex, @u
     private func searchSQLiteVecLocked(queryVector: [Double], maxResults: Int, threshold: Double) throws -> [KnowledgeVectorSearchResult] {
         let normalizedQueryJSON = try jsonString(normalize(queryVector))
         let requestedK = sqliteVecK(maxResults: maxResults)
+        // vec0 accepts a single distance key for KNN. The bounded Swift ranking below
+        // breaks equal cosine scores by frame ID after validating the source rows.
         let rows = try connection.queryRows(
             """
             SELECT
@@ -472,7 +474,7 @@ public final class SQLiteKnowledgeVectorIndex: CandidateKnowledgeVectorIndex, @u
               AND meta.source_updated_at = base.updated_at
               AND meta.provider_id = base.provider_id
               AND meta.dimensions = base.dimensions
-            ORDER BY indexed.distance ASC, indexed.frame_id ASC;
+            ORDER BY indexed.distance ASC;
             """,
             parameters: [.text(normalizedQueryJSON), .integer(Int64(requestedK))]
         )
@@ -635,349 +637,7 @@ public struct KnowledgeVectorSynchronizer: Sendable {
     }
 }
 
-public protocol KnowledgeTextSearch: Sendable {
-    func search(query: String) throws -> [KnowledgeFrameRecord]
-}
-
 extension SQLiteKnowledgeFrameStore: KnowledgeTextSearch {}
-
-public enum RetrievalMode: String, CaseIterable, Equatable, Sendable {
-    case ftsOnly
-    case vectorOnly
-    case hybrid
-}
-
-public struct HybridRetrievalConfiguration: Equatable, Sendable {
-    public var topK: Int
-    public var threshold: Double
-    public var ftsWeight: Double
-    public var vectorWeight: Double
-
-    public init(topK: Int, threshold: Double, ftsWeight: Double = 1.0, vectorWeight: Double = 1.0) {
-        self.topK = topK
-        self.threshold = threshold
-        self.ftsWeight = ftsWeight
-        self.vectorWeight = vectorWeight
-    }
-}
-
-public struct HybridRetrievalResult: Equatable, Sendable {
-    public var frame: KnowledgeFrameRecord
-    public var score: Double
-    public var explanation: String
-}
-
-public struct HybridKnowledgeRetriever: Sendable {
-    private let textSearch: any KnowledgeTextSearch
-    private let vectorIndex: any KnowledgeVectorIndex
-    private let embeddingProvider: any EmbeddingProvider
-    private let framesByID: [Int64: KnowledgeFrameRecord]
-    private let configuration: HybridRetrievalConfiguration
-
-    public init(
-        textSearch: any KnowledgeTextSearch,
-        vectorIndex: any KnowledgeVectorIndex,
-        embeddingProvider: any EmbeddingProvider,
-        framesByID: [Int64: KnowledgeFrameRecord],
-        configuration: HybridRetrievalConfiguration
-    ) {
-        self.textSearch = textSearch
-        self.vectorIndex = vectorIndex
-        self.embeddingProvider = embeddingProvider
-        self.framesByID = framesByID
-        self.configuration = configuration
-    }
-
-    public func search(query: String, mode: RetrievalMode, userApprovedForEmbedding: Bool) throws -> [HybridRetrievalResult] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            return []
-        }
-
-        var ranked: [Int64: (frame: KnowledgeFrameRecord, score: Double, explanations: [String])] = [:]
-
-        if mode == .ftsOnly || mode == .hybrid {
-            for frame in try textSearch.search(query: trimmed) {
-                let existing = ranked[frame.id]
-                ranked[frame.id] = (
-                    frame: frame,
-                    score: (existing?.score ?? 0) + configuration.ftsWeight,
-                    explanations: (existing?.explanations ?? []) + ["fts"]
-                )
-            }
-        }
-
-        if mode == .vectorOnly || mode == .hybrid {
-            let queryVector = try embeddingProvider.embed(EmbeddingRequest(frameID: 0, text: trimmed, userApproved: userApprovedForEmbedding))
-            let vectorResults = try vectorIndex.search(
-                queryVector: queryVector.values,
-                topK: configuration.topK,
-                threshold: configuration.threshold
-            )
-            for result in vectorResults {
-                guard let frame = framesByID[result.frameID] else {
-                    continue
-                }
-                let existing = ranked[result.frameID]
-                ranked[result.frameID] = (
-                    frame: frame,
-                    score: (existing?.score ?? 0) + result.score * configuration.vectorWeight,
-                    explanations: (existing?.explanations ?? []) + ["vector"]
-                )
-            }
-        }
-
-        return ranked.values
-            .filter { $0.score >= configuration.threshold }
-            .sorted { lhs, rhs in
-                if lhs.score == rhs.score {
-                    return lhs.frame.id < rhs.frame.id
-                }
-                return lhs.score > rhs.score
-            }
-            .prefix(configuration.topK)
-            .map {
-                HybridRetrievalResult(
-                    frame: $0.frame,
-                    score: $0.score,
-                    explanation: $0.explanations.joined(separator: "+")
-                )
-            }
-    }
-}
-
-public struct ProjectMemoryCandidate: Equatable, Sendable {
-    public var name: String
-    public var body: String
-    public var triggers: [String]
-}
-
-public struct ProjectMemoryCandidateExtractor: Sendable {
-    public init() {}
-
-    public func extractCandidates(
-        completedProject: ProjectRecord,
-        tasks: [TaskRecord],
-        artifactTemplates: [String]
-    ) -> [ProjectMemoryCandidate] {
-        guard completedProject.status == "completed" else {
-            return []
-        }
-
-        let completedTasks = tasks
-            .filter { $0.status == "completed" }
-            .map(\.title)
-            .joined(separator: ", ")
-        let body = """
-        Project: \(completedProject.title)
-        Priority: \(completedProject.priority ?? "none")
-        Tags: \(completedProject.tags.joined(separator: ", "))
-        Completed tasks: \(completedTasks)
-        Artifact templates: \(artifactTemplates.joined(separator: ", "))
-        Source command: \(completedProject.sourceCommand ?? "none")
-        """
-        return [
-            ProjectMemoryCandidate(
-                name: "Project memory: \(completedProject.title)",
-                body: redactedPreview(body),
-                triggers: completedProject.tags + artifactTemplates
-            )
-        ]
-    }
-}
-
-public struct ProjectMemoryApproval: Equatable, Sendable {
-    public var candidate: ProjectMemoryCandidate
-    public var isApproved: Bool
-
-    public init(candidate: ProjectMemoryCandidate, isApproved: Bool) {
-        self.candidate = candidate
-        self.isApproved = isApproved
-    }
-}
-
-public struct ProjectMemoryService: Sendable {
-    private let frameStore: SQLiteKnowledgeFrameStore
-
-    public init(frameStore: SQLiteKnowledgeFrameStore) {
-        self.frameStore = frameStore
-    }
-
-    public func save(candidates: [ProjectMemoryApproval]) throws {
-        for approval in candidates where approval.isApproved {
-            _ = try frameStore.create(
-                name: approval.candidate.name,
-                body: approval.candidate.body,
-                triggers: approval.candidate.triggers
-            )
-        }
-    }
-}
-
-public struct WeKnoraPreview: Equatable, Sendable {
-    public var redactedContext: String
-    public var query: String
-
-    public init(redactedContext: String, query: String) {
-        self.redactedContext = redactedContext
-        self.query = query
-    }
-}
-
-public struct WeKnoraResponse: Equatable, Sendable {
-    public var summary: String
-}
-
-public enum WeKnoraConnectorError: Error, Equatable, Sendable {
-    case disabled
-    case approvalRequired
-    case networkFailure(String)
-    case permissionDenied
-}
-
-public protocol WeKnoraClient: Sendable {
-    func send(_ preview: WeKnoraPreview) throws -> WeKnoraResponse
-}
-
-public struct WeKnoraConnector: Sendable {
-    private let isEnabled: Bool
-    private let client: any WeKnoraClient
-
-    public init(isEnabled: Bool, client: any WeKnoraClient) {
-        self.isEnabled = isEnabled
-        self.client = client
-    }
-
-    public func preview(context: String, query: String) throws -> WeKnoraPreview {
-        guard isEnabled else {
-            throw WeKnoraConnectorError.disabled
-        }
-        return WeKnoraPreview(redactedContext: redactedPreview(context), query: query)
-    }
-
-    public func send(_ preview: WeKnoraPreview, context: ToolExecutionContext) throws -> WeKnoraResponse {
-        guard context.approvalToken != nil else {
-            throw WeKnoraConnectorError.approvalRequired
-        }
-        return try client.send(preview)
-    }
-}
-
-public struct RetrievalEvaluationCase: Equatable, Sendable {
-    public var query: String
-    public var expectedFrameID: Int64
-    public var allowedAlternativeFrameIDs: [Int64]
-
-    public init(query: String, expectedFrameID: Int64, allowedAlternativeFrameIDs: [Int64]) {
-        self.query = query
-        self.expectedFrameID = expectedFrameID
-        self.allowedAlternativeFrameIDs = allowedAlternativeFrameIDs
-    }
-}
-
-public struct RetrievalEvaluationDataset: Equatable, Sendable {
-    public var cases: [RetrievalEvaluationCase]
-
-    public init(cases: [RetrievalEvaluationCase]) {
-        self.cases = cases
-    }
-}
-
-public struct RetrievalEvaluationResult: Equatable, Sendable {
-    public var query: String
-    public var mode: RetrievalMode
-    public var topFrameID: Int64?
-    public var isMatch: Bool
-    public var latencyMilliseconds: Double
-
-    public init(
-        query: String,
-        mode: RetrievalMode,
-        topFrameID: Int64?,
-        isMatch: Bool,
-        latencyMilliseconds: Double
-    ) {
-        self.query = query
-        self.mode = mode
-        self.topFrameID = topFrameID
-        self.isMatch = isMatch
-        self.latencyMilliseconds = latencyMilliseconds
-    }
-}
-
-public struct RetrievalEvaluationReport: Equatable, Sendable {
-    public var results: [RetrievalEvaluationResult]
-
-    public init(results: [RetrievalEvaluationResult]) {
-        self.results = results
-    }
-}
-
-public struct RetrievalEvaluationLatencyViolation: Equatable, Sendable {
-    public var query: String
-    public var mode: RetrievalMode
-    public var latencyMilliseconds: Double
-    public var maxLatencyMilliseconds: Double
-
-    public init(
-        query: String,
-        mode: RetrievalMode,
-        latencyMilliseconds: Double,
-        maxLatencyMilliseconds: Double
-    ) {
-        self.query = query
-        self.mode = mode
-        self.latencyMilliseconds = latencyMilliseconds
-        self.maxLatencyMilliseconds = maxLatencyMilliseconds
-    }
-}
-
-public extension RetrievalEvaluationReport {
-    func latencyViolations(maxLatencyMilliseconds: Double) -> [RetrievalEvaluationLatencyViolation] {
-        results.compactMap { result in
-            guard result.latencyMilliseconds > maxLatencyMilliseconds else {
-                return nil
-            }
-            return RetrievalEvaluationLatencyViolation(
-                query: result.query,
-                mode: result.mode,
-                latencyMilliseconds: result.latencyMilliseconds,
-                maxLatencyMilliseconds: maxLatencyMilliseconds
-            )
-        }
-    }
-}
-
-public struct RetrievalEvaluationHarness: Sendable {
-    private let retriever: HybridKnowledgeRetriever
-
-    public init(retriever: HybridKnowledgeRetriever) {
-        self.retriever = retriever
-    }
-
-    public func run(dataset: RetrievalEvaluationDataset) throws -> RetrievalEvaluationReport {
-        var results: [RetrievalEvaluationResult] = []
-
-        for testCase in dataset.cases {
-            for mode in RetrievalMode.allCases {
-                let start = Date()
-                let matches = try retriever.search(query: testCase.query, mode: mode, userApprovedForEmbedding: true)
-                let latency = Date().timeIntervalSince(start) * 1_000
-                let topFrameID = matches.first?.frame.id
-                let expected = [testCase.expectedFrameID] + testCase.allowedAlternativeFrameIDs
-                results.append(RetrievalEvaluationResult(
-                    query: testCase.query,
-                    mode: mode,
-                    topFrameID: topFrameID,
-                    isMatch: topFrameID.map { expected.contains($0) } ?? false,
-                    latencyMilliseconds: max(0, latency)
-                ))
-            }
-        }
-
-        return RetrievalEvaluationReport(results: results)
-    }
-}
 
 private func normalize(_ values: [Double]) -> [Double] {
     let magnitude = vectorMagnitude(values)
@@ -1002,10 +662,6 @@ private func cosineSimilarity(_ lhs: [Double], _ rhs: [Double]) -> Double {
         return 0
     }
     return dot / (lhsMagnitude * rhsMagnitude)
-}
-
-private func redactedPreview(_ text: String) -> String {
-    DeveloperSecretRedactor().redact(text).text
 }
 
 private func jsonString(_ values: [Double]) throws -> String {

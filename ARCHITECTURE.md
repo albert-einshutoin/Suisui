@@ -16,6 +16,8 @@ before execution を維持する。例外と現行の所有範囲は
 
 | 変更 | 先に確認する正本 | 最低限の裏付け |
 | --- | --- | --- |
+| 8製品の責任分担とホストの連携 | [統合設計と製品別の現在地](docs/architecture/products/README.md)、[v1 契約](contracts/README.md) | [単体・交換試験の範囲](docs/architecture/products/packaging-v1.md)、`ProductBoundaryTests` |
+| 各製品の言語・アルゴリズムの選定 | [実装と統合結果](docs/architecture/products/packaging-v1.md#research-integration)、[重点研究と証明範囲](docs/architecture/products/language-trials.md)、[初回比較](docs/architecture/products/language-selection.md)、[製品別設計](docs/architecture/products/README.md) | 同じ契約での適合、処理単体・変換込み・統合の実測、[移行と撤回](docs/product/roadmap.md#implementation-research) |
 | SwiftUI、AppKit、導線、AX | `docs/adr/0009-synchronous-ui-mutation-policy.md`、`docs/quality/ui-done-criteria.md` | 該当する UI done gate |
 | コックピット幅・split / stack | `docs/architecture/cockpit-layout.md`、`CockpitLayoutPolicy` | `CockpitLayoutPolicyTests` + 該当デスクの source 契約 |
 | 永続化・main thread・SQLite | `docs/architecture/main-thread-database-plan.md`、ADR 0012 | 関連テストと security gate |

@@ -151,14 +151,14 @@ struct ProjectBoardDerivedReadModelInputs {
     ) {
         let nonArchivedProjects = snapshot.projects.filter { !$0.isArchived }
         let activeProjects = nonArchivedProjects.filter { !$0.isCompleted }
-        let inboxProject = nonArchivedProjects.first(where: Self.isInboxProject)
+        let inboxProject = nonArchivedProjects.first(where: LocalPlanningPolicy.isInboxProject)
 
         self.nonArchivedProjects = nonArchivedProjects
         // Inbox is intake, not committed work; Catch Up should not make raw captures
         // look like forgotten tasks before the user triages them into a project.
-        self.committedActiveProjects = activeProjects.filter { !Self.isInboxProject($0) }
-        self.portfolioProjects = nonArchivedProjects.filter { !Self.isInboxProject($0) }
-        self.completedProjects = nonArchivedProjects.filter { $0.isCompleted && !Self.isInboxProject($0) }
+        self.committedActiveProjects = activeProjects.filter { !LocalPlanningPolicy.isInboxProject($0) }
+        self.portfolioProjects = nonArchivedProjects.filter { !LocalPlanningPolicy.isInboxProject($0) }
+        self.completedProjects = nonArchivedProjects.filter { $0.isCompleted && !LocalPlanningPolicy.isInboxProject($0) }
         self.inboxProject = inboxProject
         self.inboxTasks = inboxProject?
             .tasks
@@ -172,10 +172,6 @@ struct ProjectBoardDerivedReadModelInputs {
         // large local board from paying the same project/task traversal for
         // Today, Done, Catch Up, and navigation counts during a single refresh.
         self.visibleNonArchivedTasks = self.nonArchivedTasks.filter { showsCompletedWorkflowTasks || $0.status != .done }
-    }
-
-    static func isInboxProject(_ project: ProjectBoardProject) -> Bool {
-        project.title.caseInsensitiveCompare("Inbox") == .orderedSame
     }
 }
 

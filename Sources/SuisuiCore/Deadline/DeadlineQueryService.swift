@@ -84,7 +84,7 @@ public final class DeadlineQueryService: @unchecked Sendable {
 
     public func summary() throws -> DeadlineSummary {
         let items = try deadlineItems()
-        let bounds = DayBounds(now: dateProvider.now, timeZoneIdentifier: settings.timeZoneIdentifier)
+        let bounds = DeadlineDayBounds(now: dateProvider.now, calendar: settings.deadlineCalendar)
 
         return DeadlineSummary(
             today: items.inRange(bounds.todayStart, bounds.tomorrowStart),
@@ -137,24 +137,6 @@ public final class DeadlineQueryService: @unchecked Sendable {
         }
 
         return (projects + tasks).deadlineSorted()
-    }
-}
-
-private struct DayBounds {
-    var todayStart: Date
-    var tomorrowStart: Date
-    var dayAfterTomorrowStart: Date
-    var nextThreeDaysEnd: Date
-    var thisWeekEnd: Date
-
-    init(now: Date, timeZoneIdentifier: String) {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: timeZoneIdentifier) ?? .current
-        todayStart = calendar.startOfDay(for: now)
-        tomorrowStart = calendar.date(byAdding: .day, value: 1, to: todayStart) ?? todayStart
-        dayAfterTomorrowStart = calendar.date(byAdding: .day, value: 2, to: todayStart) ?? tomorrowStart
-        nextThreeDaysEnd = calendar.date(byAdding: .day, value: 3, to: todayStart) ?? dayAfterTomorrowStart
-        thisWeekEnd = calendar.date(byAdding: .day, value: 7, to: todayStart) ?? nextThreeDaysEnd
     }
 }
 

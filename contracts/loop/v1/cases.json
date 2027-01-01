@@ -1,0 +1,340 @@
+[
+  {
+    "name": "resume",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 3, "wakeAt": "2026-12-23T06:00:00Z"},
+      "event": {"id": "e1", "kind": "resume", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "ready", "remainingSteps": 2}, "request": "observe", "reason": "wake", "requestId": "e1/observe"}
+  },
+  {
+    "name": "redelivery",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 3, "wakeAt": "2026-12-23T06:00:00Z"},
+      "event": {"id": "e1", "kind": "resume", "consumed": true},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "waiting", "remainingSteps": 3, "wakeAt": "2026-12-23T06:00:00Z"}, "request": "none", "reason": "duplicate"}
+  },
+  {
+    "name": "early",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 3, "wakeAt": "2026-12-23T06:10:00Z"},
+      "event": {"id": "e1", "kind": "resume", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "waiting", "remainingSteps": 3, "wakeAt": "2026-12-23T06:10:00Z"}, "request": "none", "reason": "early"}
+  },
+  {
+    "name": "timeout",
+    "input": {
+      "snapshot": {"state": "awaiting_result", "remainingSteps": 2, "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "timeout", "consumed": false, "operationRef": "op1"},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {
+      "state": {"state": "reconciling", "remainingSteps": 1, "operationRef": "op1"},
+      "request": "reconcile",
+      "reason": "unresolved",
+      "requestId": "e1/reconcile"
+    }
+  },
+  {
+    "name": "stale-ack",
+    "input": {
+      "snapshot": {"state": "awaiting_result", "remainingSteps": 2, "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "accepted", "consumed": false, "operationRef": "op2"},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "error": "stale"
+  },
+  {
+    "name": "zero",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 0, "wakeAt": "2026-12-23T06:00:00Z"},
+      "event": {"id": "e1", "kind": "resume", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "paused", "remainingSteps": 0}, "request": "none", "reason": "exhausted"}
+  },
+  {
+    "name": "terminal",
+    "input": {
+      "snapshot": {"state": "done", "remainingSteps": 1},
+      "event": {"id": "e1", "kind": "resume", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "done", "remainingSteps": 1}, "request": "none", "reason": "terminal"}
+  },
+  {
+    "name": "waiting-for-facts",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 1},
+      "event": {"id": "e1", "kind": "resume", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "waiting", "remainingSteps": 1}, "request": "none", "reason": "waiting"}
+  },
+  {
+    "name": "exact-wake",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 1, "wakeAt": "2026-12-23T06:05:00Z"},
+      "event": {"id": "e1", "kind": "wake", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "ready", "remainingSteps": 0}, "request": "observe", "reason": "wake", "requestId": "e1/observe"}
+  },
+  {
+    "name": "facts-before-wake",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 1, "wakeAt": "2026-12-23T06:10:00Z"},
+      "event": {"id": "e1", "kind": "facts", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "ready", "remainingSteps": 0}, "request": "observe", "reason": "refreshed", "requestId": "e1/observe"}
+  },
+  {
+    "name": "early-zero",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 0, "wakeAt": "2026-12-23T06:10:00Z"},
+      "event": {"id": "e1", "kind": "wake", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "waiting", "remainingSteps": 0, "wakeAt": "2026-12-23T06:10:00Z"}, "request": "none", "reason": "early"}
+  },
+  {
+    "name": "pending-before-wake",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 1, "wakeAt": "2026-12-23T06:10:00Z", "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "resume", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "reconciling", "remainingSteps": 0, "operationRef": "op1"}, "request": "reconcile", "reason": "unresolved", "requestId": "e1/reconcile"}
+  },
+  {
+    "name": "facts-while-pending",
+    "input": {
+      "snapshot": {"state": "reconciling", "remainingSteps": 1, "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "facts", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "reconciling", "remainingSteps": 0, "operationRef": "op1"}, "request": "reconcile", "reason": "unresolved", "requestId": "e1/reconcile"}
+  },
+  {
+    "name": "pending-zero",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 0, "wakeAt": "2026-12-23T06:10:00Z", "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "wake", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "paused", "remainingSteps": 0, "operationRef": "op1"}, "request": "none", "reason": "exhausted"}
+  },
+  {
+    "name": "paused-pending",
+    "input": {
+      "snapshot": {"state": "paused", "remainingSteps": 0, "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "facts", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "paused", "remainingSteps": 0, "operationRef": "op1"}, "request": "none", "reason": "exhausted"}
+  },
+  {
+    "name": "paused-facts",
+    "input": {
+      "snapshot": {"state": "paused", "remainingSteps": 1},
+      "event": {"id": "e1", "kind": "facts", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "ready", "remainingSteps": 0}, "request": "observe", "reason": "refreshed", "requestId": "e1/observe"}
+  },
+  {
+    "name": "cancel-wait",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 1, "wakeAt": "2026-12-23T06:10:00Z"},
+      "event": {"id": "e1", "kind": "cancel", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "done", "remainingSteps": 1}, "request": "none", "reason": "cancelled"}
+  },
+  {
+    "name": "cancel-pending",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 1, "wakeAt": "2026-12-23T06:10:00Z", "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "cancel", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "done", "remainingSteps": 1, "operationRef": "op1"}, "request": "none", "reason": "unresolved"}
+  },
+  {
+    "name": "cancel-pending-zero",
+    "input": {
+      "snapshot": {"state": "paused", "remainingSteps": 0, "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "cancel", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "done", "remainingSteps": 0, "operationRef": "op1"}, "request": "none", "reason": "unresolved"}
+  },
+  {
+    "name": "duplicate-cancel",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 1, "wakeAt": "2026-12-23T06:10:00Z", "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "cancel", "consumed": true},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "waiting", "remainingSteps": 1, "wakeAt": "2026-12-23T06:10:00Z", "operationRef": "op1"}, "request": "none", "reason": "duplicate"}
+  },
+  {
+    "name": "duplicate-old-result",
+    "input": {
+      "snapshot": {"state": "reconciling", "remainingSteps": 1, "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "accepted", "consumed": true, "operationRef": "op0"},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "reconciling", "remainingSteps": 1, "operationRef": "op1"}, "request": "none", "reason": "duplicate"}
+  },
+  {
+    "name": "terminal-timeout",
+    "input": {
+      "snapshot": {"state": "done", "remainingSteps": 1, "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "timeout", "consumed": false, "operationRef": "op1"},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "done", "remainingSteps": 1, "operationRef": "op1"}, "request": "none", "reason": "unresolved"}
+  },
+  {
+    "name": "terminal-absence",
+    "input": {
+      "snapshot": {"state": "done", "remainingSteps": 1, "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "confirmed_absent", "consumed": false, "operationRef": "op1"},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "done", "remainingSteps": 1}, "request": "none", "reason": "terminal"}
+  },
+  {
+    "name": "accepted-with-wake",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 1, "wakeAt": "2026-12-23T06:10:00Z", "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "accepted", "consumed": false, "operationRef": "op1"},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "done", "remainingSteps": 1}, "request": "none", "reason": "accepted"}
+  },
+  {
+    "name": "accepted-paused",
+    "input": {
+      "snapshot": {"state": "paused", "remainingSteps": 0, "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "accepted", "consumed": false, "operationRef": "op1"},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "done", "remainingSteps": 0}, "request": "none", "reason": "accepted"}
+  },
+  {
+    "name": "absence-observe",
+    "input": {
+      "snapshot": {"state": "reconciling", "remainingSteps": 1, "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "confirmed_absent", "consumed": false, "operationRef": "op1"},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "ready", "remainingSteps": 0}, "request": "observe", "reason": "wake", "requestId": "e1/observe"}
+  },
+  {
+    "name": "absence-before-wake",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 1, "wakeAt": "2026-12-23T06:10:00Z", "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "confirmed_absent", "consumed": false, "operationRef": "op1"},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "waiting", "remainingSteps": 1, "wakeAt": "2026-12-23T06:10:00Z"}, "request": "none", "reason": "early"}
+  },
+  {
+    "name": "absence-zero",
+    "input": {
+      "snapshot": {"state": "reconciling", "remainingSteps": 0, "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "confirmed_absent", "consumed": false, "operationRef": "op1"},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "paused", "remainingSteps": 0}, "request": "none", "reason": "exhausted"}
+  },
+  {
+    "name": "absence-paused",
+    "input": {
+      "snapshot": {"state": "paused", "remainingSteps": 0, "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "confirmed_absent", "consumed": false, "operationRef": "op1"},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "output": {"state": {"state": "paused", "remainingSteps": 0}, "request": "none", "reason": "waiting"}
+  },
+  {
+    "name": "timeout-other",
+    "input": {
+      "snapshot": {"state": "awaiting_result", "remainingSteps": 1, "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "timeout", "consumed": false, "operationRef": "op2"},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "error": "stale"
+  },
+  {
+    "name": "absence-without-attempt",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 1, "wakeAt": "2026-12-23T06:10:00Z"},
+      "event": {"id": "e1", "kind": "confirmed_absent", "consumed": false, "operationRef": "op1"},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "error": "stale"
+  },
+  {
+    "name": "missing-attempt",
+    "input": {
+      "snapshot": {"state": "awaiting_result", "remainingSteps": 1},
+      "event": {"id": "e1", "kind": "wake", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "error": "invalid"
+  },
+  {
+    "name": "ref-on-wake",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 1, "wakeAt": "2026-12-23T06:10:00Z"},
+      "event": {"id": "e1", "kind": "wake", "consumed": false, "operationRef": "op1"},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "error": "invalid"
+  },
+  {
+    "name": "duplicate-ref-on-cancel",
+    "input": {
+      "snapshot": {"state": "waiting", "remainingSteps": 1, "wakeAt": "2026-12-23T06:10:00Z", "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "cancel", "consumed": true, "operationRef": "op1"},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "error": "invalid"
+  },
+  {
+    "name": "duplicate-missing-result-ref",
+    "input": {
+      "snapshot": {"state": "awaiting_result", "remainingSteps": 1, "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "accepted", "consumed": true},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "error": "invalid"
+  },
+  {
+    "name": "missing-timeout-ref",
+    "input": {
+      "snapshot": {"state": "reconciling", "remainingSteps": 1, "operationRef": "op1"},
+      "event": {"id": "e1", "kind": "timeout", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "error": "invalid"
+  },
+  {
+    "name": "delivery-id-limit",
+    "input": {
+      "snapshot": {"state": "ready", "remainingSteps": 100000},
+      "event": {"id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "kind": "resume", "consumed": false},
+      "now": "2026-12-23T06:05:00Z"
+    },
+    "error": "limit"
+  }
+]

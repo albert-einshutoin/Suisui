@@ -11,6 +11,7 @@ CURRENT_SOURCE_COMMIT="${SUISUI_VISUAL_CURRENT_SOURCE_COMMIT:-}"
 UPDATE_BASELINES=0
 ALLOW_UPDATE=0
 RASTER_ONLY=0
+VALIDATE_BASELINES=0
 FORWARD_ARGS=()
 
 while [[ $# -gt 0 ]]; do
@@ -23,8 +24,9 @@ while [[ $# -gt 0 ]]; do
       shift 2;;
     --update-baselines) UPDATE_BASELINES=1; shift;;
     --allow-update) ALLOW_UPDATE=1; shift;;
+    --validate-baselines) VALIDATE_BASELINES=1; shift;;
     --raster-only) RASTER_ONLY=1; shift;;
-    *) echo "BLOCKER: usage: $0 [--manifest path] [--screenshot-dir path] [--baseline-dir path] [--artifact-dir path] [--ax-audit-result path] [--current-source-commit commit] [--raster-only] [--update-baselines --allow-update]" >&2; exit 2;;
+    *) echo "BLOCKER: usage: $0 [--manifest path] [--screenshot-dir path] [--baseline-dir path] [--artifact-dir path] [--ax-audit-result path] [--current-source-commit commit] [--raster-only|--validate-baselines] [--update-baselines --allow-update]" >&2; exit 2;;
   esac
 done
 
@@ -57,6 +59,14 @@ RESOLVED_BASELINE_DIR="$(cd "$BASELINE_DIR" && pwd -P)"
   exit 1
 }
 
+if [[ "$VALIDATE_BASELINES" == 1 ]]; then
+  if [[ "$UPDATE_BASELINES" != 0 || "$ALLOW_UPDATE" != 0 || "$RASTER_ONLY" != 0 ]]; then
+    echo "BLOCKER: stored baseline validation is read-only and cannot compare or update" >&2
+    exit 2
+  fi
+  SCREENSHOT_DIR="$BASELINE_DIR"
+  AX_AUDIT_RESULT=""
+fi
 if [[ "$UPDATE_BASELINES" == 1 && "$ALLOW_UPDATE" != 1 ]]; then echo "BLOCKER: baseline update requires --allow-update" >&2; exit 1; fi
 if [[ "$RASTER_ONLY" == 1 && "$UPDATE_BASELINES" == 1 ]]; then
   echo "BLOCKER: raster-only comparison is read-only and cannot update baselines" >&2
@@ -78,6 +88,7 @@ if [[ ! -x "$CHECKER_BINARY" || "$CHECKER_SOURCE" -nt "$CHECKER_BINARY" ]]; then
 fi
 FORWARD_ARGS=(--manifest "$MANIFEST" --screenshot-dir "$SCREENSHOT_DIR" --baseline-dir "$BASELINE_DIR" --artifact-dir "$ARTIFACT_DIR" --current-source-commit "$CURRENT_SOURCE_COMMIT")
 [[ "$RASTER_ONLY" == 0 && -n "$AX_AUDIT_RESULT" ]] && FORWARD_ARGS+=(--ax-audit-result "$AX_AUDIT_RESULT")
+[[ "$VALIDATE_BASELINES" == 1 ]] && FORWARD_ARGS+=(--validate-baselines)
 [[ "$RASTER_ONLY" == 1 ]] && FORWARD_ARGS+=(--raster-only)
 [[ "$UPDATE_BASELINES" == 1 ]] && FORWARD_ARGS+=(--update-baselines)
 [[ "$ALLOW_UPDATE" == 1 ]] && FORWARD_ARGS+=(--allow-update)

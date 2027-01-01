@@ -87,8 +87,7 @@ public final class OverdueChecker: @unchecked Sendable {
             return false
         }
 
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: settings.timeZoneIdentifier) ?? .current
+        let calendar = settings.deadlineCalendar
         return calendar.isDate(lastNotifiedAt, inSameDayAs: dateProvider.now)
     }
 }

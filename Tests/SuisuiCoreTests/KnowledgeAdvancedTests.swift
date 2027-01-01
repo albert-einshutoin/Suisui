@@ -191,6 +191,8 @@ final class KnowledgeAdvancedTests: XCTestCase {
 
         let results = try vectorIndex.search(queryVector: [1, 0, 0], topK: 2, threshold: 0.10)
 
+        let indexed = try connection.queryRows("SELECT frame_id FROM knowledge_frame_vector_index_3 ORDER BY frame_id;")
+        XCTAssertEqual(indexed.count, 3)
         XCTAssertEqual(results.map(\.frameID), [first.id, second.id])
         XCTAssertEqual(results[0].score, 1.0, accuracy: 1e-12)
         XCTAssertEqual(results[1].score, 1.0, accuracy: 1e-12)
@@ -515,6 +517,28 @@ final class KnowledgeAdvancedTests: XCTestCase {
         XCTAssertTrue(report.results.allSatisfy { $0.latencyMilliseconds >= 0 })
         XCTAssertTrue(report.results.first { $0.mode == .hybrid }?.isMatch ?? false)
         XCTAssertTrue(report.latencyViolations(maxLatencyMilliseconds: 1_000).isEmpty)
+    }
+
+    func testOfflineEvaluationSeparatesAlternativesMissesAndSearchErrors() throws {
+        let dataset = RetrievalEvaluationDataset(cases: [
+            .init(query: "work", expectedFrameID: 42, allowedAlternativeFrameIDs: [9])
+        ])
+        let report = try RetrievalEvaluationHarness { query, mode in
+            XCTAssertEqual(query, "work")
+            switch mode {
+            case .ftsOnly: return nil
+            case .vectorOnly: return 9
+            case .hybrid: return 10
+            }
+        }.run(dataset: dataset)
+        XCTAssertEqual(report.results.map(\.mode), [.ftsOnly, .vectorOnly, .hybrid])
+        XCTAssertEqual(report.results.map(\.topFrameID), [nil, 9, 10])
+        XCTAssertEqual(report.results.map(\.isMatch), [false, true, false])
+
+        enum Failure: Error { case unavailable }
+        XCTAssertThrowsError(try RetrievalEvaluationHarness { _, _ in
+            throw Failure.unavailable
+        }.run(dataset: dataset)) { XCTAssertTrue($0 is Failure) }
     }
 
     func testRetrievalEvaluationReportFlagsLatencyBudgetViolations() {

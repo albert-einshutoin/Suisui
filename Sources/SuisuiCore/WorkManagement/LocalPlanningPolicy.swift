@@ -2,53 +2,60 @@ import Foundation
 
 /// Deterministic workspace decisions. No view state, stores, or providers.
 enum LocalPlanningPolicy {
-    static func dueDate(for rawDueAt: String?, calendar: Calendar? = nil) -> Date? {
-        guard let rawDueAt else {
-            return nil
-        }
-
-        if let date = ISO8601DateFormatter().date(from: rawDueAt) {
-            return date
-        }
-
-        let formatter = DateFormatter()
-        var parsingCalendar = Calendar(identifier: .gregorian)
-        parsingCalendar.timeZone = calendar?.timeZone ?? TimeZone(secondsFromGMT: 0)!
-        formatter.calendar = parsingCalendar
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = parsingCalendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.date(from: rawDueAt)
+    static func todayTasks(
+        from tasks: [ProjectBoardTask],
+        on referenceDate: Date,
+        calendar: Calendar
+    ) -> [ProjectBoardTask] {
+        guard let end = calendar.dateInterval(of: .day, for: referenceDate)?.end else { return [] }
+        let dates = WorkDates.gregorian(timeZone: calendar.timeZone)
+        return tasks.compactMap { task -> (task: ProjectBoardTask, due: Date)? in
+            guard let due = dates.due(task.dueAt), due < end else { return nil }
+            return (task, due)
+        }.sorted { lhs, rhs in
+            lhs.due == rhs.due ? lhs.task.id > rhs.task.id : lhs.due < rhs.due
+        }.map(\.task)
     }
 
-    private static func updatedDate(for rawUpdatedAt: String?) -> Date? {
-        guard let rawUpdatedAt else {
-            return nil
+    static func missedTaskItems(
+        projects: [ProjectBoardProject],
+        dayInterval: DateInterval,
+        staleCutoff: Date,
+        reviewState: (Int64) -> (lastReviewedAt: Date?, isNewlyMissed: Bool)
+    ) -> [MissedTaskReviewItem] {
+        let dates = WorkDates.gregorian()
+        var candidates: [(item: MissedTaskReviewItem, due: Date)] = []
+        for project in projects {
+            for task in project.tasks where task.status != .done {
+                let due = dates.due(task.dueAt)
+                let reasons = missedTaskReasons(
+                    for: task, due: due, updated: dates.recorded(task.updatedAt),
+                    dayInterval: dayInterval, staleCutoff: staleCutoff
+                )
+                guard !reasons.isEmpty else { continue }
+                let state = reviewState(task.id)
+                let item = MissedTaskReviewItem(
+                    task: task, projectTitle: project.title, reasons: reasons,
+                    lastReviewedAt: state.lastReviewedAt, isNewlyMissed: state.isNewlyMissed
+                )
+                candidates.append((item, due ?? .distantFuture))
+            }
         }
-
-        if let date = ISO8601DateFormatter().date(from: rawUpdatedAt) {
-            return date
-        }
-
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        if let date = formatter.date(from: rawUpdatedAt) {
-            return date
-        }
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.date(from: rawUpdatedAt)
+        return candidates.sorted { lhs, rhs in
+            let left = (missedTaskQueueRank(lhs.item), lhs.item.task.priority.sortRank, lhs.due)
+            let right = (missedTaskQueueRank(rhs.item), rhs.item.task.priority.sortRank, rhs.due)
+            return left == right ? lhs.item.task.id > rhs.item.task.id : left < right
+        }.map(\.item)
     }
 
-    static func missedTaskReasons(
+    private static func missedTaskReasons(
         for task: ProjectBoardTask,
+        due taskDueDate: Date?,
+        updated: Date?,
         dayInterval: DateInterval,
         staleCutoff: Date
     ) -> [MissedTaskReviewReason] {
         var reasons: [MissedTaskReviewReason] = []
-        let taskDueDate = dueDate(for: task.dueAt)
         if taskDueDate.map({ $0 < dayInterval.start }) == true {
             reasons.append(.overdue)
         } else if let taskDueDate, taskDueDate >= dayInterval.start && taskDueDate < dayInterval.end {
@@ -60,7 +67,7 @@ enum LocalPlanningPolicy {
         if task.dueAt == nil {
             reasons.append(.unscheduled)
         }
-        if updatedDate(for: task.updatedAt).map({ $0 < staleCutoff }) == true {
+        if updated.map({ $0 < staleCutoff }) == true {
             reasons.append(.stale)
         }
         return reasons
@@ -71,23 +78,6 @@ enum LocalPlanningPolicy {
             || item.reasons.contains(.blocked)
             || item.reasons.contains(.unscheduled)
             || item.reasons.contains(.stale)
-    }
-
-    static func sortMissedTaskReviewItems(_ lhs: MissedTaskReviewItem, _ rhs: MissedTaskReviewItem) -> Bool {
-        let lhsRank = missedTaskQueueRank(lhs)
-        let rhsRank = missedTaskQueueRank(rhs)
-        if lhsRank != rhsRank {
-            return lhsRank < rhsRank
-        }
-        if lhs.task.priority.sortRank != rhs.task.priority.sortRank {
-            return lhs.task.priority.sortRank < rhs.task.priority.sortRank
-        }
-        let lhsDueDate = dueDate(for: lhs.task.dueAt) ?? .distantFuture
-        let rhsDueDate = dueDate(for: rhs.task.dueAt) ?? .distantFuture
-        if lhsDueDate != rhsDueDate {
-            return lhsDueDate < rhsDueDate
-        }
-        return lhs.task.id > rhs.task.id
     }
 
     private static func missedTaskQueueRank(_ item: MissedTaskReviewItem) -> Int {
@@ -110,38 +100,41 @@ enum LocalPlanningPolicy {
         project.title.caseInsensitiveCompare("Inbox") == .orderedSame
     }
 
-    static func recommendedTodayTask(
+    static func todayPlan(
         from tasks: [ProjectBoardTask],
         on referenceDate: Date,
         calendar: Calendar
-    ) -> ProjectBoardTask? {
-        let dayStart = calendar.dateInterval(of: .day, for: referenceDate)?.start ?? referenceDate
-        let overdueTasks = tasks.filter { task in
-            dueDate(for: task.dueAt, calendar: calendar).map { $0 < dayStart } == true
+    ) -> TodayWorkflowPlan {
+        let dates = WorkDates.gregorian(timeZone: calendar.timeZone)
+        let interval = calendar.dateInterval(of: .day, for: referenceDate)
+        let dayStart = interval?.start ?? referenceDate
+        var overdue: [ProjectBoardTask] = []
+        var dueTodayCount = 0
+        for task in tasks {
+            guard let due = dates.due(task.dueAt) else { continue }
+            if due < dayStart {
+                overdue.append(task)
+            } else if let interval, due < interval.end {
+                dueTodayCount += 1
+            }
         }
-        if let highPriorityOverdue = overdueTasks.first(where: { $0.priority == .high }) {
-            return highPriorityOverdue
-        }
-        if let overdueTask = overdueTasks.first {
-            return overdueTask
-        }
-        if let highPriorityTask = tasks.first(where: { $0.priority == .high }) {
-            return highPriorityTask
-        }
-        return tasks.first
+        let recommended = overdue.first { $0.priority == .high } ?? overdue.first
+            ?? tasks.first { $0.priority == .high } ?? tasks.first
+        let ordered = orderedTimeBlockTasks(tasks, recommendedTask: recommended)
+        return TodayWorkflowPlan(
+            tasks: tasks,
+            overdueCount: overdue.count,
+            dueTodayCount: dueTodayCount,
+            recommendedTask: recommended,
+            recommendationReason: recommendationReason(for: recommended, isOverdue: !overdue.isEmpty),
+            timeBlocks: timeBlocks(for: ordered, startingAt: referenceDate, calendar: calendar)
+        )
     }
 
-    static func recommendationReason(
-        for task: ProjectBoardTask?,
-        on referenceDate: Date,
-        calendar: Calendar
-    ) -> String {
+    private static func recommendationReason(for task: ProjectBoardTask?, isOverdue: Bool) -> String {
         guard let task else {
             return "No due work is scheduled for today."
         }
-
-        let dayStart = calendar.dateInterval(of: .day, for: referenceDate)?.start ?? referenceDate
-        let isOverdue = dueDate(for: task.dueAt, calendar: calendar).map { $0 < dayStart } == true
         if isOverdue && task.priority == .high {
             return "Overdue high-priority work should be cleared first."
         }

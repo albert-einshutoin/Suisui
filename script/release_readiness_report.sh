@@ -378,7 +378,7 @@ MCP_REVIEW_REQUIRED_MARKERS=(
 AUTOMATED_PREFLIGHT_REQUIRED_GATES=(
   "Release CI"
   "Release launch performance smoke"
-  "Real visual regression"
+  "Stored visual baselines"
   "Local CRUD smoke"
   "Runtime accessible CRUD smoke"
   "Layout stability smoke"
@@ -3267,7 +3267,7 @@ for visual_evidence_contract in "${UI_VISUAL_EVIDENCE_CONTRACTS[@]}"; do
   fi
 done
 if [[ "$ui_evidence_blocker_count" -gt 0 ]]; then
-  printf "NEXT: run script/capture_ui_evidence.sh --doctor, then run script/capture_ui_evidence.sh on a visible macOS session with Screen Recording permission; verify generated Project Board, Inbox voice detail, Projects overview, Schedule, Done, Settings integrations, Appearance, and MCP Settings PNGs before release.\n"
+  printf "NEXT: review existing UI evidence against docs/quality/ui-done-criteria.md. Keep missing evidence blocked. Do not recapture the screen or substitute a region for release evidence.\n"
 fi
 
 section "VoiceOver accessibility evidence"

@@ -8,11 +8,19 @@
 | 判断したいこと | 正本 |
 | --- | --- |
 | レイヤー境界・依存方向 | `ARCHITECTURE.md`、`docs/architecture/domain-boundaries.md` |
+| 独立8製品の担当・連携と現在地 | [統合設計](docs/architecture/products/README.md) → 該当製品の設計書 → [v1 契約](contracts/README.md) |
 | 既存の設計判断 | `docs/adr/` |
 | UI の完了条件 | `docs/quality/ui-done-criteria.md` |
 | AX・Visual の詳細契約 | `docs/quality/accessibility-focus-paths.md`、`docs/quality/visual-baselines.md` |
 | 影響分析と全件フォールバック | `docs/quality/selective-ci.md` |
 | セキュリティ境界 | `docs/release/privacy-security.md`、`./script/check_security_regressions.sh` |
+
+## 8製品の相談を再開するとき
+
+- 目的・分担・回答済みの方針は統合設計から引き継ぐ。製品ごとの設計書の冒頭で現行動作と検討案を分け、必要な箇所だけ実装・適合例と照合する。前のチャットを開くことを前提にしない。
+- 既定の挙動や資料から分かることは答えを示す。技術比較は仮説と検証方法を提案し、本人に実装方式を選ばせない。新しい権限、本人の優先順位、取り消せない変更など、今の依頼を左右する未決事項が残るときだけ、具体例と推奨案を添えて一度に一問に絞る。
+- 提案を合意扱いしない。設計書の更新時は採用した判断と理由を残し、解消した論点を外す。製品内の判断は当該製品、連携条件はこのリポジトリに記録する。
+- 各製品が実装・契約・研究記録の正本。Suisuiの取込版を単独で改変せず、[固定版の照合と交換試験](docs/architecture/products/packaging-v1.md)を使う。研究の採否は[資料索引](docs/architecture/references/README.md)から該当製品をたどり、根拠・反例・次の判定条件を引き継ぐ。
 
 ## 実装と検証
 
@@ -50,7 +58,10 @@
 | impact planner の検証 | `python3 -m unittest discover -s ci/tests -v` |
 | Actions ローカル確認（`ci-act`） | 非対応。macOS hosted runner 固有のため GitHub Actions を正とする |
 | セキュリティ | `./script/check_security_regressions.sh` |
-| UI・AX | `docs/quality/ui-done-criteria.md` の該当レーン |
+| UI・AX | `./scripts/ci.sh ui-runtime`（撮影なし） |
+| 保存済み画像 | `./scripts/ci.sh ui-visual`（読取専用。新規撮影・新旧比較なし） |
+
+CI は撮影しない。開発時の撮影は [UI 完了条件](docs/quality/ui-done-criteria.md) の変更箇所だけを一度。再実行やマージ、証跡の期限切れで撮り直さない。
 
 - `ci` は常に完全検証とし、変更範囲へ限定するのは `ci-pr` だけにする。
 - `ci-pr` は判定失敗、未知パス、対象 0 件、delete、旧新 path を安全に解析

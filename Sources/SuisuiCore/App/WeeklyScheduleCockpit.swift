@@ -155,7 +155,7 @@ enum WeeklyScheduleCockpitBuilder {
         calendar inputCalendar: Calendar
     ) -> WeeklyScheduleCockpit {
         let completionHistoryTasks = snapshot.projects
-            .filter { !$0.isArchived && !$0.isCompleted && !isInboxProject($0) }
+            .filter { !$0.isArchived && !$0.isCompleted && !LocalPlanningPolicy.isInboxProject($0) }
             .flatMap(\.tasks)
         return cockpit(
             projectTitles: projectTitleLookup(from: snapshot),
@@ -220,8 +220,9 @@ enum WeeklyScheduleCockpitBuilder {
             )
         }
 
+        let referenceDayKey = WorkDates(calendar: calendar).dayKey(referenceDate)
         let agendaDay = days.first { day in
-            day.dateKey == dateKey(for: referenceDate, calendar: calendar)
+            day.dateKey == referenceDayKey
         } ?? days.first { !$0.blocks.isEmpty || $0.workload.totalTaskCount > 0 }
         let focusForecast = focusForecast(for: days)
 
@@ -246,12 +247,13 @@ enum WeeklyScheduleCockpitBuilder {
             return []
         }
 
+        let dates = WorkDates(calendar: calendar)
         return draft.timeBlocks.compactMap { block in
-            guard let start = parseDate(block.startAt, calendar: calendar),
-                  let end = parseDate(block.endAt, calendar: calendar) else {
+            guard let start = dates.due(block.startAt),
+                  let end = dates.due(block.endAt) else {
                 return nil
             }
-            let dayKey = dateKey(for: start, calendar: calendar)
+            let dayKey = dates.dayKey(start)
             return WeeklyScheduleBlock(
                 id: "\(dayKey)-draft-\(block.task.id)-\(block.label)",
                 dayKey: dayKey,
@@ -271,12 +273,13 @@ enum WeeklyScheduleCockpitBuilder {
         excludingTaskIDs draftTaskIDs: Set<Int64>,
         calendar: Calendar
     ) -> [WeeklyScheduleBlock] {
-        day.projectContributions.flatMap { contribution in
+        let dates = WorkDates(calendar: calendar)
+        return day.projectContributions.flatMap { contribution in
             contribution.tasks.compactMap { task -> WeeklyScheduleBlock? in
                 guard task.status != .done,
                       !draftTaskIDs.contains(task.id),
                       let dueAt = task.dueAt,
-                      let dueDate = parseDate(dueAt, calendar: calendar) else {
+                      let dueDate = dates.due(dueAt) else {
                     return nil
                 }
 
@@ -414,7 +417,7 @@ enum WeeklyScheduleCockpitBuilder {
         calendar: Calendar
     ) -> [String: Int] {
         let tasks = snapshot.projects
-            .filter { !$0.isArchived && !$0.isCompleted && !isInboxProject($0) }
+            .filter { !$0.isArchived && !$0.isCompleted && !LocalPlanningPolicy.isInboxProject($0) }
             .flatMap(\.tasks)
         return completionHistoryCountsByDay(from: tasks, calendar: calendar)
     }
@@ -423,12 +426,13 @@ enum WeeklyScheduleCockpitBuilder {
         from tasks: [ProjectBoardTask],
         calendar: Calendar
     ) -> [String: Int] {
+        let dates = WorkDates(calendar: calendar)
         var counts: [String: Int] = [:]
         for task in tasks {
-            guard let completedDate = completedDate(task.completedAt, calendar: calendar) else {
+            guard let completedDate = dates.recorded(task.completedAt) else {
                 continue
             }
-            counts[dateKey(for: completedDate, calendar: calendar), default: 0] += 1
+            counts[dates.dayKey(completedDate), default: 0] += 1
         }
         return counts
     }
@@ -453,59 +457,8 @@ enum WeeklyScheduleCockpitBuilder {
         return lhs.task.id > rhs.task.id
     }
 
-    private static func parseDate(_ raw: String?, calendar: Calendar) -> Date? {
-        guard let raw else {
-            return nil
-        }
-        if let date = ISO8601DateFormatter().date(from: raw) {
-            return date
-        }
-
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.date(from: raw)
-    }
-
-    private static func completedDate(_ raw: String?, calendar: Calendar) -> Date? {
-        guard let raw else {
-            return nil
-        }
-        if let date = ISO8601DateFormatter().date(from: raw) {
-            return date
-        }
-
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        if let date = formatter.date(from: raw) {
-            return date
-        }
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.date(from: raw)
-    }
-
-    private static func isInboxProject(_ project: ProjectBoardProject) -> Bool {
-        project.title.caseInsensitiveCompare("Inbox") == .orderedSame
-    }
-
     private static func isDateOnly(_ raw: String) -> Bool {
         raw.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil
-    }
-
-    private static func dateKey(for date: Date, calendar: Calendar) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
     }
 
     private static func timeLabel(start: Date, end: Date, calendar: Calendar) -> String {

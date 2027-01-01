@@ -1103,7 +1103,7 @@ public final class AppSettingsViewModel: ObservableObject {
         guard status == .installed else {
             return TTSProviderReadinessRow(
                 provider: provider,
-                statusLabel: ttsModelStatusLabel(for: status),
+                statusLabel: voiceModelStatusLabel(for: status),
                 detailLabel: "\(model.displayName) - \(model.licenseName) - \(model.sourceURL.host ?? "unknown source")",
                 nextActionLabel: ttsModelNextActionLabel(for: status),
                 isReady: false,
@@ -1111,7 +1111,7 @@ public final class AppSettingsViewModel: ObservableObject {
             )
         }
 
-        guard Self.isKokoroExecutableReady(settings.kokoroExecutablePath) else {
+        guard Self.isVoiceExecutableReady(settings.kokoroExecutablePath) else {
             return TTSProviderReadinessRow(
                 provider: provider,
                 statusLabel: "Runtime pending",
@@ -1130,19 +1130,6 @@ public final class AppSettingsViewModel: ObservableObject {
             isReady: true,
             isSelected: settings.ttsProvider == provider
         )
-    }
-
-    private func ttsModelStatusLabel(for status: VoiceModelInstallStatus) -> String {
-        switch status {
-        case .downloading:
-            "Downloading"
-        case .failed:
-            "Download failed"
-        case .corrupted:
-            "Needs reinstall"
-        case .notInstalled, .installed:
-            "Model not installed"
-        }
     }
 
     private func ttsModelNextActionLabel(for status: VoiceModelInstallStatus) -> String {
@@ -1173,7 +1160,7 @@ public final class AppSettingsViewModel: ObservableObject {
         guard status == .installed else {
             return STTProviderReadinessRow(
                 provider: provider,
-                statusLabel: localSTTModelStatusLabel(for: status),
+                statusLabel: voiceModelStatusLabel(for: status),
                 detailLabel: "\(model.displayName) - \(model.licenseName) - \(model.sourceURL.host ?? "unknown source")",
                 nextActionLabel: localSTTModelNextActionLabel(for: status),
                 isReady: false,
@@ -1181,7 +1168,7 @@ public final class AppSettingsViewModel: ObservableObject {
             )
         }
 
-        guard Self.isWhisperCppExecutableReady(settings.whisperCppExecutablePath) else {
+        guard Self.isVoiceExecutableReady(settings.whisperCppExecutablePath) else {
             return STTProviderReadinessRow(
                 provider: provider,
                 statusLabel: "Runtime pending",
@@ -1204,7 +1191,7 @@ public final class AppSettingsViewModel: ObservableObject {
         )
     }
 
-    private func localSTTModelStatusLabel(for status: VoiceModelInstallStatus) -> String {
+    private func voiceModelStatusLabel(for status: VoiceModelInstallStatus) -> String {
         switch status {
         case .downloading:
             "Downloading"
@@ -2147,7 +2134,7 @@ public final class AppSettingsViewModel: ObservableObject {
         voiceModelStatuses: [VoiceModelID: VoiceModelInstallStatus],
         voiceModelCatalog: VoiceModelCatalog
     ) -> Bool {
-        guard isWhisperCppExecutableReady(settings.whisperCppExecutablePath),
+        guard isVoiceExecutableReady(settings.whisperCppExecutablePath),
               let model = voiceModelCatalog.model(for: .whisperCppTinyMultilingual),
               voiceModelStatuses[model.id] == .installed else {
             return false
@@ -2155,25 +2142,7 @@ public final class AppSettingsViewModel: ObservableObject {
         return true
     }
 
-    private static func isWhisperCppExecutableReady(_ path: String?) -> Bool {
-        let trimmed = path?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !trimmed.isEmpty else {
-            return false
-        }
-
-        let expandedPath = NSString(string: trimmed).expandingTildeInPath
-        guard NSString(string: expandedPath).isAbsolutePath else {
-            return false
-        }
-
-        var isDirectory = ObjCBool(false)
-        guard FileManager.default.fileExists(atPath: expandedPath, isDirectory: &isDirectory), !isDirectory.boolValue else {
-            return false
-        }
-        return FileManager.default.isExecutableFile(atPath: expandedPath)
-    }
-
-    private static func isKokoroExecutableReady(_ path: String?) -> Bool {
+    private static func isVoiceExecutableReady(_ path: String?) -> Bool {
         let trimmed = path?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !trimmed.isEmpty else {
             return false

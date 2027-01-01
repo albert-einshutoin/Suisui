@@ -33,72 +33,6 @@ public enum TriageScope: String, Codable, CaseIterable, Sendable {
     case unknown
 }
 
-public enum LocalTriageDataZone: String, Codable, CaseIterable, Sendable {
-    case standard
-    case localOnly = "local_only"
-}
-
-public enum PersonalCapability: String, Codable, CaseIterable, Hashable, Sendable {
-    case taskRead = "task.read"
-    case taskWrite = "task.write"
-    case projectRead = "project.read"
-    case projectWrite = "project.write"
-    case scheduleRead = "schedule.read"
-    case scheduleWrite = "schedule.write"
-    case calendarRead = "calendar.read"
-    case calendarWrite = "calendar.write"
-    case notificationWrite = "notification.write"
-    case documentResearch = "document.research"
-    case documentDraft = "document.draft"
-    case repositoryRead = "repository.read"
-    case repositoryWrite = "repository.write"
-}
-
-public struct ProviderID: RawRepresentable, Codable, Equatable, Hashable, Comparable, Sendable {
-    public let rawValue: String
-
-    public init(_ rawValue: String) {
-        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.rawValue = trimmed.isEmpty ? "unknown" : trimmed
-    }
-
-    public init(rawValue: String) {
-        self.init(rawValue)
-    }
-
-    public static func < (lhs: ProviderID, rhs: ProviderID) -> Bool {
-        lhs.rawValue < rhs.rawValue
-    }
-}
-
-public struct ProviderReadinessReference: Codable, Equatable, Sendable {
-    public let providerID: ProviderID
-    public let isReady: Bool
-    public let isLocal: Bool
-    public let allowsLocalData: Bool
-    public let requiresNetwork: Bool
-    public let capabilities: Set<PersonalCapability>
-
-    public init(
-        providerID: ProviderID,
-        isReady: Bool,
-        isLocal: Bool,
-        allowsLocalData: Bool,
-        requiresNetwork: Bool,
-        capabilities: Set<PersonalCapability>
-    ) {
-        self.providerID = providerID
-        self.isReady = isReady
-        self.isLocal = isLocal
-        self.allowsLocalData = allowsLocalData
-        self.requiresNetwork = requiresNetwork
-        self.capabilities = capabilities
-    }
-
-    public var id: ProviderID { providerID }
-    public var ready: Bool { isReady }
-}
-
 /// Reasons are deliberately closed so authority never depends on model-provided
 /// prose. The raw values are stable rule IDs for metrics and future adapters.
 public enum TriageReason: String, Codable, CaseIterable, Sendable {
@@ -672,8 +606,10 @@ public struct LocalTriageRouter: LocalTriageRouting, Sendable {
                 missingFields = [.confirmation]
                 break
             }
-            let providerResult = providerGate(
-                request: request,
+            let providerResult = ProviderEligibility(
+                references: request.providerReadiness,
+                dataZone: request.dataZone,
+                networkAvailable: request.networkAvailable,
                 capability: requiredCapability
             )
             eligibleProviders = providerResult.eligible
@@ -789,48 +725,6 @@ public struct LocalTriageRouter: LocalTriageRouting, Sendable {
             return .frontier
         }
         return .unsupported
-    }
-
-    private func providerGate(
-        request: LocalTriageRequest,
-        capability: PersonalCapability
-    ) -> (eligible: [ProviderID], prohibited: [ProviderID], localEligible: Bool, reasons: [TriageReason]) {
-        var eligible: [ProviderID] = []
-        var prohibited: [ProviderID] = []
-        var reasons: [TriageReason] = []
-        var localEligible = false
-        let references = request.providerReadiness.sorted { $0.providerID < $1.providerID }
-        let duplicateProviderIDs = Set(
-            Dictionary(grouping: references, by: \.providerID)
-                .compactMap { $0.value.count > 1 ? $0.key : nil }
-        )
-        for reference in references {
-            if duplicateProviderIDs.contains(reference.providerID) {
-                if !prohibited.contains(reference.providerID) {
-                    prohibited.append(reference.providerID)
-                }
-                if !reasons.contains(.providerUnavailable) { reasons.append(.providerUnavailable) }
-                continue
-            }
-            let policyAllowed = request.dataZone != .localOnly
-                || (reference.isLocal && reference.allowsLocalData)
-            let networkAllowed = request.networkAvailable || !reference.requiresNetwork
-            let capabilityAllowed = reference.capabilities.contains(capability)
-            if reference.isReady && policyAllowed && networkAllowed && capabilityAllowed {
-                eligible.append(reference.providerID)
-                localEligible = localEligible || reference.isLocal
-            } else {
-                prohibited.append(reference.providerID)
-                if !policyAllowed {
-                    if !reasons.contains(.dataPolicyConflict) { reasons.append(.dataPolicyConflict) }
-                } else if !networkAllowed {
-                    if !reasons.contains(.networkUnavailable) { reasons.append(.networkUnavailable) }
-                } else if !reference.isReady || !capabilityAllowed {
-                    if !reasons.contains(.providerUnavailable) { reasons.append(.providerUnavailable) }
-                }
-            }
-        }
-        return (eligible, prohibited, localEligible, reasons)
     }
 
     private func makeDecision(

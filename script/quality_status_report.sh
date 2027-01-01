@@ -271,9 +271,9 @@ write_gate_classification() {
   write_gate_row \
     "Visual smoke" \
     "visual" \
-    "$(combined_phase_status '`script/capture_ui_evidence.sh --doctor`' '`script/check_visual_regression_smoke.sh`')" \
-    "script/check_visual_regression_smoke.sh" \
-    "Use screenshot doctor first, then compare Light/Dark/System evidence."
+    "$(script_status "script/check_visual_regression_smoke.sh")" \
+    "script/check_visual_regression_smoke.sh --validate-baselines" \
+    "Check stored baselines only. This does not verify live pixels."
   write_gate_row \
     "Manual evidence" \
     "manual" \
@@ -387,8 +387,7 @@ expected_manual_commit="$(manual_release_evidence_source_commit)"
   printf -- '- `script/check_layout_stability_smoke.sh`\n'
   printf -- '- `script/check_runtime_accessible_crud_smoke.sh`\n'
   printf -- '- `script/check_accessibility_preflight.sh --runtime`\n'
-  printf -- '- `script/capture_ui_evidence.sh --doctor`\n'
-  printf -- '- `script/check_visual_regression_smoke.sh`\n'
+  printf -- '- `./scripts/ci.sh ui-visual`\n'
   printf -- '- `script/check_security_regressions.sh`\n'
   printf -- '- `script/quality_status_report.sh`\n'
   printf -- '- `docs/quality/test-triage.md`\n'

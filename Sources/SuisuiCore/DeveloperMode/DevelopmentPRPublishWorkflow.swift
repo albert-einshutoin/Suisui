@@ -1398,6 +1398,22 @@ private struct DevelopmentPullRequestGateContext: Equatable, Sendable {
     }
 }
 
+extension SyncDevelopmentPullRequestOperation {
+    var reviewTool: ActionTool {
+        switch self {
+        case .reviewGate: .developmentReviewPullRequestGate
+        case .merge: .developmentMergePullRequest
+        }
+    }
+
+    var reviewID: String {
+        switch self {
+        case .reviewGate: "review"
+        case .merge: "merge"
+        }
+    }
+}
+
 public struct DevelopmentPullRequestReviewGateTool: Tool {
     public let name: ActionTool = .developmentReviewPullRequestGate
     public let description: String = "Check GitHub pull request review, CI, and mergeability status before merge approval."
@@ -1612,6 +1628,82 @@ public struct DevelopmentPullRequestMergeTool: Tool {
     }
 }
 
+// Both tools must use the same allowlist and workspace checks before publishing.
+private protocol DevelopmentPublishGitTool: Tool {
+    var gitRunner: any GitCommandRunner { get }
+    var redactor: DeveloperSecretRedactor { get }
+}
+
+extension DevelopmentPushWorkflowTool: DevelopmentPublishGitTool {}
+extension DevelopmentPullRequestCreationTool: DevelopmentPublishGitTool {}
+
+private extension DevelopmentPublishGitTool {
+    func validatedHeadOID(_ rawOID: String) throws -> String {
+        do {
+            return try DevelopmentGitHubPRCommandPolicy.validatedHeadCommitOID(rawOID)
+        } catch {
+            throw DevelopmentPRPublishWorkflowError.invalidHeadCommitOID
+        }
+    }
+
+    func workspacePublishReadiness(branchName: String, scope: ProjectWorkspaceScope) throws -> DevelopmentPublishReadiness {
+        let output = try runGit(arguments: ["status", "--short", "--branch"], workingDirectory: scope.rootURL)
+        guard output.exitCode == 0 else {
+            return DevelopmentPublishReadiness(
+                currentBranch: nil,
+                isClean: false,
+                changedPathCount: nil,
+                failureMessage: redacted(DevelopmentPRPublishWorkflowError.commandFailed(
+                    tool: name,
+                    command: ["status", "--short", "--branch"],
+                    exitCode: output.exitCode,
+                    standardError: redacted(output.standardError.trimmingCharacters(in: .whitespacesAndNewlines))
+                ).userMessage)
+            )
+        }
+
+        let status = GitStatusSummary.parse(output.standardOutput)
+        if status.branch != branchName {
+            return DevelopmentPublishReadiness(
+                currentBranch: status.branch,
+                isClean: status.isClean,
+                changedPathCount: status.entries.count,
+                failureMessage: DevelopmentPRPublishWorkflowError.unexpectedBranch(
+                    expected: branchName,
+                    actual: status.branch
+                ).userMessage
+            )
+        }
+        guard status.isClean else {
+            return DevelopmentPublishReadiness(
+                currentBranch: status.branch,
+                isClean: false,
+                changedPathCount: status.entries.count,
+                failureMessage: DevelopmentPRPublishWorkflowError.dirtyWorkspace(
+                    changedPathCount: status.entries.count
+                ).userMessage
+            )
+        }
+        return DevelopmentPublishReadiness(
+            currentBranch: status.branch,
+            isClean: true,
+            changedPathCount: 0,
+            failureMessage: nil
+        )
+    }
+
+    func runGit(arguments: [String], workingDirectory: URL) throws -> GitCommandOutput {
+        guard DevelopmentPublishGitCommandPolicy.isAllowed(arguments: arguments) else {
+            throw DevelopmentPRPublishWorkflowError.commandNotAllowed(tool: name, command: arguments)
+        }
+        return try gitRunner.runGit(arguments: arguments, workingDirectory: workingDirectory)
+    }
+
+    func redacted(_ value: String) -> String {
+        LocalPathRedactor.redact(redactor.redact(value).text)
+    }
+}
+
 public struct DevelopmentPushWorkflowTool: Tool {
     public let name: ActionTool = .developmentPushBranch
     public let description: String = "Push a reviewed development branch to origin after explicit approval."
@@ -1628,8 +1720,8 @@ public struct DevelopmentPushWorkflowTool: Tool {
     public let permissionLevel: ToolPermissionLevel = .writeWithApproval
 
     private let projectStore: SQLiteProjectStore
-    private let gitRunner: any GitCommandRunner
-    private let redactor: DeveloperSecretRedactor
+    fileprivate let gitRunner: any GitCommandRunner
+    fileprivate let redactor: DeveloperSecretRedactor
     private let bookmarkResolver: any ProjectWorkspaceBookmarkResolving
 
     public init(
@@ -1809,14 +1901,6 @@ public struct DevelopmentPushWorkflowTool: Tool {
         return try validatedHeadOID(output.standardOutput)
     }
 
-    private func validatedHeadOID(_ rawOID: String) throws -> String {
-        do {
-            return try DevelopmentGitHubPRCommandPolicy.validatedHeadCommitOID(rawOID)
-        } catch {
-            throw DevelopmentPRPublishWorkflowError.invalidHeadCommitOID
-        }
-    }
-
     private func fetchOriginRepository(workingDirectory: URL) throws -> DevelopmentGitHubRepositoryIdentity {
         // Git push prefers remote.origin.pushurl when configured, so validate
         // the push destinations rather than the fetch URL before any write.
@@ -1849,63 +1933,6 @@ public struct DevelopmentPushWorkflowTool: Tool {
         }
         return expected
     }
-
-    private func workspacePublishReadiness(branchName: String, scope: ProjectWorkspaceScope) throws -> DevelopmentPublishReadiness {
-        let output = try runGit(arguments: ["status", "--short", "--branch"], workingDirectory: scope.rootURL)
-        guard output.exitCode == 0 else {
-            return DevelopmentPublishReadiness(
-                currentBranch: nil,
-                isClean: false,
-                changedPathCount: nil,
-                failureMessage: redacted(DevelopmentPRPublishWorkflowError.commandFailed(
-                    tool: name,
-                    command: ["status", "--short", "--branch"],
-                    exitCode: output.exitCode,
-                    standardError: redacted(output.standardError.trimmingCharacters(in: .whitespacesAndNewlines))
-                ).userMessage)
-            )
-        }
-
-        let status = GitStatusSummary.parse(output.standardOutput)
-        if status.branch != branchName {
-            return DevelopmentPublishReadiness(
-                currentBranch: status.branch,
-                isClean: status.isClean,
-                changedPathCount: status.entries.count,
-                failureMessage: DevelopmentPRPublishWorkflowError.unexpectedBranch(
-                    expected: branchName,
-                    actual: status.branch
-                ).userMessage
-            )
-        }
-        guard status.isClean else {
-            return DevelopmentPublishReadiness(
-                currentBranch: status.branch,
-                isClean: false,
-                changedPathCount: status.entries.count,
-                failureMessage: DevelopmentPRPublishWorkflowError.dirtyWorkspace(
-                    changedPathCount: status.entries.count
-                ).userMessage
-            )
-        }
-        return DevelopmentPublishReadiness(
-            currentBranch: status.branch,
-            isClean: true,
-            changedPathCount: 0,
-            failureMessage: nil
-        )
-    }
-
-    private func runGit(arguments: [String], workingDirectory: URL) throws -> GitCommandOutput {
-        guard DevelopmentPublishGitCommandPolicy.isAllowed(arguments: arguments) else {
-            throw DevelopmentPRPublishWorkflowError.commandNotAllowed(tool: name, command: arguments)
-        }
-        return try gitRunner.runGit(arguments: arguments, workingDirectory: workingDirectory)
-    }
-
-    private func redacted(_ value: String) -> String {
-        LocalPathRedactor.redact(redactor.redact(value).text)
-    }
 }
 
 public struct DevelopmentPullRequestCreationTool: Tool {
@@ -1927,9 +1954,9 @@ public struct DevelopmentPullRequestCreationTool: Tool {
     public let permissionLevel: ToolPermissionLevel = .writeWithApproval
 
     private let projectStore: SQLiteProjectStore
-    private let gitRunner: any GitCommandRunner
+    fileprivate let gitRunner: any GitCommandRunner
     private let githubRunner: any GitHubCLICommandRunner
-    private let redactor: DeveloperSecretRedactor
+    fileprivate let redactor: DeveloperSecretRedactor
     private let bookmarkResolver: any ProjectWorkspaceBookmarkResolving
 
     public init(
@@ -2258,14 +2285,6 @@ public struct DevelopmentPullRequestCreationTool: Tool {
         )
     }
 
-    private func validatedHeadOID(_ rawOID: String) throws -> String {
-        do {
-            return try DevelopmentGitHubPRCommandPolicy.validatedHeadCommitOID(rawOID)
-        } catch {
-            throw DevelopmentPRPublishWorkflowError.invalidHeadCommitOID
-        }
-    }
-
     private func remoteHeadOID(from output: String, expectedRef: String) throws -> String? {
         let rows = output
             .split(whereSeparator: \.isNewline)
@@ -2283,59 +2302,6 @@ public struct DevelopmentPullRequestCreationTool: Tool {
         return try validatedHeadOID(columns[0])
     }
 
-    private func workspacePublishReadiness(branchName: String, scope: ProjectWorkspaceScope) throws -> DevelopmentPublishReadiness {
-        let output = try runGit(arguments: ["status", "--short", "--branch"], workingDirectory: scope.rootURL)
-        guard output.exitCode == 0 else {
-            return DevelopmentPublishReadiness(
-                currentBranch: nil,
-                isClean: false,
-                changedPathCount: nil,
-                failureMessage: redacted(DevelopmentPRPublishWorkflowError.commandFailed(
-                    tool: name,
-                    command: ["status", "--short", "--branch"],
-                    exitCode: output.exitCode,
-                    standardError: redacted(output.standardError.trimmingCharacters(in: .whitespacesAndNewlines))
-                ).userMessage)
-            )
-        }
-
-        let status = GitStatusSummary.parse(output.standardOutput)
-        if status.branch != branchName {
-            return DevelopmentPublishReadiness(
-                currentBranch: status.branch,
-                isClean: status.isClean,
-                changedPathCount: status.entries.count,
-                failureMessage: DevelopmentPRPublishWorkflowError.unexpectedBranch(
-                    expected: branchName,
-                    actual: status.branch
-                ).userMessage
-            )
-        }
-        guard status.isClean else {
-            return DevelopmentPublishReadiness(
-                currentBranch: status.branch,
-                isClean: false,
-                changedPathCount: status.entries.count,
-                failureMessage: DevelopmentPRPublishWorkflowError.dirtyWorkspace(
-                    changedPathCount: status.entries.count
-                ).userMessage
-            )
-        }
-        return DevelopmentPublishReadiness(
-            currentBranch: status.branch,
-            isClean: true,
-            changedPathCount: 0,
-            failureMessage: nil
-        )
-    }
-
-    private func runGit(arguments: [String], workingDirectory: URL) throws -> GitCommandOutput {
-        guard DevelopmentPublishGitCommandPolicy.isAllowed(arguments: arguments) else {
-            throw DevelopmentPRPublishWorkflowError.commandNotAllowed(tool: name, command: arguments)
-        }
-        return try gitRunner.runGit(arguments: arguments, workingDirectory: workingDirectory)
-    }
-
     private func pullRequestURL(from standardOutput: String) -> String? {
         standardOutput
             .split(whereSeparator: { $0.isWhitespace })
@@ -2343,10 +2309,6 @@ public struct DevelopmentPullRequestCreationTool: Tool {
             .first { token in
                 token.hasPrefix("https://") && token.contains("/pull/")
             }
-    }
-
-    private func redacted(_ value: String) -> String {
-        LocalPathRedactor.redact(redactor.redact(value).text)
     }
 }
 

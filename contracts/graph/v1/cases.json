@@ -1,0 +1,400 @@
+[
+  {
+    "name": "late-arrival",
+    "input": {
+      "pattern": "request_documents",
+      "startId": "req1",
+      "sourceRevision": "s1",
+      "validAt": "2026-12-23T06:00:00Z",
+      "knownAt": "2026-12-23T06:05:00Z",
+      "coverage": "complete",
+      "maxDepth": 2,
+      "maxEdges": 10,
+      "limit": 3,
+      "edges": [
+        {
+          "id": "e2",
+          "source": "thread-1",
+          "target": "pdf1",
+          "relation": "document",
+          "evidenceRef": "msg2",
+          "visible": true,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:05:00Z"
+        },
+        {
+          "id": "e1",
+          "source": "req1",
+          "target": "thread-1",
+          "relation": "thread",
+          "evidenceRef": "msg1",
+          "visible": true,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:00:00Z"
+        }
+      ]
+    },
+    "output": {
+      "sourceRevision": "s1",
+      "coverage": "complete",
+      "bindings": [{"targetId": "pdf1", "edgeIds": ["e1", "e2"], "evidenceRefs": ["msg1", "msg2"]}]
+    }
+  },
+  {
+    "name": "before-known",
+    "input": {
+      "pattern": "request_documents",
+      "startId": "req1",
+      "sourceRevision": "s1",
+      "validAt": "2026-12-23T06:00:00Z",
+      "knownAt": "2026-12-23T06:00:00Z",
+      "coverage": "complete",
+      "maxDepth": 2,
+      "maxEdges": 10,
+      "limit": 3,
+      "edges": [
+        {
+          "id": "e2",
+          "source": "thread-1",
+          "target": "pdf1",
+          "relation": "document",
+          "evidenceRef": "msg2",
+          "visible": true,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:05:00Z"
+        },
+        {
+          "id": "e1",
+          "source": "req1",
+          "target": "thread-1",
+          "relation": "thread",
+          "evidenceRef": "msg1",
+          "visible": true,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:00:00Z"
+        }
+      ]
+    },
+    "output": {"sourceRevision": "s1", "coverage": "complete", "bindings": []}
+  },
+  {
+    "name": "corrected",
+    "input": {
+      "pattern": "request_documents",
+      "startId": "req1",
+      "sourceRevision": "s1",
+      "validAt": "2026-12-23T06:00:00Z",
+      "knownAt": "2026-12-23T06:10:00Z",
+      "coverage": "complete",
+      "maxDepth": 2,
+      "maxEdges": 10,
+      "limit": 3,
+      "edges": [
+        {
+          "id": "e1",
+          "source": "req1",
+          "target": "thread-1",
+          "relation": "thread",
+          "evidenceRef": "msg1",
+          "visible": true,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:00:00Z"
+        },
+        {
+          "id": "e2",
+          "source": "thread-1",
+          "target": "pdf1",
+          "relation": "document",
+          "evidenceRef": "msg2",
+          "visible": true,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:05:00Z",
+          "knownTo": "2026-12-23T06:10:00Z"
+        }
+      ]
+    },
+    "output": {"sourceRevision": "s1", "coverage": "complete", "bindings": []}
+  },
+  {
+    "name": "revoked",
+    "input": {
+      "pattern": "request_documents",
+      "startId": "req1",
+      "sourceRevision": "s1",
+      "validAt": "2026-12-23T06:00:00Z",
+      "knownAt": "2026-12-23T06:05:00Z",
+      "coverage": "complete",
+      "maxDepth": 2,
+      "maxEdges": 10,
+      "limit": 3,
+      "edges": [
+        {
+          "id": "e1",
+          "source": "req1",
+          "target": "thread-1",
+          "relation": "thread",
+          "evidenceRef": "msg1",
+          "visible": true,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:00:00Z"
+        },
+        {
+          "id": "e2",
+          "source": "thread-1",
+          "target": "pdf1",
+          "relation": "document",
+          "evidenceRef": "msg2",
+          "visible": false,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:05:00Z"
+        }
+      ]
+    },
+    "output": {"sourceRevision": "s1", "coverage": "complete", "bindings": []}
+  },
+  {
+    "name": "bounded",
+    "input": {
+      "pattern": "request_documents",
+      "startId": "req1",
+      "sourceRevision": "s1",
+      "validAt": "2026-12-23T06:00:00Z",
+      "knownAt": "2026-12-23T06:05:00Z",
+      "coverage": "complete",
+      "maxDepth": 2,
+      "maxEdges": 1,
+      "limit": 3,
+      "edges": [
+        {
+          "id": "e2",
+          "source": "thread-1",
+          "target": "pdf1",
+          "relation": "document",
+          "evidenceRef": "msg2",
+          "visible": true,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:05:00Z"
+        },
+        {
+          "id": "e1",
+          "source": "req1",
+          "target": "thread-1",
+          "relation": "thread",
+          "evidenceRef": "msg1",
+          "visible": true,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:00:00Z"
+        }
+      ]
+    },
+    "output": {"sourceRevision": "s1", "coverage": "partial", "bindings": [], "reason": "edge_limit"}
+  },
+  {
+    "name": "bad-period",
+    "input": {
+      "pattern": "request_documents",
+      "startId": "req1",
+      "sourceRevision": "s1",
+      "validAt": "2026-12-23T06:00:00Z",
+      "knownAt": "2026-12-23T06:05:00Z",
+      "coverage": "complete",
+      "maxDepth": 2,
+      "maxEdges": 10,
+      "limit": 3,
+      "edges": [
+        {
+          "id": "e1",
+          "source": "req1",
+          "target": "thread-1",
+          "relation": "thread",
+          "evidenceRef": "msg1",
+          "visible": true,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:00:00Z",
+          "validTo": "2026-12-23T06:00:00Z"
+        }
+      ]
+    },
+    "error": "invalid"
+  },
+  {
+    "name": "unknown-projection",
+    "input": {
+      "pattern": "request_documents",
+      "startId": "req1",
+      "sourceRevision": "s1",
+      "validAt": "2026-12-23T06:00:00Z",
+      "knownAt": "2026-12-23T06:05:00Z",
+      "coverage": "unknown",
+      "maxDepth": 2,
+      "maxEdges": 10,
+      "limit": 3,
+      "edges": [
+        {
+          "id": "e1",
+          "source": "req1",
+          "target": "thread-1",
+          "relation": "thread",
+          "evidenceRef": "msg1",
+          "visible": true,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:00:00Z"
+        },
+        {
+          "id": "e2",
+          "source": "thread-1",
+          "target": "pdf1",
+          "relation": "document",
+          "evidenceRef": "msg2",
+          "visible": false,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:05:00Z"
+        }
+      ]
+    },
+    "output": {
+      "sourceRevision": "s1",
+      "coverage": "unknown",
+      "bindings": [],
+      "reason": "source_incomplete"
+    }
+  },
+  {
+    "name": "visible-budget",
+    "input": {
+      "pattern": "request_documents",
+      "startId": "req1",
+      "sourceRevision": "s1",
+      "validAt": "2026-12-23T06:00:00Z",
+      "knownAt": "2026-12-23T06:05:00Z",
+      "coverage": "complete",
+      "maxDepth": 2,
+      "maxEdges": 2,
+      "limit": 3,
+      "edges": [
+        {
+          "id": "e2",
+          "source": "thread-1",
+          "target": "pdf1",
+          "relation": "document",
+          "evidenceRef": "msg2",
+          "visible": true,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:05:00Z"
+        },
+        {
+          "id": "e1",
+          "source": "req1",
+          "target": "thread-1",
+          "relation": "thread",
+          "evidenceRef": "msg1",
+          "visible": true,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:00:00Z"
+        },
+        {
+          "id": "a0",
+          "source": "req1",
+          "target": "thread-1",
+          "relation": "thread",
+          "evidenceRef": "msg1",
+          "visible": false,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:00:00Z"
+        },
+        {
+          "id": "a1",
+          "source": "thread-1",
+          "target": "pdf1",
+          "relation": "document",
+          "evidenceRef": "msg2",
+          "visible": false,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:05:00Z"
+        }
+      ]
+    },
+    "output": {
+      "sourceRevision": "s1",
+      "coverage": "complete",
+      "bindings": [
+        {
+          "targetId": "pdf1",
+          "edgeIds": [
+            "e1",
+            "e2"
+          ],
+          "evidenceRefs": [
+            "msg1",
+            "msg2"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "hidden-bad-period",
+    "input": {
+      "pattern": "request_documents",
+      "startId": "req1",
+      "sourceRevision": "s1",
+      "validAt": "2026-12-23T06:00:00Z",
+      "knownAt": "2026-12-23T06:05:00Z",
+      "coverage": "complete",
+      "maxDepth": 2,
+      "maxEdges": 10,
+      "limit": 3,
+      "edges": [
+        {
+          "id": "e1",
+          "source": "req1",
+          "target": "thread-1",
+          "relation": "thread",
+          "evidenceRef": "msg1",
+          "visible": false,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:00:00Z",
+          "validTo": "2026-12-23T06:00:00Z"
+        }
+      ]
+    },
+    "error": "invalid"
+  },
+  {
+    "name": "hidden-duplicate",
+    "input": {
+      "pattern": "request_documents",
+      "startId": "req1",
+      "sourceRevision": "s1",
+      "validAt": "2026-12-23T06:00:00Z",
+      "knownAt": "2026-12-23T06:05:00Z",
+      "coverage": "complete",
+      "maxDepth": 2,
+      "maxEdges": 10,
+      "limit": 3,
+      "edges": [
+        {
+          "id": "e1",
+          "source": "req1",
+          "target": "thread-1",
+          "relation": "thread",
+          "evidenceRef": "msg1",
+          "visible": true,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:00:00Z"
+        },
+        {
+          "id": "e1",
+          "source": "thread-1",
+          "target": "pdf1",
+          "relation": "document",
+          "evidenceRef": "msg2",
+          "visible": false,
+          "validFrom": "2026-12-23T06:00:00Z",
+          "knownFrom": "2026-12-23T06:05:00Z"
+        }
+      ]
+    },
+    "error": "invalid"
+  }
+]

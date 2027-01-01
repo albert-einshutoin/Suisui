@@ -1,0 +1,339 @@
+[
+  {
+    "name": "approved",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v1",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": false,
+      "fulfilled": false,
+      "remainingAttempts": 1,
+      "prior": "none",
+      "approval": {"operationRef": "op1", "commandRef": "doc/v1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:10:00Z"}
+    },
+    "output": {"decision": "allow", "reason": "approved", "operationRef": "op1"}
+  },
+  {
+    "name": "expired",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v1",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": false,
+      "fulfilled": false,
+      "remainingAttempts": 1,
+      "prior": "none",
+      "approval": {"operationRef": "op1", "commandRef": "doc/v1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:05:00Z"}
+    },
+    "output": {"decision": "reapprove", "reason": "expired", "operationRef": "op1"}
+  },
+  {
+    "name": "edited",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v2",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": false,
+      "fulfilled": false,
+      "remainingAttempts": 1,
+      "prior": "none",
+      "approval": {"operationRef": "op1", "commandRef": "doc/v1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:10:00Z"}
+    },
+    "output": {"decision": "reapprove", "reason": "content_changed", "operationRef": "op1"}
+  },
+  {
+    "name": "cancel",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v1",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": true,
+      "fulfilled": false,
+      "remainingAttempts": 1,
+      "prior": "none",
+      "approval": {"operationRef": "op1", "commandRef": "doc/v1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:10:00Z"}
+    },
+    "output": {"decision": "deny", "reason": "cancelled", "operationRef": "op1"}
+  },
+  {
+    "name": "fulfilled",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v1",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": false,
+      "fulfilled": true,
+      "remainingAttempts": 1,
+      "prior": "none",
+      "approval": {"operationRef": "op1", "commandRef": "doc/v1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:10:00Z"}
+    },
+    "output": {"decision": "deny", "reason": "fulfilled", "operationRef": "op1"}
+  },
+  {
+    "name": "lost",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v1",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": true,
+      "fulfilled": false,
+      "remainingAttempts": 1,
+      "prior": "uncertain",
+      "approval": {"operationRef": "op1", "commandRef": "doc/v1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:10:00Z"}
+    },
+    "output": {"decision": "reconcile", "reason": "result_unknown", "operationRef": "op1"}
+  },
+  {
+    "name": "already",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v1",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": false,
+      "fulfilled": false,
+      "remainingAttempts": 1,
+      "prior": "accepted",
+      "approval": {"operationRef": "op1", "commandRef": "doc/v1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:10:00Z"}
+    },
+    "output": {"decision": "deny", "reason": "already_accepted", "operationRef": "op1"}
+  },
+  {
+    "name": "other-op",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v1",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": false,
+      "fulfilled": false,
+      "remainingAttempts": 1,
+      "prior": "none",
+      "approval": {"operationRef": "op2", "commandRef": "doc/v1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:10:00Z"}
+    },
+    "error": "denied"
+  },
+  {
+    "name": "recipient-changed",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "invoice-42/to-B/body-1",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": false,
+      "fulfilled": false,
+      "remainingAttempts": 1,
+      "prior": "none",
+      "approval": {"operationRef": "op1", "commandRef": "invoice-42/to-A/body-1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:10:00Z"}
+    },
+    "output": {"decision": "reapprove", "reason": "content_changed", "operationRef": "op1"}
+  },
+  {
+    "name": "body-changed",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "invoice-42/to-A/body-2",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": false,
+      "fulfilled": false,
+      "remainingAttempts": 1,
+      "prior": "none",
+      "approval": {"operationRef": "op1", "commandRef": "invoice-42/to-A/body-1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:10:00Z"}
+    },
+    "output": {"decision": "reapprove", "reason": "content_changed", "operationRef": "op1"}
+  },
+  {
+    "name": "recipient-reapproved",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "invoice-42/to-B/body-1",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:09:59Z",
+      "allowed": true,
+      "cancelled": false,
+      "fulfilled": false,
+      "remainingAttempts": 128,
+      "prior": "none",
+      "approval": {"operationRef": "op1", "commandRef": "invoice-42/to-B/body-1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:10:00Z"}
+    },
+    "output": {"decision": "allow", "reason": "approved", "operationRef": "op1"}
+  },
+  {
+    "name": "policy-changed",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v1",
+      "policyRef": "p2",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": false,
+      "fulfilled": false,
+      "remainingAttempts": 1,
+      "prior": "none",
+      "approval": {"operationRef": "op1", "commandRef": "doc/v1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:10:00Z"}
+    },
+    "output": {"decision": "reapprove", "reason": "content_changed", "operationRef": "op1"}
+  },
+  {
+    "name": "facts-changed",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v1",
+      "policyRef": "p1",
+      "factsRef": "f2",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": false,
+      "fulfilled": false,
+      "remainingAttempts": 1,
+      "prior": "none",
+      "approval": {"operationRef": "op1", "commandRef": "doc/v1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:10:00Z"}
+    },
+    "output": {"decision": "reapprove", "reason": "content_changed", "operationRef": "op1"}
+  },
+  {
+    "name": "missing",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v1",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": false,
+      "fulfilled": false,
+      "remainingAttempts": 1,
+      "prior": "none"
+    },
+    "output": {"decision": "reapprove", "reason": "missing_approval", "operationRef": "op1"}
+  },
+  {
+    "name": "prohibited",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v1",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": false,
+      "cancelled": false,
+      "fulfilled": false,
+      "remainingAttempts": 1,
+      "prior": "none",
+      "approval": {"operationRef": "op1", "commandRef": "doc/v1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:10:00Z"}
+    },
+    "output": {"decision": "deny", "reason": "prohibited", "operationRef": "op1"}
+  },
+  {
+    "name": "exhausted",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v1",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": false,
+      "fulfilled": false,
+      "remainingAttempts": 0,
+      "prior": "none",
+      "approval": {"operationRef": "op1", "commandRef": "doc/v1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:10:00Z"}
+    },
+    "output": {"decision": "deny", "reason": "exhausted", "operationRef": "op1"}
+  },
+  {
+    "name": "started",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v1",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": false,
+      "cancelled": false,
+      "fulfilled": true,
+      "remainingAttempts": 0,
+      "prior": "started"
+    },
+    "output": {"decision": "reconcile", "reason": "result_unknown", "operationRef": "op1"}
+  },
+  {
+    "name": "uncertain",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v1",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": false,
+      "fulfilled": false,
+      "remainingAttempts": 1,
+      "prior": "uncertain",
+      "approval": {"operationRef": "op1", "commandRef": "doc/v1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:10:00Z"}
+    },
+    "output": {"decision": "reconcile", "reason": "result_unknown", "operationRef": "op1"}
+  },
+  {
+    "name": "absence-unproven-approval",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v1",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": false,
+      "fulfilled": false,
+      "remainingAttempts": 1,
+      "prior": "not_started",
+      "approval": {"operationRef": "op1", "commandRef": "doc/v1", "policyRef": "p1", "factsRef": "f1", "expiresAt": "2026-12-23T06:10:00Z"}
+    },
+    "error": "stale"
+  },
+  {
+    "name": "absence-no-approval",
+    "input": {
+      "operationRef": "op1",
+      "commandRef": "doc/v1",
+      "policyRef": "p1",
+      "factsRef": "f1",
+      "now": "2026-12-23T06:05:00Z",
+      "allowed": true,
+      "cancelled": false,
+      "fulfilled": false,
+      "remainingAttempts": 1,
+      "prior": "not_started"
+    },
+    "output": {"decision": "reapprove", "reason": "missing_approval", "operationRef": "op1"}
+  }
+]

@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MeetingExtraction",
+  "description": "Local extraction from explicitly selected text pages. Offsets are zero-based, half-open Unicode scalar ranges in the supplied page.",
+  "oneOf": [{"$ref": "#/$defs/Request"}, {"$ref": "#/$defs/Response"}, {"$ref": "#/$defs/Failure"}, {"$ref": "#/$defs/TransportError"}],
+  "$defs": {
+    "Page": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"page": {"type": "integer", "minimum": 1, "maximum": 10000}, "text": {"type": "string", "maxLength": 65536}},
+      "required": ["page", "text"]
+    },
+    "Input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sourceRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "pageBudget": {"type": "integer", "minimum": 1, "maximum": 64},
+        "pages": {"type": "array", "items": {"$ref": "#/$defs/Page"}, "maxItems": 64}
+      },
+      "required": ["sourceRef", "pageBudget", "pages"]
+    },
+    "Field": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "field": {"type": "string", "enum": ["title", "meetingDate", "revision"]},
+        "value": {"type": "string", "minLength": 1, "maxLength": 256},
+        "page": {"type": "integer", "minimum": 1, "maximum": 10000},
+        "start": {"type": "integer", "minimum": 0, "maximum": 65536},
+        "end": {"type": "integer", "minimum": 0, "maximum": 65536}
+      },
+      "required": ["field", "value", "page", "start", "end"]
+    },
+    "Gap": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "field": {"type": "string", "enum": ["title", "meetingDate", "revision"]},
+        "reason": {"type": "string", "enum": ["conflict", "missing", "unreadable"]}
+      },
+      "required": ["field", "reason"]
+    },
+    "Output": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {"type": "string", "enum": ["complete", "partial", "abstain"]},
+        "sourceRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "fields": {"type": "array", "items": {"$ref": "#/$defs/Field"}, "maxItems": 3},
+        "gaps": {"type": "array", "items": {"$ref": "#/$defs/Gap"}, "maxItems": 3}
+      },
+      "required": ["status", "sourceRef", "fields", "gaps"]
+    },
+    "TransportError": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"transportError": {"type": "string", "enum": ["invalid", "limit"]}},
+      "required": ["transportError"]
+    },
+    "Error": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": ["invalid", "denied", "unsupported", "stale", "unavailable", "limit", "cancelled", "uncertain"]
+        },
+        "reason": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"}
+      },
+      "required": ["code", "reason"]
+    },
+    "Request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "agents/extract_meeting/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "revision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "input": {"$ref": "#/$defs/Input"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "revision", "input"]
+    },
+    "Response": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "agents/extract_meeting/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "expectedRevision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "output": {"$ref": "#/$defs/Output"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "expectedRevision", "output"]
+    },
+    "Failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "agents/extract_meeting/v1"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "scopeRef": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "workId": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "expectedRevision": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"},
+        "error": {"$ref": "#/$defs/Error"}
+      },
+      "required": ["schema", "requestId", "scopeRef", "workId", "expectedRevision", "error"]
+    }
+  }
+}

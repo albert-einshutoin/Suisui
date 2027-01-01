@@ -100,9 +100,8 @@ public final class WeeklyReviewSummaryScheduler: @unchecked Sendable {
 
     public func scheduleIfNeeded() -> WeeklyReviewSummaryResult {
         let now = dateProvider.now
-        let timeZone = TimeZone(identifier: settings.timeZoneIdentifier) ?? .current
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        let calendar = settings.deadlineCalendar
+        let timeZone = calendar.timeZone
         // ISO 8601 weeks start on Monday and give an unambiguous
         // year-for-week-of-year around New Year boundaries.
         var isoCalendar = Calendar(identifier: .iso8601)

@@ -83,7 +83,7 @@ struct AXAudit: Decodable {
 struct Options {
     let manifestPath: String; let screenshotDirectory: String; let baselineDirectory: String
     let artifactDirectory: String; let axAuditResult: String?; let currentSourceCommit: String
-    let updateBaselines: Bool; let allowUpdate: Bool; let rasterOnly: Bool
+    let updateBaselines: Bool; let allowUpdate: Bool; let rasterOnly: Bool; let validateBaselines: Bool
 }
 struct RGBAImage { let width: Int; let height: Int; let pixels: [UInt8] }
 struct Inspection { let width: Int; let height: Int; let luminanceRange: Int; let maximumLuminance: Int; let colorBucketCount: Int; let visiblePixelCount: Int }
@@ -94,11 +94,12 @@ func blocker(_ message: String) { print("BLOCKER: \(message)") }
 func usage(_ message: String) -> Never { fputs("BLOCKER: usage error: \(message)\n", stderr); exit(2) }
 
 func parseOptions() -> Options {
-    var values = [String: String](); var update = false; var allowUpdate = false; var rasterOnly = false; var index = 1
+    var values = [String: String](); var update = false; var allowUpdate = false; var rasterOnly = false; var validateBaselines = false; var index = 1
     while index < CommandLine.arguments.count {
         let argument = CommandLine.arguments[index]
         if argument == "--update-baselines" { update = true; index += 1; continue }
         if argument == "--allow-update" { allowUpdate = true; index += 1; continue }
+        if argument == "--validate-baselines" { validateBaselines = true; index += 1; continue }
         if argument == "--raster-only" { rasterOnly = true; index += 1; continue }
         guard ["--manifest", "--screenshot-dir", "--baseline-dir", "--artifact-dir", "--ax-audit-result", "--current-source-commit"].contains(argument) else { usage("unknown argument: \(argument)") }
         index += 1; guard index < CommandLine.arguments.count else { usage("\(argument) requires a path") }
@@ -106,8 +107,11 @@ func parseOptions() -> Options {
     }
     guard let manifest = values["--manifest"], let screenshots = values["--screenshot-dir"], let baselines = values["--baseline-dir"] else { usage("manifest, screenshot directory, and baseline directory are required") }
     guard let currentSourceCommit = values["--current-source-commit"], !currentSourceCommit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { usage("--current-source-commit is required and must be nonblank") }
+    if validateBaselines && (update || allowUpdate || rasterOnly || screenshots != baselines || values["--ax-audit-result"] != nil) {
+        usage("stored baseline validation cannot accept a live audit, comparison or update")
+    }
     if rasterOnly && update { usage("--raster-only is read-only and cannot update baselines") }
-    return Options(manifestPath: manifest, screenshotDirectory: screenshots, baselineDirectory: baselines, artifactDirectory: values["--artifact-dir"] ?? ".visual-regression-artifacts", axAuditResult: values["--ax-audit-result"], currentSourceCommit: currentSourceCommit, updateBaselines: update, allowUpdate: allowUpdate, rasterOnly: rasterOnly)
+    return Options(manifestPath: manifest, screenshotDirectory: screenshots, baselineDirectory: baselines, artifactDirectory: values["--artifact-dir"] ?? ".visual-regression-artifacts", axAuditResult: values["--ax-audit-result"], currentSourceCommit: currentSourceCommit, updateBaselines: update, allowUpdate: allowUpdate, rasterOnly: rasterOnly, validateBaselines: validateBaselines)
 }
 
 func isSafePathComponent(_ value: String) -> Bool {
@@ -203,13 +207,34 @@ func normalizedVisibleText(_ value: String) -> String {
     return scalars.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
 }
 
-func recognizedVisibleTextLines(in url: URL, recognitionLanguage: String) throws -> [String] {
+func recognizeScreenshot(in url: URL, recognitionLanguage: String) throws -> [String] {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.usesLanguageCorrection = false
     request.recognitionLanguages = [recognitionLanguage]
+    // Project titles and localized status labels can use different scripts on the same screen.
+    request.automaticallyDetectsLanguage = true
     try VNImageRequestHandler(url: url, options: [:]).perform([request])
     return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+}
+
+// A second Vision request in the same process can fail immediately in E5RT on macOS 27.
+// Isolate each screenshot. A failed worker or malformed output still blocks the check.
+func recognizedVisibleTextLines(in url: URL, recognitionLanguage: String) throws -> [String] {
+    let worker = Process()
+    guard let executable = Bundle.main.executableURL else { throw CocoaError(.executableNotLoadable) }
+    worker.executableURL = executable
+    worker.arguments = ["--recognize-visible-text", recognitionLanguage, url.path]
+    let pipe = Pipe()
+    worker.standardOutput = pipe
+    try worker.run()
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    worker.waitUntilExit()
+    guard worker.terminationReason == .exit, worker.terminationStatus == 0 else {
+        throw NSError(domain: "VisualRegression", code: 3,
+                      userInfo: [NSLocalizedDescriptionKey: "Vision worker failed (status \(worker.terminationStatus))"])
+    }
+    return try JSONDecoder().decode([String].self, from: data)
 }
 
 func visibleTextBlockers(for screen: Screen, theme: String, screenshotURL: URL, locale: String) -> [String] {
@@ -503,7 +528,7 @@ func main() throws {
             blocker("raster-only source commit does not match manifest baselineContext sourceCommit")
             exit(1)
         }
-    } else {
+    } else if !options.validateBaselines {
         blockers = validateAX(options.axAuditResult, manifest: manifest, screenshotDirectory: options.screenshotDirectory, currentSourceCommit: options.currentSourceCommit, updateBaselines: options.updateBaselines)
     }
     var currentEntries: [(Screen, String, String, URL, RGBAImage)] = []
@@ -581,7 +606,7 @@ func main() throws {
                 blockers.append("BLOCKER: baseline metadata does not match manifest context for \(screen.id) \(theme)")
                 continue
             }
-            let baseline = try canonicalRGBA(baselineURL)
+            let baseline = options.validateBaselines ? current : try canonicalRGBA(baselineURL)
             if metadata.rasterWidth != baseline.width || metadata.rasterHeight != baseline.height {
                 blockers.append("BLOCKER: baseline metadata rasterWidth/rasterHeight do not match decoded baseline for \(screen.id) \(theme)")
                 continue
@@ -590,6 +615,7 @@ func main() throws {
                 blockers.append("BLOCKER: baseline metadata generatedAt is invalid for \(screen.id) \(theme)")
                 continue
             }
+            if options.validateBaselines { continue }
             guard baseline.width == current.width && baseline.height == current.height else {
                 if let evidenceFailure = writeEvidence(root: URL(fileURLWithPath: options.artifactDirectory), screen: screen, theme: theme, baseline: baseline, current: current, comparison: comparison, reason: "raster dimensions differ") {
                     blockers.append("BLOCKER: \(evidenceFailure)")
@@ -617,8 +643,25 @@ func main() throws {
         }
     }
     if !blockers.isEmpty { blockers.forEach { print($0) }; exit(1) }
+    if options.validateBaselines {
+        print("validated_baseline_count=\(currentEntries.count)")
+        print("OK: validated \(currentEntries.count) stored baselines and metadata (no live comparison)")
+        return
+    }
     let mode = options.rasterOnly ? "raster-only" : "runtime-audited"
     print("OK: visual regression smoke passed (\(currentEntries.count) screenshots, mode: \(mode), manifest: \(options.manifestPath))")
+}
+
+if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--recognize-visible-text" {
+    do {
+        let lines = try recognizeScreenshot(in: URL(fileURLWithPath: CommandLine.arguments[3]),
+                                           recognitionLanguage: CommandLine.arguments[2])
+        try FileHandle.standardOutput.write(contentsOf: JSONEncoder().encode(lines))
+        exit(0)
+    } catch {
+        fputs("BLOCKER: \(error.localizedDescription)\n", stderr)
+        exit(1)
+    }
 }
 
 do { try main() } catch { blocker(error.localizedDescription); exit(1) }

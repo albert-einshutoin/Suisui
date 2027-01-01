@@ -583,3 +583,21 @@ private extension ScopedAutomationDocument {
             .lowercased()
     }
 }
+
+extension DocumentScopedAutomationRequest {
+    func meetingSelection(_ documentId: String, scopeRef: String, revision: String) throws -> MeetingReview.Selection {
+        let selected = documents.filter { $0.id == documentId }
+        guard selected.count == 1, let document = selected.first, document.scope != .externalSources else {
+            throw ProductFailure.denied
+        }
+        return .init(workId: id, scopeRef: scopeRef, revision: revision, documentId: document.id,
+                     documentScope: document.scope.rawValue,
+                     summary: DeveloperSecretRedactor().redact(document.redactedSummary).text)
+    }
+
+    func previewMeeting(_ snapshot: MeetingReview.Snapshot, scopeRef: String, revision: String,
+                        using products: MeetingReview) throws -> MeetingReview.Outcome {
+        try snapshot.context.checkOrigin(workId: id, scopeRef: scopeRef, revision: revision)
+        return try products.preview(snapshot) { try meetingSelection($0, scopeRef: scopeRef, revision: revision) }
+    }
+}

@@ -284,23 +284,23 @@ public struct TaskAutoExecutionPlanner: Sendable {
         guard remainingBudget > 0 else {
             return decision(.budgetExhausted, reason: "Daily LLM automation budget is exhausted.", remainingBudget: remainingBudget)
         }
-        let candidates = rankedCandidates(
-            from: snapshot,
-            settings: settings,
+        // Imported snapshots may still contain work from closed projects.
+        let tasks = snapshot.projects.filter { !$0.isArchived && !$0.isCompleted }.flatMap(\.tasks)
+        let candidates = TaskReviewCandidate.ranked(
+            from: tasks,
             referenceDate: referenceDate,
-            calendar: calendar
+            calendar: calendar,
+            lookaheadHours: settings.lookaheadHours
         )
         guard !candidates.isEmpty else {
             return decision(.noCandidates, reason: "No eligible tasks match the current priority and due-date window.", remainingBudget: remainingBudget)
         }
-        let selectedCandidates: [ProjectBoardTask]
+        let selectedCandidates: [TaskReviewCandidate]
         if let minimumInterval = settings.cadence.minimumInterval,
            let lastRunAt = history.lastRunAt,
            referenceDate.timeIntervalSince(lastRunAt) < minimumInterval {
             let urgentCooldown = TimeInterval(settings.urgentReviewCooldownMinutes) * 60
-            let urgentCandidates = candidates.filter {
-                isUrgent(task: $0, referenceDate: referenceDate, calendar: calendar)
-            }
+            let urgentCandidates = candidates.filter(\.isUrgent)
             if urgentCooldown < minimumInterval, !urgentCandidates.isEmpty {
                 guard referenceDate.timeIntervalSince(lastRunAt) >= urgentCooldown else {
                     return decision(.throttled, reason: "Urgent task automation cooldown has not elapsed.", remainingBudget: remainingBudget)
@@ -318,7 +318,7 @@ public struct TaskAutoExecutionPlanner: Sendable {
 
         return TaskAutoExecutionDecision(
             status: .readyForReview,
-            selectedTasks: Array(selectedCandidates.prefix(settings.maxTasksPerRun)),
+            selectedTasks: selectedCandidates.prefix(settings.maxTasksPerRun).map(\.task),
             reason: "Eligible tasks are ready for review-only LLM planning.",
             llmCallBudgetRemaining: remainingBudget,
             requiresUserApproval: true,
@@ -354,185 +354,11 @@ public struct TaskAutoExecutionPlanner: Sendable {
         // usage when the recorded run is outside the configured calendar day.
         return calendar.isDate(lastRunAt, inSameDayAs: referenceDate) ? history.llmCallsToday : 0
     }
-
-    private func rankedCandidates(
-        from snapshot: ProjectBoardSnapshot,
-        settings: TaskAutoExecutionSettings,
-        referenceDate: Date,
-        calendar: Calendar
-    ) -> [ProjectBoardTask] {
-        let lookaheadEnd = referenceDate.addingTimeInterval(TimeInterval(settings.lookaheadHours) * 60 * 60)
-
-        return snapshot.projects
-            // Review-only automation should never resurrect closed project work.
-            // Stores normally provide active snapshots, but the pure policy stays
-            // fail-closed for imported, synced, or test-built snapshots.
-            .filter { !$0.isArchived && !$0.isCompleted }
-            .flatMap(\.tasks)
-            .filter { task in
-                guard task.status != .done, task.status != .blocked else {
-                    return false
-                }
-                if task.priority == .high, task.dueAt == nil {
-                    return true
-                }
-                guard let dueDate = parsedDueDate(task.dueAt, calendar: calendar) else {
-                    return false
-                }
-                return dueDate <= lookaheadEnd
-            }
-            .sorted { lhs, rhs in
-                let lhsRank = rank(task: lhs, referenceDate: referenceDate, calendar: calendar)
-                let rhsRank = rank(task: rhs, referenceDate: referenceDate, calendar: calendar)
-                if lhsRank != rhsRank {
-                    return isRank(lhsRank, orderedBefore: rhsRank)
-                }
-                // LLM review budget is finite. When urgency and priority are
-                // equal, keep older local work ahead so newly added tasks do
-                // not starve already-reviewed release or project work.
-                return lhs.id < rhs.id
-            }
-    }
-
-    private func rank(task: ProjectBoardTask, referenceDate: Date, calendar: Calendar) -> [Int] {
-        let dueDate = parsedDueDate(task.dueAt, calendar: calendar)
-        let dueBucket: Int
-        if let dueDate, dueDate < startOfDay(for: referenceDate, calendar: calendar) {
-            dueBucket = 0
-        } else if let dueDate, dueDate < endOfDay(for: referenceDate, calendar: calendar) {
-            dueBucket = 1
-        } else if dueDate == nil && task.priority == .high {
-            // High-priority undated work is intentionally kept with the future
-            // review queue. Otherwise a low-priority task merely inside the
-            // lookahead window can consume the LLM review budget first.
-            dueBucket = 2
-        } else if dueDate != nil {
-            dueBucket = 2
-        } else {
-            dueBucket = 3
-        }
-        let dueTimestamp = dueDate.map { Int($0.timeIntervalSince1970) } ?? Int.max
-        return [dueBucket, task.priority.executionSortRank, dueTimestamp]
-    }
-
-    private func isUrgent(task: ProjectBoardTask, referenceDate: Date, calendar: Calendar) -> Bool {
-        guard let dueDate = parsedDueDate(task.dueAt, calendar: calendar) else {
-            return false
-        }
-        return dueDate < endOfDay(for: referenceDate, calendar: calendar)
-    }
-
-    private func isRank(_ lhs: [Int], orderedBefore rhs: [Int]) -> Bool {
-        for (lhsValue, rhsValue) in zip(lhs, rhs) {
-            if lhsValue != rhsValue {
-                return lhsValue < rhsValue
-            }
-        }
-        return lhs.count < rhs.count
-    }
-
-    private func parsedDueDate(_ value: String?, calendar: Calendar) -> Date? {
-        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return nil
-        }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: value) {
-            return date
-        }
-        formatter.formatOptions = [.withInternetDateTime]
-        if let date = formatter.date(from: value) {
-            return date
-        }
-
-        let dateFormatter = DateFormatter()
-        dateFormatter.calendar = calendar
-        dateFormatter.timeZone = calendar.timeZone
-        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
-        dateFormatter.dateFormat = "yyyy-MM-dd"
-        return dateFormatter.date(from: value)
-    }
-
-    private func startOfDay(for date: Date, calendar: Calendar) -> Date {
-        calendar.dateInterval(of: .day, for: date)?.start ?? date
-    }
-
-    private func endOfDay(for date: Date, calendar: Calendar) -> Date {
-        calendar.dateInterval(of: .day, for: date)?.end ?? date
-    }
 }
 
 public enum TaskAutoExecutionPlanningRequestError: Error, Equatable, Sendable {
     case noReviewableTasks
     case executionReceiptStoreUnavailable
-}
-
-struct TaskAutomationReviewableDocumentDeliverable: Equatable, Sendable {
-    var draft: DocumentAutomationDeliverableDraft
-    var sourceDocuments: [DocumentAutomationDeliverableSource]
-}
-
-struct TaskAutomationDocumentDeliverableReviewPolicy: Sendable {
-    func reviewableDeliverables(
-        from drafts: [DocumentAutomationDeliverableDraft]
-    ) -> [TaskAutomationReviewableDocumentDeliverable] {
-        var seenSuggestedPaths = Set<String>()
-        var deliverables: [TaskAutomationReviewableDocumentDeliverable] = []
-        for draft in drafts where isReviewableDocumentDeliverable(draft) {
-            let sourceDocuments = sourceDocumentsBoundToDeclaredIDs(for: draft)
-            guard !sourceDocuments.isEmpty else {
-                continue
-            }
-            let normalizedSuggestedPath = normalizedDocumentDeliverableSuggestedPath(draft.suggestedPath)
-            guard !normalizedSuggestedPath.isEmpty, seenSuggestedPaths.insert(normalizedSuggestedPath).inserted else {
-                continue
-            }
-            deliverables.append(
-                TaskAutomationReviewableDocumentDeliverable(
-                    draft: draft,
-                    sourceDocuments: sourceDocuments
-                )
-            )
-        }
-        return deliverables
-    }
-
-    private func isReviewableDocumentDeliverable(_ draft: DocumentAutomationDeliverableDraft) -> Bool {
-        guard draft.requiresApproval, draft.riskLevel == .draft else {
-            return false
-        }
-        switch draft.kind {
-        case .preparationChecklist, .draftArtifact, .releaseNotes, .pullRequestPlan:
-            return true
-        case .taskDraft, .statusChange, .dueDateChange:
-            return false
-        }
-    }
-
-    private func sourceDocumentsBoundToDeclaredIDs(
-        for draft: DocumentAutomationDeliverableDraft
-    ) -> [DocumentAutomationDeliverableSource] {
-        let declaredIDs = Set(draft.sourceDocumentIDs)
-        guard !declaredIDs.isEmpty else {
-            // Provider prompts need explicit source IDs, not just previews, so
-            // future connector or sync callers cannot smuggle unbound document
-            // context into a draft output by omitting the cited document set.
-            return []
-        }
-        return draft.sourceDocuments.filter { declaredIDs.contains($0.id) }
-    }
-
-    private func normalizedDocumentDeliverableSuggestedPath(_ path: String) -> String {
-        // Provider planning and review UI cannot safely present two drafts for
-        // one output file, so both surfaces share the same conservative path key.
-        let collapsed = path
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: #"/+"#, with: "/", options: .regularExpression)
-        guard collapsed != "/" else {
-            return collapsed
-        }
-        return (collapsed.hasSuffix("/") ? String(collapsed.dropLast()) : collapsed).lowercased()
-    }
 }
 
 public struct TaskAutoExecutionPlanningRequestBuilder: Sendable {
@@ -555,18 +381,14 @@ public struct TaskAutoExecutionPlanningRequestBuilder: Sendable {
 
         let normalizedSettings = settings.normalized
         let calendar = reviewCalendar(timeZoneIdentifier: timeZoneIdentifier)
-        let cappedTasks = Array(
-            providerReviewableTasks(
-                from: decision.selectedTasks,
-                settings: normalizedSettings,
-                referenceDate: referenceDate,
-                calendar: calendar
-            )
-            .sorted {
-                isTask($0, rankedBefore: $1, referenceDate: referenceDate, calendar: calendar)
-            }
-            .prefix(normalizedSettings.maxTasksPerRun)
-        )
+        // External callers can supply an unfiltered decision. Recheck eligibility and
+        // ranking here before any task content enters the capped provider payload.
+        let cappedTasks = TaskReviewCandidate.ranked(
+            from: decision.selectedTasks,
+            referenceDate: referenceDate,
+            calendar: calendar,
+            lookaheadHours: normalizedSettings.lookaheadHours
+        ).prefix(normalizedSettings.maxTasksPerRun)
         guard !cappedTasks.isEmpty else {
             throw TaskAutoExecutionPlanningRequestError.noReviewableTasks
         }
@@ -574,8 +396,9 @@ public struct TaskAutoExecutionPlanningRequestBuilder: Sendable {
             max(decision.llmCallBudgetRemaining, 0),
             normalizedSettings.dailyLLMCallLimit
         )
-        let selectedTasks = cappedTasks.map { task in
-            let reason = selectionReason(for: task, referenceDate: referenceDate, calendar: calendar)
+        let selectedTasks = cappedTasks.map { candidate in
+            let task = candidate.task
+            let reason = selectionReason(for: candidate.timing, referenceDate: referenceDate, calendar: calendar)
             return TaskAutoExecutionPromptTask(
                 taskId: task.id,
                 projectId: task.projectID,
@@ -660,76 +483,6 @@ public struct TaskAutoExecutionPlanningRequestBuilder: Sendable {
         )
     }
 
-    private func providerReviewableTasks(
-        from tasks: [ProjectBoardTask],
-        settings: TaskAutoExecutionSettings,
-        referenceDate: Date,
-        calendar: Calendar
-    ) -> [ProjectBoardTask] {
-        let lookaheadEnd = referenceDate.addingTimeInterval(TimeInterval(settings.lookaheadHours) * 60 * 60)
-        return tasks.filter { task in
-            guard task.status != .done, task.status != .blocked else {
-                return false
-            }
-            if task.priority == .high, task.dueAt == nil {
-                return true
-            }
-            guard let dueDate = parsedDueDate(task.dueAt, calendar: calendar) else {
-                return false
-            }
-            // The provider boundary may be called by future sync or connector
-            // code that bypasses the local planner. Reapplying the due-window
-            // rule here prevents stale or broad external selections from
-            // spending LLM budget on work the user's Settings excluded.
-            return dueDate <= lookaheadEnd
-        }
-    }
-
-    private func isTask(
-        _ lhs: ProjectBoardTask,
-        rankedBefore rhs: ProjectBoardTask,
-        referenceDate: Date,
-        calendar: Calendar
-    ) -> Bool {
-        let lhsRank = rank(task: lhs, referenceDate: referenceDate, calendar: calendar)
-        let rhsRank = rank(task: rhs, referenceDate: referenceDate, calendar: calendar)
-        if lhsRank != rhsRank {
-            return isRank(lhsRank, orderedBefore: rhsRank)
-        }
-        // The provider boundary is the final LLM-cost guard. If a future sync or
-        // connector caller supplies eligible tasks in arbitrary order, the same
-        // stable local ordering used by the planner prevents newer equal-rank
-        // items from consuming the capped review budget first.
-        return lhs.id < rhs.id
-    }
-
-    private func rank(task: ProjectBoardTask, referenceDate: Date, calendar: Calendar) -> [Int] {
-        let dueDate = parsedDueDate(task.dueAt, calendar: calendar)
-        let dueBucket: Int
-        if let dueDate, dueDate < startOfDay(for: referenceDate, calendar: calendar) {
-            dueBucket = 0
-        } else if let dueDate, dueDate < endOfDay(for: referenceDate, calendar: calendar) {
-            dueBucket = 1
-        } else if dueDate == nil && task.priority == .high {
-            dueBucket = 2
-        } else if dueDate != nil {
-            dueBucket = 2
-        } else {
-            dueBucket = 3
-        }
-        let dueTimestamp = dueDate.map { Int($0.timeIntervalSince1970) } ?? Int.max
-        return [dueBucket, task.priority.executionSortRank, dueTimestamp]
-    }
-
-    private func isRank(_ lhs: [Int], orderedBefore rhs: [Int]) -> Bool {
-        for (lhsValue, rhsValue) in zip(lhs, rhs) {
-            if lhsValue != rhsValue {
-                return lhsValue < rhsValue
-            }
-        }
-        return lhs.count < rhs.count
-    }
-
     private func redactedProviderContent(_ value: String) -> String {
         // Task titles/details are user-authored context, but this builder is the
         // provider boundary. Redacting here preserves review usefulness while
@@ -776,83 +529,36 @@ public struct TaskAutoExecutionPlanningRequestBuilder: Sendable {
             }
     }
 
-    private func selectionReason(for task: ProjectBoardTask, referenceDate: Date, calendar: Calendar) -> String {
-        guard let dueDate = parsedDueDate(task.dueAt, calendar: calendar) else {
-            if task.priority == .high {
-                return "high priority without due date"
-            }
-            return "priority review candidate"
-        }
-
-        if dueDate < startOfDay(for: referenceDate, calendar: calendar) {
-            let overdueDays = max(
+    private func selectionReason(
+        for timing: TaskReviewCandidate.Timing,
+        referenceDate: Date,
+        calendar: Calendar
+    ) -> String {
+        switch timing {
+        case .overdue(let dueDate):
+            let days = max(
                 calendar.dateComponents(
                     [.day],
-                    from: startOfDay(for: dueDate, calendar: calendar),
-                    to: startOfDay(for: referenceDate, calendar: calendar)
+                    from: calendar.startOfDay(for: dueDate),
+                    to: calendar.startOfDay(for: referenceDate)
                 ).day ?? 1,
                 1
             )
-            let unit = overdueDays == 1 ? "day" : "days"
-            return "overdue by \(overdueDays) \(unit)"
-        }
-
-        if dueDate < endOfDay(for: referenceDate, calendar: calendar) {
+            return "overdue by \(days) \(days == 1 ? "day" : "days")"
+        case .today:
             return "due today"
+        case .upcoming(let dueDate):
+            let hours = max(Int(ceil(dueDate.timeIntervalSince(referenceDate) / 3_600)), 1)
+            return "due within \(hours) \(hours == 1 ? "hour" : "hours")"
+        case .undated:
+            return "high priority without due date"
         }
-
-        let hoursUntilDue = max(Int(ceil(dueDate.timeIntervalSince(referenceDate) / 3_600)), 1)
-        let unit = hoursUntilDue == 1 ? "hour" : "hours"
-        return "due within \(hoursUntilDue) \(unit)"
     }
 
     private func reviewCalendar(timeZoneIdentifier: String) -> Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: timeZoneIdentifier) ?? .current
         return calendar
-    }
-
-    private func parsedDueDate(_ value: String?, calendar: Calendar) -> Date? {
-        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return nil
-        }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: value) {
-            return date
-        }
-        formatter.formatOptions = [.withInternetDateTime]
-        if let date = formatter.date(from: value) {
-            return date
-        }
-
-        let dateFormatter = DateFormatter()
-        dateFormatter.calendar = calendar
-        dateFormatter.timeZone = calendar.timeZone
-        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
-        dateFormatter.dateFormat = "yyyy-MM-dd"
-        return dateFormatter.date(from: value)
-    }
-
-    private func startOfDay(for date: Date, calendar: Calendar) -> Date {
-        calendar.dateInterval(of: .day, for: date)?.start ?? date
-    }
-
-    private func endOfDay(for date: Date, calendar: Calendar) -> Date {
-        calendar.dateInterval(of: .day, for: date)?.end ?? date
-    }
-}
-
-private extension ProjectTaskPriority {
-    var executionSortRank: Int {
-        switch self {
-        case .high:
-            0
-        case .medium:
-            1
-        case .low:
-            2
-        }
     }
 }
 

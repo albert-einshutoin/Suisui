@@ -1,0 +1,378 @@
+[
+  {
+    "name": "extract",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": ["e1"],
+      "cancelled": false,
+      "fulfilled": false,
+      "needsChoice": false,
+      "hasCandidate": false,
+      "remainingSteps": 2,
+      "remainingMs": 100,
+      "capabilities": ["ask", "observe", "delegate", "propose"]
+    },
+    "output": {"intent": "delegate", "reason": "extract", "targetRef": "thread-1", "evidenceRefs": ["e1"]}
+  },
+  {
+    "name": "fulfilled",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": ["e1"],
+      "cancelled": false,
+      "fulfilled": true,
+      "needsChoice": false,
+      "hasCandidate": false,
+      "remainingSteps": 2,
+      "remainingMs": 100,
+      "capabilities": ["ask", "observe", "delegate", "propose"]
+    },
+    "output": {"intent": "finish", "reason": "confirmed", "targetRef": "thread-1", "evidenceRefs": ["e1"]}
+  },
+  {
+    "name": "unproven",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": [],
+      "cancelled": false,
+      "fulfilled": true,
+      "needsChoice": false,
+      "hasCandidate": false,
+      "remainingSteps": 2,
+      "remainingMs": 100,
+      "capabilities": ["ask", "observe", "delegate", "propose"]
+    },
+    "output": {"intent": "observe", "reason": "incomplete", "targetRef": "thread-1", "evidenceRefs": []}
+  },
+  {
+    "name": "partial",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "partial",
+      "evidenceRefs": ["e1"],
+      "cancelled": false,
+      "fulfilled": false,
+      "needsChoice": false,
+      "hasCandidate": false,
+      "remainingSteps": 2,
+      "remainingMs": 100,
+      "capabilities": ["ask", "observe", "delegate", "propose"]
+    },
+    "output": {"intent": "observe", "reason": "incomplete", "targetRef": "thread-1", "evidenceRefs": ["e1"]}
+  },
+  {
+    "name": "ask",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": ["e1"],
+      "cancelled": false,
+      "fulfilled": false,
+      "needsChoice": true,
+      "hasCandidate": false,
+      "remainingSteps": 2,
+      "remainingMs": 100,
+      "capabilities": ["ask", "observe", "delegate", "propose"]
+    },
+    "output": {"intent": "ask", "reason": "ambiguous", "targetRef": "thread-1", "evidenceRefs": ["e1"]}
+  },
+  {
+    "name": "proposal",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": ["e1"],
+      "cancelled": false,
+      "fulfilled": false,
+      "needsChoice": false,
+      "hasCandidate": true,
+      "remainingSteps": 2,
+      "remainingMs": 100,
+      "capabilities": ["ask", "observe", "delegate", "propose"]
+    },
+    "output": {"intent": "propose", "reason": "candidate", "targetRef": "thread-1", "evidenceRefs": ["e1"]}
+  },
+  {
+    "name": "cancel",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": ["e1"],
+      "cancelled": true,
+      "fulfilled": false,
+      "needsChoice": false,
+      "hasCandidate": false,
+      "remainingSteps": 2,
+      "remainingMs": 100,
+      "capabilities": ["ask", "observe", "delegate", "propose"]
+    },
+    "output": {"intent": "stop", "reason": "cancelled", "targetRef": "thread-1", "evidenceRefs": ["e1"]}
+  },
+  {
+    "name": "lost",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": ["e1"],
+      "cancelled": true,
+      "fulfilled": false,
+      "needsChoice": false,
+      "hasCandidate": false,
+      "remainingSteps": 2,
+      "remainingMs": 100,
+      "capabilities": ["ask", "observe", "delegate", "propose"],
+      "pendingOperation": "op1"
+    },
+    "output": {"intent": "reconcile", "reason": "unresolved", "targetRef": "op1", "evidenceRefs": ["e1"]}
+  },
+  {
+    "name": "budget",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": ["e1"],
+      "cancelled": false,
+      "fulfilled": false,
+      "needsChoice": false,
+      "hasCandidate": false,
+      "remainingSteps": 0,
+      "remainingMs": 100,
+      "capabilities": ["ask", "observe", "delegate", "propose"]
+    },
+    "output": {"intent": "stop", "reason": "exhausted", "targetRef": "thread-1", "evidenceRefs": ["e1"]}
+  },
+  {
+    "name": "unavailable",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": ["e1"],
+      "cancelled": false,
+      "fulfilled": false,
+      "needsChoice": false,
+      "hasCandidate": false,
+      "remainingSteps": 2,
+      "remainingMs": 100,
+      "capabilities": []
+    },
+    "output": {"intent": "stop", "reason": "unavailable", "targetRef": "thread-1", "evidenceRefs": ["e1"]}
+  },
+  {
+    "name": "pending-first",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "unknown",
+      "evidenceRefs": ["e2", "e1"],
+      "cancelled": true,
+      "fulfilled": true,
+      "needsChoice": true,
+      "hasCandidate": true,
+      "remainingSteps": 0,
+      "remainingMs": 0,
+      "capabilities": [],
+      "pendingOperation": "op7"
+    },
+    "output": {"intent": "reconcile", "reason": "unresolved", "targetRef": "op7", "evidenceRefs": ["e2", "e1"]}
+  },
+  {
+    "name": "cancel-before-finish",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": ["e1"],
+      "cancelled": true,
+      "fulfilled": true,
+      "needsChoice": false,
+      "hasCandidate": false,
+      "remainingSteps": 0,
+      "remainingMs": 0,
+      "capabilities": []
+    },
+    "output": {"intent": "stop", "reason": "cancelled", "targetRef": "thread-1", "evidenceRefs": ["e1"]}
+  },
+  {
+    "name": "confirmed-at-limit",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": ["e1"],
+      "cancelled": false,
+      "fulfilled": true,
+      "needsChoice": false,
+      "hasCandidate": true,
+      "remainingSteps": 0,
+      "remainingMs": 0,
+      "capabilities": []
+    },
+    "output": {"intent": "finish", "reason": "confirmed", "targetRef": "thread-1", "evidenceRefs": ["e1"]}
+  },
+  {
+    "name": "receipt-and-choice",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": ["e2", "e1"],
+      "cancelled": false,
+      "fulfilled": true,
+      "needsChoice": true,
+      "hasCandidate": true,
+      "remainingSteps": 2,
+      "remainingMs": 100,
+      "capabilities": ["observe", "ask", "propose"]
+    },
+    "output": {"intent": "ask", "reason": "ambiguous", "targetRef": "thread-1", "evidenceRefs": ["e2", "e1"]}
+  },
+  {
+    "name": "choice-timeout",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": ["e1"],
+      "cancelled": false,
+      "fulfilled": true,
+      "needsChoice": true,
+      "hasCandidate": true,
+      "remainingSteps": 2,
+      "remainingMs": 0,
+      "capabilities": ["ask", "observe", "delegate", "propose"]
+    },
+    "output": {"intent": "stop", "reason": "exhausted", "targetRef": "thread-1", "evidenceRefs": ["e1"]}
+  },
+  {
+    "name": "partial-choice",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "partial",
+      "evidenceRefs": ["e1"],
+      "cancelled": false,
+      "fulfilled": true,
+      "needsChoice": true,
+      "hasCandidate": true,
+      "remainingSteps": 2,
+      "remainingMs": 100,
+      "capabilities": ["ask", "observe", "delegate", "propose"]
+    },
+    "output": {"intent": "observe", "reason": "incomplete", "targetRef": "thread-1", "evidenceRefs": ["e1"]}
+  },
+  {
+    "name": "choice-unavailable",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": ["e1"],
+      "cancelled": false,
+      "fulfilled": true,
+      "needsChoice": true,
+      "hasCandidate": true,
+      "remainingSteps": 2,
+      "remainingMs": 100,
+      "capabilities": ["propose", "delegate", "observe"]
+    },
+    "output": {"intent": "stop", "reason": "unavailable", "targetRef": "thread-1", "evidenceRefs": ["e1"]}
+  },
+  {
+    "name": "missing-candidate-evidence",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": [],
+      "cancelled": false,
+      "fulfilled": false,
+      "needsChoice": true,
+      "hasCandidate": true,
+      "remainingSteps": 2,
+      "remainingMs": 100,
+      "capabilities": ["ask", "observe", "delegate", "propose"]
+    },
+    "output": {"intent": "observe", "reason": "incomplete", "targetRef": "thread-1", "evidenceRefs": []}
+  },
+  {
+    "name": "unknown-without-observe",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "unknown",
+      "evidenceRefs": ["e1"],
+      "cancelled": false,
+      "fulfilled": false,
+      "needsChoice": false,
+      "hasCandidate": true,
+      "remainingSteps": 2,
+      "remainingMs": 100,
+      "capabilities": ["ask", "delegate", "propose"]
+    },
+    "output": {"intent": "stop", "reason": "unavailable", "targetRef": "thread-1", "evidenceRefs": ["e1"]}
+  },
+  {
+    "name": "partial-receipt",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "partial",
+      "evidenceRefs": ["receipt-1"],
+      "cancelled": false,
+      "fulfilled": true,
+      "needsChoice": false,
+      "hasCandidate": false,
+      "remainingSteps": 2,
+      "remainingMs": 100,
+      "capabilities": ["observe"]
+    },
+    "output": {"intent": "finish", "reason": "confirmed", "targetRef": "thread-1", "evidenceRefs": ["receipt-1"]}
+  },
+  {
+    "name": "unproven-choice",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": [],
+      "cancelled": false,
+      "fulfilled": true,
+      "needsChoice": true,
+      "hasCandidate": false,
+      "remainingSteps": 2,
+      "remainingMs": 100,
+      "capabilities": ["ask", "observe"]
+    },
+    "output": {"intent": "observe", "reason": "incomplete", "targetRef": "thread-1", "evidenceRefs": []}
+  },
+  {
+    "name": "unproven-at-limit",
+    "input": {
+      "snapshotRef": "s1",
+      "targetRef": "thread-1",
+      "coverage": "complete",
+      "evidenceRefs": [],
+      "cancelled": false,
+      "fulfilled": true,
+      "needsChoice": false,
+      "hasCandidate": false,
+      "remainingSteps": 0,
+      "remainingMs": 100,
+      "capabilities": ["ask", "observe", "delegate", "propose"]
+    },
+    "output": {"intent": "stop", "reason": "exhausted", "targetRef": "thread-1", "evidenceRefs": []}
+  }
+]

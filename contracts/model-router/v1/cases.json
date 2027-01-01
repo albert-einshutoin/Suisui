@@ -1,0 +1,914 @@
+[
+  {
+    "name": "cheapest",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "standard",
+      "network": true,
+      "allowRemote": true,
+      "ambiguous": false,
+      "remainingMs": 700,
+      "remainingCost": 100,
+      "minimumBps": 9500,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": [
+        {
+          "id": "remote/v1",
+          "local": false,
+          "requiresNetwork": true,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 80,
+          "expectedCost": 50,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "small/v1",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 0,
+          "expectedCost": 0,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        }
+      ]
+    },
+    "output": {"decision": "select", "reason": "qualified", "excluded": [], "selectedId": "small/v1", "calibrationRef": "c1"}
+  },
+  {
+    "name": "local-only",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "local_only",
+      "network": true,
+      "allowRemote": true,
+      "ambiguous": false,
+      "remainingMs": 700,
+      "remainingCost": 100,
+      "minimumBps": 9500,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": [
+        {
+          "id": "remote/v1",
+          "local": false,
+          "requiresNetwork": true,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 80,
+          "expectedCost": 50,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "small/v1",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": false,
+          "eligible": true,
+          "maxCost": 0,
+          "expectedCost": 0,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        }
+      ]
+    },
+    "output": {
+      "decision": "abstain",
+      "reason": "no_eligible_route",
+      "excluded": [{"id": "remote/v1", "reason": "data_zone"}, {"id": "small/v1", "reason": "not_ready"}]
+    }
+  },
+  {
+    "name": "duplicate",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "standard",
+      "network": true,
+      "allowRemote": true,
+      "ambiguous": false,
+      "remainingMs": 700,
+      "remainingCost": 100,
+      "minimumBps": 9500,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": [
+        {
+          "id": "small/v1",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 0,
+          "expectedCost": 0,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "small/v1",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 0,
+          "expectedCost": 0,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        }
+      ]
+    },
+    "output": {"decision": "abstain", "reason": "no_eligible_route", "excluded": [{"id": "small/v1", "reason": "duplicate_id"}]}
+  },
+  {
+    "name": "no-network",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "standard",
+      "network": false,
+      "allowRemote": true,
+      "ambiguous": false,
+      "remainingMs": 700,
+      "remainingCost": 100,
+      "minimumBps": 9500,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": [
+        {
+          "id": "remote/v1",
+          "local": false,
+          "requiresNetwork": true,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 80,
+          "expectedCost": 50,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        }
+      ]
+    },
+    "output": {"decision": "abstain", "reason": "no_eligible_route", "excluded": [{"id": "remote/v1", "reason": "network"}]}
+  },
+  {
+    "name": "unknown-subject",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "standard",
+      "network": true,
+      "allowRemote": true,
+      "ambiguous": true,
+      "remainingMs": 700,
+      "remainingCost": 100,
+      "minimumBps": 9500,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": [
+        {
+          "id": "remote/v1",
+          "local": false,
+          "requiresNetwork": true,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 80,
+          "expectedCost": 50,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "small/v1",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 0,
+          "expectedCost": 0,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        }
+      ]
+    },
+    "output": {"decision": "clarify", "reason": "ambiguous", "excluded": []}
+  },
+  {
+    "name": "budget",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "standard",
+      "network": true,
+      "allowRemote": true,
+      "ambiguous": false,
+      "remainingMs": 700,
+      "remainingCost": 79,
+      "minimumBps": 9500,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": [
+        {
+          "id": "remote/v1",
+          "local": false,
+          "requiresNetwork": true,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 80,
+          "expectedCost": 50,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        }
+      ]
+    },
+    "output": {"decision": "abstain", "reason": "no_eligible_route", "excluded": [{"id": "remote/v1", "reason": "cost"}]}
+  },
+  {
+    "name": "quality",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "standard",
+      "network": true,
+      "allowRemote": true,
+      "ambiguous": false,
+      "remainingMs": 700,
+      "remainingCost": 100,
+      "minimumBps": 9900,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": [
+        {
+          "id": "remote/v1",
+          "local": false,
+          "requiresNetwork": true,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 80,
+          "expectedCost": 50,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "small/v1",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 0,
+          "expectedCost": 0,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        }
+      ]
+    },
+    "output": {
+      "decision": "abstain",
+      "reason": "no_eligible_route",
+      "excluded": [{"id": "remote/v1", "reason": "quality"}, {"id": "small/v1", "reason": "quality"}]
+    }
+  },
+  {
+    "name": "expired",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "standard",
+      "network": true,
+      "allowRemote": true,
+      "ambiguous": false,
+      "remainingMs": 700,
+      "remainingCost": 100,
+      "minimumBps": 9500,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:05:00Z",
+      "candidates": [
+        {
+          "id": "remote/v1",
+          "local": false,
+          "requiresNetwork": true,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 80,
+          "expectedCost": 50,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "small/v1",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 0,
+          "expectedCost": 0,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        }
+      ]
+    },
+    "error": "stale"
+  },
+  {
+    "name": "remote",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "standard",
+      "network": true,
+      "allowRemote": true,
+      "ambiguous": false,
+      "remainingMs": 700,
+      "remainingCost": 100,
+      "minimumBps": 9500,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": [
+        {
+          "id": "remote/v1",
+          "local": false,
+          "requiresNetwork": true,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 80,
+          "expectedCost": 50,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        }
+      ]
+    },
+    "output": {"decision": "select", "reason": "qualified", "excluded": [], "selectedId": "remote/v1", "calibrationRef": "c1"}
+  },
+  {
+    "name": "no-consent",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "standard",
+      "network": true,
+      "allowRemote": false,
+      "ambiguous": false,
+      "remainingMs": 700,
+      "remainingCost": 100,
+      "minimumBps": 9500,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": [
+        {
+          "id": "remote/v1",
+          "local": false,
+          "requiresNetwork": true,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 80,
+          "expectedCost": 50,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        }
+      ]
+    },
+    "output": {"decision": "abstain", "reason": "no_eligible_route", "excluded": [{"id": "remote/v1", "reason": "consent"}]}
+  },
+  {
+    "name": "meeting-local",
+    "input": {
+      "task": "extract_meeting",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "local_only",
+      "network": false,
+      "allowRemote": false,
+      "ambiguous": false,
+      "remainingMs": 100,
+      "remainingCost": 0,
+      "minimumBps": 9000,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": [
+        {
+          "id": "local-extractor",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 0,
+          "expectedCost": 0,
+          "p95Ms": 50,
+          "qualityBps": 9500,
+          "calibrationRef": "cal1"
+        }
+      ]
+    },
+    "output": {
+      "decision": "select",
+      "reason": "qualified",
+      "excluded": [],
+      "selectedId": "local-extractor",
+      "calibrationRef": "cal1"
+    }
+  },
+  {
+    "name": "local-only-network",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "local_only",
+      "network": true,
+      "allowRemote": true,
+      "ambiguous": false,
+      "remainingMs": 700,
+      "remainingCost": 100,
+      "minimumBps": 9500,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": [
+        {
+          "id": "online",
+          "local": true,
+          "requiresNetwork": true,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 0,
+          "expectedCost": 0,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "blocked",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": false,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 0,
+          "expectedCost": 0,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        }
+      ]
+    },
+    "output": {
+      "decision": "abstain",
+      "reason": "no_eligible_route",
+      "excluded": [
+        {
+          "id": "blocked",
+          "reason": "data_zone"
+        },
+        {
+          "id": "online",
+          "reason": "network"
+        }
+      ]
+    }
+  },
+  {
+    "name": "offline-external",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "standard",
+      "network": false,
+      "allowRemote": true,
+      "ambiguous": false,
+      "remainingMs": 700,
+      "remainingCost": 100,
+      "minimumBps": 9500,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": [
+        {
+          "id": "external",
+          "local": false,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 80,
+          "expectedCost": 50,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        }
+      ]
+    },
+    "output": {
+      "decision": "abstain",
+      "reason": "no_eligible_route",
+      "excluded": [
+        {
+          "id": "external",
+          "reason": "network"
+        }
+      ]
+    }
+  },
+  {
+    "name": "order-and-limits",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "standard",
+      "network": true,
+      "allowRemote": true,
+      "ambiguous": false,
+      "remainingMs": 700,
+      "remainingCost": 100,
+      "minimumBps": 9500,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": [
+        {
+          "id": "a",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 100,
+          "expectedCost": 51,
+          "p95Ms": 10,
+          "qualityBps": 9500,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "d",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 100,
+          "expectedCost": 50,
+          "p95Ms": 699,
+          "qualityBps": 9500,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "b",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 100,
+          "expectedCost": 50,
+          "p95Ms": 700,
+          "qualityBps": 9500,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "c",
+          "local": false,
+          "requiresNetwork": true,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 100,
+          "expectedCost": 50,
+          "p95Ms": 699,
+          "qualityBps": 9500,
+          "calibrationRef": "remote-cal"
+        }
+      ]
+    },
+    "output": {
+      "decision": "select",
+      "reason": "qualified",
+      "excluded": [],
+      "selectedId": "c",
+      "calibrationRef": "remote-cal"
+    }
+  },
+  {
+    "name": "mixed-exclusions",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "standard",
+      "network": true,
+      "allowRemote": false,
+      "ambiguous": false,
+      "remainingMs": 700,
+      "remainingCost": 100,
+      "minimumBps": 9500,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": [
+        {
+          "id": "z",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 100,
+          "expectedCost": 100,
+          "p95Ms": 700,
+          "qualityBps": 9500,
+          "calibrationRef": "edge"
+        },
+        {
+          "id": "slow",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 0,
+          "expectedCost": 0,
+          "p95Ms": 701,
+          "qualityBps": 9499,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "missing",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "expectedCost": 0,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "low",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 0,
+          "expectedCost": 0,
+          "p95Ms": 20,
+          "qualityBps": 9499,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "ineligible",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": false,
+          "maxCost": 0,
+          "expectedCost": 0,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "dup",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": false,
+          "eligible": true,
+          "maxCost": 0,
+          "expectedCost": 0,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "bad-max",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 49,
+          "expectedCost": 50,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "dup",
+          "local": false,
+          "requiresNetwork": true,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 80,
+          "expectedCost": 50,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        },
+        {
+          "id": "consent",
+          "local": false,
+          "requiresNetwork": true,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 101,
+          "expectedCost": 50,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        }
+      ]
+    },
+    "output": {
+      "decision": "select",
+      "reason": "qualified",
+      "excluded": [
+        {
+          "id": "bad-max",
+          "reason": "cost"
+        },
+        {
+          "id": "consent",
+          "reason": "consent"
+        },
+        {
+          "id": "dup",
+          "reason": "duplicate_id"
+        },
+        {
+          "id": "ineligible",
+          "reason": "capability"
+        },
+        {
+          "id": "low",
+          "reason": "quality"
+        },
+        {
+          "id": "missing",
+          "reason": "cost"
+        },
+        {
+          "id": "slow",
+          "reason": "latency"
+        }
+      ],
+      "selectedId": "z",
+      "calibrationRef": "edge"
+    }
+  },
+  {
+    "name": "no-time",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "standard",
+      "network": true,
+      "allowRemote": true,
+      "ambiguous": false,
+      "remainingMs": 0,
+      "remainingCost": 100,
+      "minimumBps": 9500,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": [
+        {
+          "id": "instant",
+          "local": true,
+          "requiresNetwork": false,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 0,
+          "expectedCost": 0,
+          "p95Ms": 0,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        }
+      ]
+    },
+    "output": {
+      "decision": "abstain",
+      "reason": "no_eligible_route",
+      "excluded": [
+        {
+          "id": "instant",
+          "reason": "latency"
+        }
+      ]
+    }
+  },
+  {
+    "name": "empty",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "standard",
+      "network": true,
+      "allowRemote": true,
+      "ambiguous": false,
+      "remainingMs": 700,
+      "remainingCost": 100,
+      "minimumBps": 9500,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": []
+    },
+    "output": {
+      "decision": "abstain",
+      "reason": "no_eligible_route",
+      "excluded": []
+    }
+  },
+  {
+    "name": "ambiguous-excluded",
+    "input": {
+      "task": "intent",
+      "locale": "ja",
+      "policyRef": "p7",
+      "zone": "standard",
+      "network": true,
+      "allowRemote": false,
+      "ambiguous": true,
+      "remainingMs": 700,
+      "remainingCost": 100,
+      "minimumBps": 9500,
+      "now": "2026-12-23T06:05:00Z",
+      "validUntil": "2026-12-23T06:10:00Z",
+      "candidates": [
+        {
+          "id": "remote/v1",
+          "local": false,
+          "requiresNetwork": true,
+          "allowsLocalData": true,
+          "ready": true,
+          "eligible": true,
+          "maxCost": 80,
+          "expectedCost": 50,
+          "p95Ms": 20,
+          "qualityBps": 9800,
+          "calibrationRef": "c1"
+        }
+      ]
+    },
+    "output": {
+      "decision": "clarify",
+      "reason": "ambiguous",
+      "excluded": [
+        {
+          "id": "remote/v1",
+          "reason": "consent"
+        }
+      ]
+    }
+  }
+]

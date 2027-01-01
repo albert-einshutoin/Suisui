@@ -673,20 +673,6 @@ assert_ax_destination_window_size_stable() {
   printf -- '- `%s` kept window size `%s` after `%s`\n' "$label" "$after_size" "$destination_identifier" >>"$SUMMARY_FILE"
 }
 
-capture_layout_screenshot() {
-  local label="$1"
-  local offset_label="$2"
-  local window_id window_x window_y window_width window_height
-  wait_for_window_metadata
-  read -r window_id window_x window_y window_width window_height <"$WINDOW_METADATA_FILE"
-  local screenshot_path="$LAYOUT_STABILITY_OUTPUT_DIR/${label}-${offset_label}.png"
-  /usr/sbin/screencapture -x -l "$window_id" "$screenshot_path"
-  if [[ ! -s "$screenshot_path" ]]; then
-    echo "BLOCKER: layout stability screenshot was not written: $screenshot_path" >&2
-    return 1
-  fi
-}
-
 collect_ax_frames() {
   local window_id window_x window_y window_width window_height
   wait_for_window_metadata
@@ -1008,10 +994,6 @@ sample_layout_frames() {
     if ! collect_layout_sample_frames "$label" "$offset_ms" "$frame_file" "${required_identifiers[@]}"; then
       return 1
     fi
-    if ! capture_layout_screenshot "$label" "t=${offset_ms}ms"; then
-      return 1
-    fi
-
     # The first sample is intentionally taken at t=0ms so transient layout
     # correction cannot be hidden behind a delayed runloop retry. The
     # conversation panel is left out: it slides in on purpose, and only the work

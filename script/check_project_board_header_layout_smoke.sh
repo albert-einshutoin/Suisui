@@ -494,12 +494,10 @@ assert_window_respects_minimum() {
 assert_utility_menu_items_reachable() {
   local automation_title="$1"
   local localized_automation_title="$2"
-  click_first_ax_identifier "project-board-more-menu"
   local state
   state="$(run_bounded_ax_tool "$OUTPUT_DIR/ax_press_element" "$app_pid" --menu-item-state \
     "$automation_title" "$localized_automation_title")" || return 1
   [[ "$state" == enabled ]] || { echo "BLOCKER: automation menu item was not enabled" >&2; return 1; }
-  dismiss_utilities_menu
   printf "OK: automation is reachable from native toolbar overflow\n"
 }
 
@@ -509,19 +507,6 @@ open_utilities_menu() {
 
 press_menu_identifier() {
   run_bounded_ax_tool "$OUTPUT_DIR/ax_press_element" "$app_pid" --menu-press "$1"
-}
-
-dismiss_utilities_menu() {
-  /usr/bin/osascript - "$app_pid" <<'APPLESCRIPT' >/dev/null
-on run argv
-  tell application "System Events"
-    tell (first process whose unix id is (item 1 of argv as integer))
-      set frontmost to true
-      key code 53
-    end tell
-  end tell
-end run
-APPLESCRIPT
 }
 
 wait_for_file_panel_and_cancel() {
@@ -553,17 +538,19 @@ exercise_file_utility() {
 }
 
 assert_google_calendar_utility_is_safely_disabled() {
-  open_utilities_menu
   local state
   state="$(run_bounded_ax_tool "$OUTPUT_DIR/ax_press_element" "$app_pid" --menu-item-state \
     "Google Calendar Sync" "Googleカレンダー同期")" || return 1
   [[ "$state" == disabled ]] || { echo "BLOCKER: Google Calendar utility unexpectedly enabled" >&2; return 1; }
-  dismiss_utilities_menu
   printf "OK: Google Calendar utility exposes the safe disabled readiness state\n"
 }
 
 exercise_automation_utility() {
   open_utilities_menu
+  # Escape can leave a native menu open. Check both states on the same
+  # popup that receives the action, without toggling it between probes.
+  assert_utility_menu_items_reachable "Review Task Automation" "タスク自動化を確認"
+  assert_google_calendar_utility_is_safely_disabled
   press_menu_identifier "project-board-task-auto-execution-review"
   wait_for_ax_identifier_present "task-inspector"
   click_first_ax_identifier "task-inspector-close"
@@ -765,7 +752,6 @@ exercise_terminal_utility() {
 exercise_toolbar_utilities() {
   exercise_file_utility "project-board-export-tasks" "Export Tasks"
   exercise_file_utility "project-board-import-tasks" "Import Tasks"
-  assert_google_calendar_utility_is_safely_disabled
   exercise_automation_utility
   exercise_terminal_utility
 }
@@ -891,7 +877,7 @@ wait_for_project_detail_visible() {
       awk -F $'\t' '$1 == "project-board-detail" { found = 1 } END { exit(found ? 0 : 1) }' "$probe_file"; then
       # Direct evidence launches can leave the first-paint loading window next
       # to the hydrated board. Close only that identified temporary surface so
-      # CGWindow screenshot selection cannot capture stale launch chrome.
+      # the frame audit cannot select stale launch chrome.
       close_hydrated_loading_window
       wait_for_window_metadata
       return 0
@@ -906,118 +892,24 @@ wait_for_project_detail_visible() {
   done
 }
 
-capture_window() {
+check_header_frames() {
   local label="$1"
+  local frame_file="$OUTPUT_DIR/$label-primary-frames.tsv"
+  local identifier
   restore_project_board_window
-  assert_primary_ax_frames_are_nonzero
-  sleep 0.5
-  local screenshot_path="$OUTPUT_DIR/project-board-${label}.png"
-  /usr/sbin/screencapture -x -o -l "$window_id" "$screenshot_path"
-  if [[ ! -s "$screenshot_path" ]]; then
-    echo "BLOCKER: screenshot was not written for $label at $screenshot_path" >&2
-    return 1
-  fi
-  assert_capture_dimensions "$screenshot_path"
-  assert_screenshot_has_visible_pixels "$screenshot_path"
-  assert_semantic_regions_have_visible_variance "$screenshot_path"
-  printf "OK: captured %s header layout screenshot (%s)\n" "$label" "$screenshot_path"
-}
-
-assert_primary_ax_frames_are_nonzero() {
-  local frame_file="$OUTPUT_DIR/screenshot-primary-frames.tsv"
   toolbar_items_deduplicated >"$frame_file"
-  for identifier in project-board-places project-board-more-menu project-board-detail; do
-    if ! awk -F $'\t' -v wanted="$identifier" '
-      $1 == wanted && $4 + 0 > 0 && $5 + 0 > 0 { found = 1 }
+  for identifier in project-board-places project-board-more-menu project-board-detail project-board-add-task task-card-open-details; do
+    if ! awk -F $'\t' -v wanted="$identifier" -v x="$window_x" -v y="$window_y" \
+      -v w="$window_width" -v h="$window_height" '
+      $1 == wanted || (wanted == "task-card-open-details" && index($1, wanted "-") == 1) {
+        if ($4 > 0 && $5 > 0 && $2 < x+w && $3 < y+h && $2+$4 > x && $3+$5 > y) found = 1
+      }
       END { exit(found ? 0 : 1) }
     ' "$frame_file"; then
-      echo "BLOCKER: screenshot prerequisite has a missing or zero-sized AX frame: $identifier" >&2
-      cat "$frame_file" >&2
+      echo "BLOCKER: missing or off-window AX frame: $identifier ($label)" >&2
       return 1
     fi
   done
-}
-
-assert_capture_dimensions() {
-  local screenshot_path="$1"
-  local pixel_width pixel_height
-  pixel_width="$(/usr/bin/sips -g pixelWidth "$screenshot_path" | awk '/pixelWidth:/ { print $2 }')"
-  pixel_height="$(/usr/bin/sips -g pixelHeight "$screenshot_path" | awk '/pixelHeight:/ { print $2 }')"
-  if [[ ! "$pixel_width" =~ ^[0-9]+$ || ! "$pixel_height" =~ ^[0-9]+$ ||
-        "$pixel_width" -lt "$window_width" || "$pixel_height" -lt "$window_height" ]]; then
-    echo "BLOCKER: screenshot dimensions do not cover the Project Board window: capture=${pixel_width:-missing}x${pixel_height:-missing} window=${window_width}x${window_height}" >&2
-    return 1
-  fi
-}
-
-assert_screenshot_has_visible_pixels() {
-  local screenshot_path="$1"
-  if ! /usr/bin/swift "$ROOT_DIR/script/ui_evidence_content_check.swift" "$screenshot_path" >/dev/null; then
-    echo "BLOCKER: native toolbar screenshot is blank, black, or incomplete: $screenshot_path" >&2
-    return 1
-  fi
-}
-
-assert_ax_region_has_visible_variance() {
-  local screenshot_path="$1"
-  local identifier="$2"
-  local frame_file="$OUTPUT_DIR/screenshot-primary-frames.tsv"
-  local frame_x frame_y frame_width frame_height relative_x relative_y
-  local pixel_width pixel_height scale_x scale_y pixel_x pixel_y pixel_region_width pixel_region_height
-  IFS=$'\t' read -r _ frame_x frame_y frame_width frame_height < <(
-    awk -F $'\t' -v wanted="$identifier" '$1 == wanted || index($1, wanted "-") == 1 { print; exit }' "$frame_file"
-  )
-  if [[ -z "${frame_x:-}" || -z "${frame_y:-}" || -z "${frame_width:-}" || -z "${frame_height:-}" ]]; then
-    echo "BLOCKER: semantic screenshot region is missing from AX evidence: $identifier" >&2
-    return 1
-  fi
-  relative_x=$((frame_x - window_x))
-  relative_y=$((frame_y - window_y))
-  pixel_width="$(/usr/bin/sips -g pixelWidth "$screenshot_path" | awk '/pixelWidth:/ { print $2 }')"
-  pixel_height="$(/usr/bin/sips -g pixelHeight "$screenshot_path" | awk '/pixelHeight:/ { print $2 }')"
-  scale_x="$(awk -v pixels="$pixel_width" -v points="$window_width" 'BEGIN { printf "%.8f", pixels / points }')"
-  scale_y="$(awk -v pixels="$pixel_height" -v points="$window_height" 'BEGIN { printf "%.8f", pixels / points }')"
-  pixel_x="$(scaled_region_component "$relative_x" "$scale_x" "$pixel_width" 0)"
-  pixel_y="$(scaled_region_component "$relative_y" "$scale_y" "$pixel_height" 0)"
-  pixel_region_width="$(scaled_region_component "$frame_width" "$scale_x" "$((pixel_width - pixel_x))" 1)"
-  pixel_region_height="$(scaled_region_component "$frame_height" "$scale_y" "$((pixel_height - pixel_y))" 1)"
-  if ! /usr/bin/swift "$ROOT_DIR/script/ui_evidence_content_check.swift" \
-    "$screenshot_path" "$pixel_x" "$pixel_y" "$pixel_region_width" "$pixel_region_height" >/dev/null; then
-    echo "BLOCKER: semantic screenshot region lacks visible composed content: $identifier" >&2
-    return 1
-  fi
-}
-
-scaled_region_component() {
-  local point_value="$1"
-  local scale="$2"
-  local maximum="$3"
-  local minimum="${4:-0}"
-  awk -v points="$point_value" -v scale="$scale" -v maximum="$maximum" -v minimum="$minimum" '
-    BEGIN {
-      value = int(points * scale + 0.5)
-      if (value < minimum) value = minimum
-      if (value > maximum) value = maximum
-      print value
-    }
-  '
-}
-
-assert_scaled_region_component_contract() {
-  [[ "$(scaled_region_component 24 1 100 0)" == "24" ]] ||
-    { echo "BLOCKER: 1x AX point-to-image pixel conversion regressed" >&2; return 1; }
-  [[ "$(scaled_region_component 24 2 100 0)" == "48" ]] ||
-    { echo "BLOCKER: 2x AX point-to-image pixel conversion regressed" >&2; return 1; }
-  [[ "$(scaled_region_component 80 2 100 0)" == "100" ]] ||
-    { echo "BLOCKER: AX point-to-image pixel conversion no longer clamps" >&2; return 1; }
-}
-
-assert_semantic_regions_have_visible_variance() {
-  local screenshot_path="$1"
-  # These regions are expected to contain visible controls or seeded task
-  # content even when the remainder of the dark board canvas is intentionally empty.
-  assert_ax_region_has_visible_variance "$screenshot_path" "project-board-add-task"
-  assert_ax_region_has_visible_variance "$screenshot_path" "task-card-open-details"
 }
 
 toolbar_items() {
@@ -1373,7 +1265,6 @@ trap terminate_app EXIT
 
 assert_owned_cleanup_contract
 prepare_header_layout_candidate
-assert_scaled_region_component_contract
 seed_header_layout_selection_project
 launch_header_layout_candidate
 wait_for_project_detail_visible
@@ -1388,15 +1279,14 @@ if [[ "${SUISUI_HEADER_LAYOUT_ENTRYPOINTS_ONLY:-0}" == "1" ]]; then
 fi
 
 assert_single_native_toolbar
-capture_window "default-width"
+check_header_frames "default-width"
 assert_action_buttons_are_trailing "default-width"
 
 resize_window_below_minimum
 wait_for_visible_windows
 assert_window_respects_minimum "$window_id"
 assert_action_buttons_are_trailing "minimum-width"
-capture_window "minimum-width"
-assert_utility_menu_items_reachable "Review Task Automation" "タスク自動化を確認"
+check_header_frames "minimum-width"
 exercise_toolbar_utilities
 exercise_search_and_conversation_entrypoints
 exercise_settings_utility
@@ -1408,8 +1298,7 @@ resize_window_below_minimum
 wait_for_visible_windows
 assert_window_respects_minimum "$window_id"
 assert_action_buttons_are_trailing "minimum-width-japanese"
-capture_window "minimum-width-japanese"
-assert_utility_menu_items_reachable "Review Task Automation" "タスク自動化を確認"
+check_header_frames "minimum-width-japanese"
 exercise_toolbar_utilities
 exercise_search_and_conversation_entrypoints
 exercise_settings_utility

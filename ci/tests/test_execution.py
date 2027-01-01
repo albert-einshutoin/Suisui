@@ -25,6 +25,23 @@ PLAN_ESCALATOR = REPOSITORY_ROOT / "ci" / "escalate-plan.py"
 
 
 class ExecutionContractTests(unittest.TestCase):
+    def test_automatic_ui_lanes_never_request_pixels(self) -> None:
+        scripts = REPOSITORY_ROOT / "script"
+        for path in (
+            CI_SCRIPT, WORKFLOW, RELEASE_PREFLIGHT,
+            scripts / "check_ci_visual_gate.sh",
+            scripts / "check_macos_ui_runner_capabilities.sh",
+            scripts / "check_project_board_header_layout_smoke.sh",
+            scripts / "check_layout_stability_smoke.sh",
+        ):
+            with self.subTest(path=path.name):
+                source = path.read_text()
+                for forbidden in ("screencapture", "capture_ui_evidence.sh", "capture_ui_region",
+                                  "SCScreenshotManager", "CGDisplayCreateImage"):
+                    self.assertFalse(forbidden in source, f"{path.name} invokes {forbidden}")
+        self.assertNotIn("Real visual regression: passed", RELEASE_PREFLIGHT.read_text())
+        self.assertIn("--validate-baselines", (scripts / "check_ci_visual_gate.sh").read_text())
+
     def test_repository_agent_entrypoint_records_model_routing(self) -> None:
         contents = AGENT_ENTRYPOINT.read_text(encoding="utf-8")
 
@@ -127,9 +144,15 @@ class ExecutionContractTests(unittest.TestCase):
     def test_complete_runner_reuses_discovery_build_and_blocks_failed_discovery(self) -> None:
         # Exercise the real shell runner; the temporary toolchain only controls
         # compilation/test results, so stale artifacts cannot hide a bad order.
-        import shutil
-        for discovery_exit in (0, 1):
-            with self.subTest(discovery_exit=discovery_exit), tempfile.TemporaryDirectory() as directory:
+        split = ("Core", "App")
+        combined = ("SuisuiPackageTests",)
+        for bundles, discovery_exit, contacts_error, first_exit in (
+            (split, 0, False, 0), (split, 1, False, 0), (split, 0, True, 0), (split, 0, False, 7),
+            (combined, 0, False, 0), (combined, 0, True, 0), (combined, 0, False, 7),
+            ((), 0, False, 0), (("Core",), 0, False, 0), (combined + split, 0, False, 0),
+        ):
+            with self.subTest(bundles=bundles, discovery=discovery_exit, contacts=contacts_error,
+                              first=first_exit), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 (root / "script").mkdir()
                 (root / "config/quality").mkdir(parents=True)
@@ -140,22 +163,46 @@ class ExecutionContractTests(unittest.TestCase):
                 (root / "swift").write_text(
                     '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALL_LOG"\n'
                     'if [ "$*" = "test list" ]; then\n'
-                    '  echo Module.WidgetTests/testExample; exit "$DISCOVERY_EXIT"\n'
+                    '  echo Core.WidgetTests/testExample; echo App.WindowTests/testLayout\n'
+                    '  echo Core.WidgetTests/testOther; exit "$DISCOVERY_EXIT"\n'
                     'fi\n'
-                    '[ "$*" = "test --skip-build" ] || exit 9\n'
-                    'echo "Executed 1 test, with 0 failures (0 unexpected)"\n'
+                    'if [ "$*" = "build --show-bin-path" ]; then pwd; exit 0; fi\n'
+                    'test -d "$4.xctest" || exit 9\n'
+                    'case "$4" in Core) n=2;; App) n=1;; SuisuiPackageTests) n=3;; *) exit 9;; esac\n'
+                    'if [ "$CONTACTS_ERROR" = 1 ]; then\n'
+                    '  echo "CoreData: error: connection to service named com.apple.contactsd.persistence" >&2\n'
+                    'fi\n'
+                    'echo "Test Suite \'Selected tests\' passed."\n'
+                    'echo "Executed $n tests, with 0 failures (0 unexpected)"\n'
+                    'if [ "$4" != App ]; then exit "$FIRST_EXIT"; fi\n'
                 )
+                for product in bundles:
+                    (root / f"{product}.xctest").mkdir()
                 (root / "swift").chmod(0o755)
                 environment = os.environ.copy()
                 for key in ("SUISUI_SWIFTPM_ARTIFACT_DIR", "SUISUI_SWIFTPM_TEST_BASELINE_FILE", "SUISUI_SWIFTPM_MAX_SKIPPED_FILE"):
                     environment.pop(key, None)
                 environment.update(PATH=str(root) + os.pathsep + environment["PATH"],
-                                   CALL_LOG=str(root / "calls"), DISCOVERY_EXIT=str(discovery_exit))
+                                   CALL_LOG=str(root / "calls"), DISCOVERY_EXIT=str(discovery_exit),
+                                   CONTACTS_ERROR=str(int(contacts_error)), FIRST_EXIT=str(first_exit))
                 result = subprocess.run([str(root / "script/run_complete_swiftpm_tests.sh")],
                                         env=environment, capture_output=True, text=True)
                 calls = (root / "calls").read_text().splitlines()
-                self.assertEqual(calls, ["test list", "test --skip-build"] if discovery_exit == 0 else ["test list"])
-                self.assertEqual(result.returncode, discovery_exit, result.stdout + result.stderr)
+                expected = ["test list"]
+                valid = bundles in (split, combined)
+                if not discovery_exit:
+                    expected.append("build --show-bin-path")
+                    if valid:
+                        expected.extend(f"test --skip-build --test-product {name} --filter .+" for name in bundles)
+                self.assertEqual(calls, expected)
+                if not valid:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("test bundles", result.stdout + result.stderr)
+                elif contacts_error:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("com.apple.contactsd.persistence", result.stdout + result.stderr)
+                else:
+                    self.assertEqual(result.returncode, discovery_exit or first_exit, result.stdout + result.stderr)
 
     def test_full_runner_is_independent_from_planner_and_runs_canonical_gates(self) -> None:
         self.assertTrue(FULL_RUNNER.exists(), "independent full runner must exist")

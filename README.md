@@ -48,6 +48,10 @@ After launch, type a request in the field at the bottom of the window and press 
 
 Suisui follows the macOS language by default. You can pin the app to English or Japanese from **Settings > Appearance > Language**.
 
+## Independent products
+
+Suisui owns the user interface, permissions, storage and external actions. Eight independent products make specific decisions from the data the host provides. The [responsibility map](docs/architecture/products/README.md) links to their repositories, contracts and roadmaps. The [integration tests](docs/architecture/products/noodle-takt.md#integration) exercise both embedded and standalone implementations.
+
 ## Product Areas
 
 - **Today** — see the next step, answer what waits for you, and work through today's list.

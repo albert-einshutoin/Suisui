@@ -1251,7 +1251,7 @@ extension ProjectBoardViewModel {
                 source: .localDatabase,
                 approvalState: .pendingApproval,
                 sourceClientID: "project-board",
-                toolName: Self.developmentPullRequestLifecycleToolName(for: operation),
+                toolName: operation.reviewTool.rawValue,
                 redactedArgumentSummary: Self.developmentPullRequestLifecycleSummary(
                     operation: operation,
                     pullRequestURL: pullRequestURL,

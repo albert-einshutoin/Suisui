@@ -81,6 +81,7 @@ extension ProjectBoardViewModel {
             return 0
         }
 
+        let dates = WorkDates.gregorian()
         return snapshot.projects
             .filter { !$0.isArchived }
             .flatMap(\.tasks)
@@ -88,7 +89,7 @@ extension ProjectBoardViewModel {
                 guard task.status == .done else {
                     return false
                 }
-                guard let completedDate = WorkManagementAnalyticsBuilder.completedDate(for: task) else {
+                guard let completedDate = dates.recorded(task.completedAt) else {
                     return false
                 }
                 return completedDate >= dayInterval.start && completedDate < dayInterval.end

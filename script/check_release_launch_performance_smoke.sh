@@ -661,8 +661,8 @@ prepare_production_fixture() {
 }
 
 run_ax_press_before_deadline() {
-  local destination_identifier="$1"
-  local deadline_ms="$2"
+  local deadline_ms="$1"
+  shift
   local press_status
 
   if [[ "$(monotonic_ms)" -ge "$deadline_ms" ]]; then
@@ -679,7 +679,7 @@ run_ax_press_before_deadline() {
     $SIG{ALRM} = "DEFAULT";
     alarm($remaining_seconds);
     exec @ARGV or exit 126;
-  ' "$deadline_ms" "$AX_PRESS_ELEMENT_HELPER_EXECUTABLE" "$APP_PID" "$destination_identifier"; then
+  ' "$deadline_ms" "$AX_PRESS_ELEMENT_HELPER_EXECUTABLE" "$APP_PID" "$@"; then
     press_status=0
   else
     press_status=$?
@@ -711,7 +711,7 @@ click_destination_until_available() {
       ax_emit_failure_category "launch" "performance-owned-identity-changed"
       return 1
     fi
-    if run_ax_press_before_deadline "$destination_identifier" "$deadline_ms"; then
+    if run_ax_press_before_deadline "$deadline_ms" "$destination_identifier"; then
       return 0
     else
       press_status=$?

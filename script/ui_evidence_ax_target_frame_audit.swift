@@ -1,8 +1,43 @@
 import ApplicationServices
 import AppKit
 import Foundation
+import CryptoKit
+import ScreenCaptureKit
 
-guard CommandLine.arguments.count == 5 || CommandLine.arguments.count == 9 else {
+let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+
+// An ID can exist in a separate recovery view that is absent from the active
+// AX tree. Bind the build to every app source, even when that file is untracked.
+func regionBuildDigest(_ path: String, checking literal: String? = nil) throws -> String {
+    let app = root.appendingPathComponent("Sources/SuisuiApp")
+    var fingerprint = SHA256()
+    fingerprint.update(data: Data((path + "\0").utf8))
+    var found = false
+    var occurrences = 0
+    for name in try FileManager.default.subpathsOfDirectory(atPath: app.path).sorted() where name.hasSuffix(".swift") {
+        let file = app.appendingPathComponent(name)
+        guard file.resolvingSymlinksInPath().path == file.path else { refuse("Unexpected source link") }
+        let data = try Data(contentsOf: file)
+        found = found || "Sources/SuisuiApp/" + name == path
+        fingerprint.update(data: Data((name + "\0").utf8))
+        fingerprint.update(data: Data(SHA256.hash(data: data)))
+        if let literal {
+            guard let text = String(data: data, encoding: .utf8) else { refuse("Invalid Swift source") }
+            occurrences += text.components(separatedBy: literal).count - 1
+        }
+    }
+    guard found else { refuse("No matching app source") }
+    if literal != nil && occurrences != 1 { refuse("Ambiguous AX identifier") }
+    return fingerprint.finalize().map { String(format: "%02x", $0) }.joined()
+}
+
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--region-source-digest" {
+    print(try regionBuildDigest(CommandLine.arguments[2]))
+    exit(0)
+}
+
+let captureRegion = CommandLine.arguments.count == 7 && ["--capture-change", "--plan-change"].contains(CommandLine.arguments[5])
+guard captureRegion || CommandLine.arguments.count == 5 || CommandLine.arguments.count == 9 else {
     fputs("AX target frame audit requires app name, exact AX identifier, owned app PID, selected window title, and optional captured CG window x y width height.\n", stderr)
     exit(2)
 }
@@ -35,6 +70,89 @@ if CommandLine.arguments.count == 9 {
     expectedWindowFrame = nil
 }
 let environment = ProcessInfo.processInfo.environment
+
+func refuse(_ reason: String) -> Never {
+    fputs("BLOCKER: \(reason)\n", stderr)
+    exit(1)
+}
+
+// Accept only an unambiguous SwiftUI expression ending in a literal AX modifier.
+// Do not infer a component from a file timestamp, diff hunk or nearby line number.
+func component(in source: String) -> String? {
+    let lines = source.components(separatedBy: "\n")
+    let marker = ".accessibilityIdentifier(\"\(targetIdentifier)\")"
+    let matches = lines.indices.filter { lines[$0].contains(marker) }
+    guard let index = matches.first else { return nil }
+    let indent = lines[index].prefix(while: { $0 == " " })
+    guard matches.count == 1, lines[index].dropFirst(indent.count) == marker else {
+        refuse("Expected a unique literal accessibilityIdentifier on its own line")
+    }
+    var start = index
+    var end = index + 1
+    while end < lines.count && lines[end].hasPrefix(indent + ".") {
+        guard !lines[end].contains("{") else { refuse("Unsupported multiline modifier") }
+        end += 1
+    }
+    while start > 0 {
+        start -= 1
+        let line = lines[start]
+        guard line.hasPrefix(indent) || line.isEmpty else { break }
+        let text = line.dropFirst(indent.count)
+        if text.isEmpty || text.hasPrefix(" ") || text.hasPrefix(".") || text.hasPrefix("}") { continue }
+        guard text.first?.isUppercase == true else { break }
+        let expression = lines[start..<end].joined(separator: "\n")
+        guard expression.components(separatedBy: ".accessibilityIdentifier(").count == 2 else { break }
+        return expression
+    }
+    refuse("Cannot isolate the SwiftUI component")
+}
+
+func digest(_ data: Data) -> String {
+    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+}
+
+func committedSource(_ path: String) throws -> String {
+    let git = Process(), pipe = Pipe()
+    git.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+    git.arguments = ["show", "HEAD:" + path]
+    git.standardOutput = pipe
+    try git.run()
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    git.waitUntilExit()
+    guard git.terminationStatus == 0, let source = String(data: data, encoding: .utf8) else {
+        refuse("A committed UI source file is required for comparison")
+    }
+    return source
+}
+
+let captureDirectory: URL?
+var sourceDigest = ""
+if captureRegion {
+    let path = CommandLine.arguments[6]
+    let file = root.appendingPathComponent(path)
+    guard appName == "Suisui", !selectedWindowTitle.isEmpty,
+          targetIdentifier.range(of: #"^[A-Za-z0-9_.-]+$"#, options: .regularExpression) != nil,
+          path.hasPrefix("Sources/SuisuiApp/"), path.hasSuffix(".swift"),
+          file.resolvingSymlinksInPath().path == root.path + "/" + path else {
+        refuse("Specify Suisui, a window title, a literal AX identifier and local UI Swift source")
+    }
+    let data = try Data(contentsOf: file)
+    sourceDigest = try regionBuildDigest(path, checking: "\"\(targetIdentifier)\"")
+    guard let source = String(data: data, encoding: .utf8), let current = component(in: source),
+          current != component(in: try committedSource(path)) else { refuse("Component absent or unchanged") }
+    let key = digest(Data((targetIdentifier + "\0" + current).utf8))
+    let directory = root.appendingPathComponent(".tmp/ui-region-captures/\(key)")
+    captureDirectory = directory
+    let reserved = FileManager.default.fileExists(atPath: directory.path)
+    if CommandLine.arguments[5] == "--plan-change" {
+        print("change=\(key) reserved=\(reserved)")
+        exit(0)
+    }
+    guard environment["CI"] == nil, environment["GITHUB_ACTIONS"] == nil else { refuse("Development only") }
+    if reserved { refuse("Already requested this change. Inspect \(directory.path) without recapturing.") }
+} else {
+    captureDirectory = nil
+}
 let maxNodes = Int(environment["SUISUI_UI_EVIDENCE_AX_MAX_NODES"] ?? "6000") ?? 6000
 let identityFingerprintEnabled = environment["SUISUI_UI_EVIDENCE_AX_IDENTITY_FINGERPRINT"] == "1"
 
@@ -205,6 +323,7 @@ while cursor < queue.count && visitedCount < maxNodes {
 
 if visitedCount >= maxNodes {
     fputs("AX target frame audit reached SUISUI_UI_EVIDENCE_AX_MAX_NODES=\(maxNodes).\n", stderr)
+    if captureRegion { exit(1) }
 }
 guard !matches.isEmpty else {
     fputs("No exact AX identifier \(targetIdentifier) was found in the selected window.\n", stderr)
@@ -276,6 +395,7 @@ func visibleCandidate(for target: AXUIElement) -> VisibleCandidate? {
         parentCursor = parent
     }
 
+    if captureRegion && !seenParents.contains(where: { CFEqual($0, selectedWindow) }) { return nil }
     var visibleFrame = targetFrame.intersection(windowFrame)
     for scrollAreaFrame in ancestorScrollAreaFrames {
         visibleFrame = visibleFrame.intersection(scrollAreaFrame)
@@ -326,6 +446,66 @@ guard let selectedCandidate = candidates.sorted(by: { lhs, rhs in
 }
 let targetFrame = selectedCandidate.targetFrame
 let visibleFrame = selectedCandidate.visibleFrame
+
+// Development only. Filter the window AND the source rectangle before reading
+// pixels. A desktop rectangle alone could include an unrelated overlapping app.
+if captureRegion {
+    guard #available(macOS 14.0, *), let directory = captureDirectory, candidates.count == 1,
+          visibleFrame == targetFrame, visibleFrame.width * visibleFrame.height < windowFrame.width * windowFrame.height / 2,
+          let app = NSRunningApplication(processIdentifier: appPID), app.isActive,
+          let executable = app.executableURL?.resolvingSymlinksInPath(),
+          executable.path == root.path + "/dist/Suisui.app/Contents/MacOS/Suisui",
+          let launch = app.launchDate, let built = try executable.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+          built <= launch, let bundle = Bundle(url: root.appendingPathComponent("dist/Suisui.app")),
+          bundle.object(forInfoDictionaryKey: "SuisuiRegionSourceSHA256") as? String == sourceDigest,
+          CGPreflightScreenCaptureAccess() else {
+        fputs("A single, fully visible component in the active development build is required.\n", stderr)
+        exit(1)
+    }
+    let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+    let windows = content.windows.filter {
+        $0.owningApplication?.processID == appPID && $0.frame == windowFrame && $0.windowLayer == 0
+    }
+    guard windows.count == 1, let window = windows.first,
+          let display = content.displays.first(where: { $0.frame.contains(windowFrame) }),
+          !app.isTerminated, app.isActive, frame(of: selectedWindow) == windowFrame,
+          visibleCandidate(for: selectedCandidate.element)?.visibleFrame == visibleFrame else {
+        fputs("The selected component or its window moved or could not be isolated.\n", stderr)
+        exit(1)
+    }
+    // Round inwards so the requested pixels stay within the AX element.
+    let region = CGRect(x: ceil(visibleFrame.minX) - display.frame.minX,
+                        y: ceil(visibleFrame.minY) - display.frame.minY,
+                        width: floor(visibleFrame.maxX) - ceil(visibleFrame.minX),
+                        height: floor(visibleFrame.maxY) - ceil(visibleFrame.minY))
+    guard region.width > 0, region.height > 0 else { exit(1) }
+    let config = SCStreamConfiguration()
+    config.sourceRect = region
+    config.width = Int(region.width)
+    config.height = Int(region.height)
+    config.showsCursor = false
+    let filter = SCContentFilter(display: display, including: [window])
+    guard try regionBuildDigest(CommandLine.arguments[6]) == sourceDigest else {
+        refuse("Source changed during capture preparation")
+    }
+    let parent = directory.deletingLastPathComponent()
+    guard parent.resolvingSymlinksInPath().path == parent.path else { refuse("Unsafe output path") }
+    try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+    // Reserve before the one and only pixel request, even if encoding fails.
+    guard parent.resolvingSymlinksInPath().path == parent.path,
+          mkdir(directory.path, 0o700) == 0 else { refuse("Cannot reserve a new capture") }
+    let image: CGImage = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    guard image.width == config.width, image.height == config.height,
+          !app.isTerminated, frame(of: selectedWindow) == windowFrame,
+          visibleCandidate(for: selectedCandidate.element)?.visibleFrame == visibleFrame,
+          let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { exit(1) }
+    try png.write(to: directory.appendingPathComponent("region.png"), options: .withoutOverwriting)
+    let record = ["target": targetIdentifier, "source": CommandLine.arguments[6],
+                  "capturedAt": ISO8601DateFormatter().string(from: Date()), "size": "\(image.width)x\(image.height)"]
+    try JSONEncoder().encode(record).write(to: directory.appendingPathComponent("region.json"), options: .withoutOverwriting)
+    print(directory.path)
+    exit(0)
+}
 
 // TSV keeps the shell transport deterministic while retaining sub-point AX
 // geometry. The receipt writer validates these values again before signing the

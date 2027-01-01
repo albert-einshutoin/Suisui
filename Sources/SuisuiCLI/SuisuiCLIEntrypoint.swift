@@ -33,6 +33,23 @@ struct SuisuiCLI {
             return printReadOnlyLines { try $0.tasksDueLines() }
         case .framesSearch(let query):
             return printReadOnlyLines { try $0.framesSearchLines(query: query) }
+        case .workReview:
+            // Only the supplied snapshot is visible. Never open the app database or a connector.
+            do {
+                var input = Data()
+                let limit = BusinessReview.maxBytes
+                while let chunk = try FileHandle.standardInput.read(upToCount: limit + 1 - input.count),
+                      !chunk.isEmpty {
+                    input.append(chunk)
+                    if input.count > limit { throw SuisuiCLIParseError(message: "Input too large.") }
+                }
+                let response = try BusinessReview.review(input)
+                print(String(decoding: response, as: UTF8.self))
+                return .success
+            } catch {
+                fputs("work review failed: invalid or unsupported input.\n", stderr)
+                return .validationFailed
+            }
         case .planValidate(let path):
             return validatePlan(atPath: path)
         }

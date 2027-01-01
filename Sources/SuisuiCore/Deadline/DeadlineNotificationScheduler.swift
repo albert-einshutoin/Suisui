@@ -50,8 +50,7 @@ public final class DeadlineNotificationScheduler: @unchecked Sendable {
         item: DeadlineItem,
         openTasks: [DeadlineItem] = []
     ) -> DeadlineNotificationScheduleResult {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: settings.timeZoneIdentifier) ?? .current
+        let calendar = settings.deadlineCalendar
 
         guard let proposedNotifyAt = notificationDate(rule: rule, item: item, calendar: calendar) else {
             return DeadlineNotificationScheduleResult(

@@ -27,7 +27,7 @@ public enum DoneFollowUpActionDraftBuilder {
         let redactor = ExecutionReceiptRedactor()
         let taskTitle = redactedDisplayText(task.title, fallback: "completed task", redactor: redactor)
         let sourceProjectTitle = redactedDisplayText(projectTitle, fallback: "source project", redactor: redactor)
-        let draftID = "done-follow-up:\(dateKey(for: referenceDate, calendar: calendar)):\(contentDigest(for: task, projectTitle: projectTitle)):task:\(task.id)"
+        let draftID = "done-follow-up:\(WorkDates.draftKey(for: referenceDate, calendar: calendar)):\(contentDigest(for: task, projectTitle: projectTitle)):task:\(task.id)"
         let action = PlanAction(
             id: "\(draftID):create",
             tool: .taskCreate,
@@ -113,16 +113,6 @@ public enum DoneFollowUpActionDraftBuilder {
             return nil
         }
         return trimmed
-    }
-
-    private static func dateKey(for date: Date, calendar: Calendar) -> String {
-        let components = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(
-            format: "%04d-%02d-%02d",
-            components.year ?? 0,
-            components.month ?? 1,
-            components.day ?? 1
-        )
     }
 
     private static func contentDigest(for task: ProjectBoardTask, projectTitle: String) -> String {

@@ -2,6 +2,10 @@
 
 Suisui uses visual baselines as semantic release evidence plus bounded raster comparison. macOS rendering, display scale, and font rasterization can differ between machines, so the gate keeps three separate checks: image health, raster diff, and a real runtime AX frame audit. None substitutes for another.
 
+## Development and CI
+
+Follow [the changed-component procedure](ui-done-criteria.md) for one local capture per edit. CI never requests pixels. The two locale jobs validate stored baselines and sidecars with `--validate-baselines`. This checks image health, text, dimensions and provenance metadata. A passing inventory makes no claim about the current app’s pixels or a live audit. Keep the aggregate check name for branch protection.
+
 ## Scope
 
 The English source of truth is `docs/quality/visual-baseline-manifest.json`; the Japanese source of truth is `docs/quality/visual-baseline-manifest-ja.json`. Each locale has an independent screenshot, baseline, metadata, and AX receipt root so an otherwise valid capture cannot authenticate another locale's pixels.
@@ -48,6 +52,12 @@ The gate uses semantic tolerances:
 - A screen or theme may override raster thresholds only with a nonblank `reason` in the manifest, so a looser exception remains reviewable.
 - AX frame checks remain required because image comparison alone cannot reliably prove controls are not overlapping.
 
+For screens with `requiredVisibleTextLines`, the checker runs Vision in a fresh local process per image.
+On macOS 27 a second request in the same process could fail immediately after a successful read.
+Vision uses accurate recognition, the manifest locale and automatic language detection for mixed-language cards.
+Language correction stays off. The parent checks every required phrase before comparison or baseline updates.
+Worker errors and malformed replies block both modes. Neither mode retries or relaxes the text requirements.
+
 The manifest's `baselineContext` fixes the registered baseline source commit, `normalRoute`, locale, timezone, and reference instant. Its `sourceCommit` identifies the evidence source used to approve the stored baselines. A new normal capture may come from a later evidence-source commit, so its receipt records the current full evidence-source commit independently instead of copying the manifest's older baseline commit. Evidence source means the latest committed change anywhere under `Sources`, in `Package.swift`, or in the canonical `script/capture_ui_evidence.sh` harness. The harness is included because its target markers and state transitions determine what each screenshot proves. Baseline sidecar metadata must match the full manifest context, appearance, and logical viewport. Logical viewport is the capture contract; it may differ from PNG raster dimensions, but current and baseline raster dimensions must exactly match each other.
 
 When a repository uses squash merge, do not merge evidence-source changes and their final tracked evidence as one squash commit. Squashing rewrites the evidence source commit after the evidence was generated, which makes an otherwise valid baseline stale on `main`. Merge the source change first, then refresh the manifest, sidecar metadata, screenshot evidence, and other source-pinned release evidence in an evidence-only follow-up PR. That follow-up must not change `Sources`, `Package.swift`, or `script/capture_ui_evidence.sh`, so its own merge cannot move the evidence source commit again.
@@ -60,9 +70,9 @@ For every screen/theme with `axFrameAudit` (or global `requiresAXFrameAudit`), t
 
 This receipt proves the intended capture landmark is materially visible; it is not a whole-screen sibling-overlap proof. Run `script/check_layout_stability_smoke.sh` for the separate overlap, clipping, and frame-jump gate.
 
-## Capture Contract
+## Historical full capture contract (inactive)
 
-Run `script/capture_ui_evidence.sh --doctor` before writing release evidence. The exact full capture command is `script/capture_ui_evidence.sh`. A complete locale run contains 47 PNGs. English writes screenshots under `docs/release/evidence/ui-screenshots`, baselines under `docs/quality/visual-baselines`, and its live AX receipt under `.tmp/visual-ax-audit-receipt.json`. Japanese uses `docs/release/evidence/ui-screenshots-ja`, `docs/quality/visual-baselines-ja`, and a separate receipt such as `.tmp/visual-ax-audit-receipt-ja.json`. Set `SUISUI_VISUAL_AX_AUDIT_RESULT=/absolute/path/receipt.json` to override the receipt output. `SUISUI_VISUAL_BASELINE_VIEWPORT`, `SUISUI_SETTINGS_VISUAL_BASELINE_VIEWPORT`, `SUISUI_VOICE_COMMAND_VISUAL_BASELINE_VIEWPORT`, `SUISUI_UI_EVIDENCE_LOCALE=english|japanese`, `SUISUI_VISUAL_BASELINE_MANIFEST`, and `SUISUI_UI_EVIDENCE_TMPDIR` are the capture environment controls. The manifest override is accepted only when its repository-local regular file, locale, and artifact root match the requested capture. Any mode that can write screenshots invalidates the previous receipt before its first capture. A new receipt is generated only after all 47 PNGs pass image health checks; doctor, dry-run, and partial modes do not claim one.
+Do not run the historical full capture commands or the desktop probe. The following documents how existing evidence was produced. The exact full capture command is `script/capture_ui_evidence.sh`. A complete locale run contains 47 PNGs. English writes screenshots under `docs/release/evidence/ui-screenshots`, baselines under `docs/quality/visual-baselines`, and its live AX receipt under `.tmp/visual-ax-audit-receipt.json`. Japanese uses `docs/release/evidence/ui-screenshots-ja`, `docs/quality/visual-baselines-ja`, and a separate receipt such as `.tmp/visual-ax-audit-receipt-ja.json`. Set `SUISUI_VISUAL_AX_AUDIT_RESULT=/absolute/path/receipt.json` to override the receipt output. `SUISUI_VISUAL_BASELINE_VIEWPORT`, `SUISUI_SETTINGS_VISUAL_BASELINE_VIEWPORT`, `SUISUI_VOICE_COMMAND_VISUAL_BASELINE_VIEWPORT`, `SUISUI_UI_EVIDENCE_LOCALE=english|japanese`, `SUISUI_VISUAL_BASELINE_MANIFEST`, and `SUISUI_UI_EVIDENCE_TMPDIR` are the capture environment controls. The manifest override is accepted only when its repository-local regular file, locale, and artifact root match the requested capture. Any mode that can write screenshots invalidates the previous receipt before its first capture. A new receipt is generated only after all 47 PNGs pass image health checks; doctor, dry-run, and partial modes do not claim one.
 
 Use the complete, separated environments:
 
@@ -94,7 +104,7 @@ The capture script also records the Light/Dark/System visual baseline manifest p
 
 Secret input screens are excluded from the default visual baseline manifest. Only masked SecureField state may be captured if a future release needs a secret-entry screenshot. API keys and provider tokens are not read, written, logged, rendered, or captured unmasked.
 
-## Update Flow
+## Release baseline update requirements (outside automatic CI)
 
 Normal `script/check_visual_regression_smoke.sh` runs do not overwrite baselines. In other words, a default visual smoke run does not overwrite baselines. They require each baseline PNG and adjacent `.metadata.json`; on a raster failure they write `baseline.png`, `current.png`, `diff.png`, and `metrics.json` under `--artifact-dir/<screen>/<theme>/` (or `SUISUI_VISUAL_ARTIFACT_DIR`). Baseline files are never written in normal mode.
 
@@ -146,11 +156,10 @@ byte-identical to those captures.
   `prolect` and rejected `project-board` light; the previously approved baseline
   was misread the same way. A temporary, uncommitted copy of the checker also
   accepted English recognition for required text. Its other checks were unchanged
-  and passed while the receipt was fresh. The repository checker is unmodified, and
-  hosted CI remains the deciding comparison.
+  and passed while the receipt was fresh. The repository checker is unmodified.
 
-Known defect retained with owner approval: at the captured window size, Projects
-overview, Schedule week, and AI settings are clipped at the right edge, and Projects
-overview has excess space above its header. The previous English baselines show the
-same layout. A matching raster result does not show that this layout is correct;
-fix it separately and recapture these screens.
+These stored images show the product before the Today / Schedule / Projects layout.
+They also show Projects overview, Schedule week, and AI settings clipped at the
+right edge, which the current source no longer does. CI validates the stored files
+only, so a passing inventory says nothing about the current screens. Replace the
+images through the update flow above when release evidence is next captured.

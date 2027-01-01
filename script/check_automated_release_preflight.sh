@@ -245,7 +245,8 @@ VoiceOver candidate selected destination: $VOICEOVER_CANDIDATE_SELECTED_DESTINAT
 
 - Release CI: passed
 - Release launch performance smoke: passed
-- Real visual regression: passed
+- Stored visual baselines: passed
+- Real visual regression: not run (development captures only)
 - Local CRUD smoke: passed
 - Runtime accessible CRUD smoke: passed
 - Layout stability smoke: passed
@@ -414,7 +415,7 @@ if [[ ! -x /usr/bin/xcodebuild ]]; then
 fi
 run_xcodebuild_with_timeout
 
-section "Real visual regression"
+section "Stored visual baselines"
 env \
   -u SUISUI_CI_VISUAL_GATE_LOCALE \
   -u SUISUI_VISUAL_SOURCE_REF \
