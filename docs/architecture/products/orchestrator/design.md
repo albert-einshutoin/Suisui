@@ -1,5 +1,7 @@
 # Yomikaji 設計書（Orchestrator）
 
+**2027-01-01・[統合範囲](../model-free.md)**　承認済みの固定手順から依存順、再利用できる工程、期限、資源、質問の同一性を検査する。候補生成は任意。 [Yomikajiの正本](https://github.com/albert-einshutoin/Yomikaji/blob/main/docs/design.md)
+
 **P1 探索の引き継ぎ**　合格・不合格を版と期限に結び、未観測の項目を次に渡す。進捗なし・権限不足・上限で止める。 [haroの比較とSuisuiの適用範囲](../haro.md)
 
 [8製品の一覧と共通条件](../README.md) · [開発ロードマップ](roadmap.md) · [調査資料](../../references/orchestrator.md)

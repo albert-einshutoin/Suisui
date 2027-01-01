@@ -1,5 +1,7 @@
 # SenseLint 設計書（Ontology）
 
+**2027-01-01・[統合範囲](../model-free.md)**　版付きの語彙、原出典と有効期間、撤回と異議を検査する。推測と転載だけでは会議資料の再利用を許可しない。 [SenseLintの正本](https://github.com/albert-einshutoin/SenseLint/blob/main/docs/design.md)
+
 **P0・P1 仮説と規則変更**　同じ原記録の再掲を独立した裏取りに使わない。原因の知識と規則変更案を別の判定にし、設定変更には承認を求める。 [haroの比較とSuisuiの適用範囲](../haro.md)
 
 [8製品の一覧と共通条件](../README.md) · [開発ロードマップ](roadmap.md) · [調査資料](../../references/ontology.md)

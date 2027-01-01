@@ -1,5 +1,7 @@
 # Loop 開発ロードマップ
 
+**2027-01-01・[次の検証](../model-free.md)**　時刻変更と復旧後の集中を検証する。待機索引と一括保存は端末別の遅延・保存量で判断し、保存と起床はホストに残す。 [NemuOkiの正本](https://github.com/albert-einshutoin/NemuOki/blob/main/docs/roadmap.md)
+
 **P0 再発と再観測**　複数端末の同時復帰で元作業を取り違えないか、索引の欠落と衝突を含めて測る。 [採用理由と今回の検証](../haro.md)
 
 [8製品の一覧と共通条件](../README.md) · [設計書](design.md) · [調査資料](../../references/loop.md)

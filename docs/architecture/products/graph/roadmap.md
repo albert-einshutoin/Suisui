@@ -1,5 +1,7 @@
 # Graph 開発ロードマップ
 
+**2027-01-01・[次の検証](../model-free.md)**　集中分布でも上限到達時の不完全性を保持し、撤回後の再構築・遅延・メモリを比較する。可変長索引は固定2段のv1と分けて測る。 [TokiGraphの正本](https://github.com/albert-einshutoin/TokiGraph/blob/main/docs/roadmap.md)
+
 **P1 発生単位の来歴**　履歴の訂正と閲覧権の再付与をまたいだ再発見逃し、誤検出、出典漏れを測る。 [採用理由と今回の検証](../haro.md)
 
 [8製品の一覧と共通条件](../README.md) · [設計書](design.md) · [調査資料](../../references/graph.md)

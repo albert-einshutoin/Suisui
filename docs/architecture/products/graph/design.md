@@ -1,5 +1,7 @@
 # TokiGraph 設計書（Graph）
 
+**2027-01-01・[統合範囲](../model-free.md)**　時点間の経路と出典の差を調べる。権限世代が変われば照合を破棄し、打切りから削除を推定しない。 [TokiGraphの正本](https://github.com/albert-einshutoin/TokiGraph/blob/main/docs/design.md)
+
 **P1 発生単位の来歴**　許可された完全な経路を確定原因・版・発生IDごとに束ね、出典を保持する。経路の増加を再発と数えない。 [haroの比較とSuisuiの適用範囲](../haro.md)
 
 [8製品の一覧と共通条件](../README.md) · [開発ロードマップ](roadmap.md) · [調査資料](../../references/graph.md)

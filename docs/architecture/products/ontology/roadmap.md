@@ -1,5 +1,7 @@
 # Ontology 開発ロードマップ
 
+**2027-01-01・[次の検証](../model-free.md)**　語彙の非互換変更を自動移行せず、同じ由来を除いた別業務で誤確定・過剰保留・説明欠落を比較する。 [SenseLintの正本](https://github.com/albert-einshutoin/SenseLint/blob/main/docs/roadmap.md)
+
 **P0・P1 仮説と規則変更**　権限の撤回、未解消の異議、転載元の別名による誤確定を実履歴で追う。 [採用理由と今回の検証](../haro.md)
 
 [8製品の一覧と共通条件](../README.md) · [設計書](design.md) · [調査資料](../../references/ontology.md)

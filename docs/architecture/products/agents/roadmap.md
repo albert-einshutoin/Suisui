@@ -1,5 +1,7 @@
 # Agents 開発ロードマップ
 
+**2027-01-01・[次の検証](../model-free.md)**　異なる発行元で変換と技能を分けて評価し、原文位置の一致、誤確定、人の確認時間を測る。未確認部分のみの再処理でも版と出典を再照合する。 [Mochiwazaの正本](https://github.com/albert-einshutoin/Mochiwaza/blob/main/docs/roadmap.md)
+
 **P1 確認箇所の持ち越し**　再読での訂正率と確認時間を測り、版違いや別文書の根拠を再利用しないことを確認する。 [採用理由と今回の検証](../haro.md)
 
 [8製品の一覧と共通条件](../README.md) · [設計書](design.md) · [調査資料](../../references/agents.md)

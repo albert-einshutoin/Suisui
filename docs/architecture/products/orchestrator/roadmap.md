@@ -1,5 +1,7 @@
 # Orchestrator 開発ロードマップ
 
+**2027-01-01・[次の検証](../model-free.md)**　会議と修理受付で、途中変更後の完結率・不要な質問・期限超過を固定順と比較する。候補の順位付けは許可済みの集合内に限定する。 [Yomikajiの正本](https://github.com/albert-einshutoin/Yomikaji/blob/main/docs/roadmap.md)
+
 **P1 探索の引き継ぎ**　実履歴で不要な継続、早すぎる停止、根拠失効後の再利用を別々に測る。 [採用理由と今回の検証](../haro.md)
 
 [8製品の一覧と共通条件](../README.md) · [設計書](design.md) · [調査資料](../../references/orchestrator.md)

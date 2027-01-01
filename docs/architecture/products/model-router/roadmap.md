@@ -1,5 +1,7 @@
 # Model Router 開発ロードマップ
 
+**2027-01-01・[次の検証](../model-free.md)**　共有負荷で待ち時間込みのp95、未使用の分野別記録で品質と保留を検証する。見込みのキャッシュ節約を支出上限から差し引かない。 [EriMichiの正本](https://github.com/albert-einshutoin/EriMichi/blob/main/docs/roadmap.md)
+
 **P2 工程別の費用・時間**　同品質の実測で完了1件当たりの確定請求、途中保留、過剰な事前保留、時間超過を比較する。 [採用理由と今回の検証](../haro.md)
 
 [8製品の一覧と共通条件](../README.md) · [設計書](design.md) · [調査資料](../../references/model-router.md)

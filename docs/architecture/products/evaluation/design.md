@@ -1,5 +1,7 @@
 # EvalFolio 設計書（Evaluation）
 
+**2027-01-01・[統合範囲](../model-free.md)**　承認・試行と独立した受理記録を照合する。独立版で対応のある比較、重複・汚染、反復成功と欠測を扱う。 [EvalFolioの正本](https://github.com/albert-einshutoin/EvalFolio/blob/main/docs/design.md)
+
 **P1 改善と再発**　同じ原因の複数報告を一つの評価にまとめる。改善には修正前の確認、修正後の独立検証、履歴の完全性を要求する。 [haroの比較とSuisuiの適用範囲](../haro.md)
 
 [8製品の一覧と共通条件](../README.md) · [開発ロードマップ](roadmap.md) · [調査資料](../../references/evaluation.md)

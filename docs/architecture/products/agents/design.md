@@ -1,5 +1,7 @@
 # Mochiwaza 設計書（Agents）
 
+**2027-01-01・[統合範囲](../model-free.md)**　選択済みテキストの根拠と矛盾を検査する。技能登録・金額と数量の照合は独立版の機能で、会議抽出のv1には追加しない。 [Mochiwazaの正本](https://github.com/albert-einshutoin/Mochiwaza/blob/main/docs/design.md)
+
 **P1 確認箇所の持ち越し**　選択済みの原文に限り、欠落、矛盾、判読不能、指定版との差をページ・文字範囲とともに渡す。 [haroの比較とSuisuiの適用範囲](../haro.md)
 
 [8製品の一覧と共通条件](../README.md) · [開発ロードマップ](roadmap.md) · [調査資料](../../references/agents.md)

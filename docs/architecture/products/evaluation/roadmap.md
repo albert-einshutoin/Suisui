@@ -1,5 +1,7 @@
 # Evaluation 開発ロードマップ
 
+**2027-01-01・[次の検証](../model-free.md)**　同一の案件で請求と修正時間を結び、完了単価と信頼区間を確認する。人手とモデルによる定性評価は別に報告する。 [EvalFolioの正本](https://github.com/albert-einshutoin/EvalFolio/blob/main/docs/roadmap.md)
+
 **P1 改善と再発**　未検証を減らしたときに誤改善を増やさないか、再発・改善・未検証の内訳を継続測定する。 [採用理由と今回の検証](../haro.md)
 
 [8製品の一覧と共通条件](../README.md) · [設計書](design.md) · [調査資料](../../references/evaluation.md)

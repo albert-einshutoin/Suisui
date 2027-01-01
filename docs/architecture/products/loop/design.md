@@ -1,5 +1,7 @@
 # NemuOki 設計書（Loop）
 
+**2027-01-01・[統合範囲](../model-free.md)**　一時的に失敗した読み取り専用照会に限り、元の操作と残手数、試行上限、残時間から次の待ち時間を返す。 [NemuOkiの正本](https://github.com/albert-einshutoin/NemuOki/blob/main/docs/design.md)
+
 **P0 再発と再観測**　範囲・確定原因・発生回の組で元の作業を引く。別通知を新しい作業と扱わず、解決後の再発は別に扱う。 [haroの比較とSuisuiの適用範囲](../haro.md)
 
 [8製品の一覧と共通条件](../README.md) · [開発ロードマップ](roadmap.md) · [調査資料](../../references/loop.md)

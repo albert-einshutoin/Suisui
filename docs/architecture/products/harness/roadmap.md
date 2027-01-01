@@ -1,5 +1,7 @@
 # Harness 開発ロードマップ
 
+**2027-01-01・[次の検証](../model-free.md)**　実コネクタごとに変換後の全引数、失効、競合、確定後の応答喪失を再生する。二端末の同時予約と確定はホストの独立した台帳で確かめる。 [ExecLatchの正本](https://github.com/albert-einshutoin/ExecLatch/blob/main/docs/roadmap.md)
+
 **P0 承認と同一効果**　原因をまたぐ重複の誤許可を測る。別操作の読取不足や複数端末の同時予約はホストで検証する。 [採用理由と今回の検証](../haro.md)
 
 [8製品の一覧と共通条件](../README.md) · [設計書](design.md) · [調査資料](../../references/harness.md)
