@@ -1,9 +1,9 @@
 import SuisuiCore
 import SwiftUI
 
-/// The one place Today answers "what should I do now?". The task in focus, the
-/// selected task, and the recommendation share this card, so the next step, its
-/// timer, and its actions never compete across several panels.
+/// The one place Today answers "what should I do now?". The task in focus and
+/// the recommendation share this card, so the next step, its timer, and its
+/// actions never compete across several panels.
 struct TodayNextActionCard: View {
     let context: TodayAssistantRailContext
     let tasks: [ProjectBoardTask]
@@ -13,7 +13,7 @@ struct TodayNextActionCard: View {
     // updates inside this card instead of redrawing the whole dashboard.
     @ObservedObject var session: TodayFocusSessionStore
     let openInspector: (Int64) -> Void
-    /// Moves the keyboard to the capture field, optionally with a draft prefix.
+    /// Moves the keyboard to the shared field at the bottom, optionally with a draft prefix.
     let captureTask: (String?) -> Void
 
     @State private var durationMinutes = 25
@@ -23,10 +23,18 @@ struct TodayNextActionCard: View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
             header
             if let task {
-                summary(for: task)
+                HStack(alignment: .top, spacing: SuisuiSpacing.sm) {
+                    TaskCompletionButton(
+                        isDone: task.status == .done,
+                        taskTitle: task.title,
+                        identifier: "workflow-task-completion-\(task.id)",
+                        action: { viewModel.toggleTaskCompletion(id: task.id) }
+                    )
+                    summary(for: task)
+                }
             } else if isFocusActive {
                 Text(stateLabel)
-                    .font(.title3.weight(.semibold))
+                    .font(.title2.weight(.semibold))
             } else {
                 emptySummary
             }
@@ -37,13 +45,13 @@ struct TodayNextActionCard: View {
             }
             if let draft = viewModel.scheduleDraft {
                 Text(localizedCount(draft.timeBlocks.count, one: "%d block ready", other: "%d blocks ready"))
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .accessibilityElement(children: .ignore)
                     .accessibilityIdentifier("today-rail-schedule-draft-status")
             }
         }
-        .todayDashboardCard()
+        .soloCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today-plan-summary")
         .accessibilityLabel(Text(LocalizedStringKey(heading)))
@@ -85,7 +93,7 @@ struct TodayNextActionCard: View {
     private var header: some View {
         HStack(spacing: SuisuiSpacing.sm) {
             Label(LocalizedStringKey(heading), systemImage: isFocusActive ? "target" : "sparkles")
-                .font(.subheadline.weight(.semibold))
+                .font(.body.weight(.semibold))
                 .foregroundStyle(SuisuiBrand.soloBlue)
             Spacer(minLength: SuisuiSpacing.sm)
             if let task {
@@ -98,15 +106,15 @@ struct TodayNextActionCard: View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
             VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
                 Text(task.title)
-                    .font(.title2.weight(.semibold))
+                    .font(.title.weight(.semibold))
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .help(task.title)
                 // The reason earns its line only while Suisui is suggesting. A
-                // task the user picked or already started needs no argument.
+                // task already started needs no argument.
                 if context.source == .recommended, !isFocusActive {
                     Text(LocalizedStringKey(context.nextActionReason))
-                        .font(.callout)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -115,7 +123,7 @@ struct TodayNextActionCard: View {
             .accessibilityIdentifier("today-focus-recommendation")
 
             Text(detailText(for: task))
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("today-rail-task-detail")
@@ -125,9 +133,9 @@ struct TodayNextActionCard: View {
     private var emptySummary: some View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
             Text("Nothing is due today")
-                .font(.title2.weight(.semibold))
+                .font(.title.weight(.semibold))
             Text("Capture a task, or plan one from your Inbox.")
-                .font(.callout)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -144,7 +152,7 @@ struct TodayNextActionCard: View {
                 } label: {
                     Label("Start Focus", systemImage: "play.fill")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.suisuiPrimary)
                 .help(localizedDisplay("Start focusing on %@", task.title))
                 .accessibilityIdentifier("today-primary-action")
                 .accessibilityLabel("Start Focus")
@@ -169,7 +177,7 @@ struct TodayNextActionCard: View {
             } label: {
                 Label("Add Task", systemImage: "plus")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.suisuiPrimary)
             .controlSize(.large)
             .accessibilityIdentifier("today-primary-action")
             .accessibilityHint("Moves to the capture field so you can add a task to your Inbox.")
@@ -179,20 +187,20 @@ struct TodayNextActionCard: View {
     private var focusControls: some View {
         HStack(spacing: SuisuiSpacing.md) {
             Text(timeLabel)
-                .font(.title2.monospacedDigit().weight(.semibold))
+                .font(.title.monospacedDigit().weight(.semibold))
                 .accessibilityLabel(localizedDisplay("Focus: %@. %@ remaining.", stateLabel, timeLabel))
                 .accessibilityIdentifier("today-focus-remaining")
             if session.record.state == .paused {
                 Button("Resume") { _ = session.resume() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.suisuiPrimary)
                     .accessibilityIdentifier("today-focus-resume")
             } else {
                 Button("Pause") { _ = session.pause() }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.suisuiSecondary)
                     .accessibilityIdentifier("today-focus-pause")
             }
             Button("End Focus") { _ = session.end() }
-                .buttonStyle(.bordered)
+                .buttonStyle(.suisuiSecondary)
                 .accessibilityIdentifier("today-focus-end")
         }
         .controlSize(.large)
@@ -247,11 +255,9 @@ struct TodayNextActionCard: View {
                 }
             }
         } label: {
-            Label("Task actions…", systemImage: "ellipsis.circle")
-                .labelStyle(.iconOnly)
+            Text("More")
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
+        .controlSize(.small)
         .fixedSize()
         .help("Task actions…")
         .accessibilityIdentifier("today-rail-actions-menu")
@@ -272,10 +278,7 @@ struct TodayNextActionCard: View {
 
     private var heading: String {
         if isFocusActive { return stateKey }
-        return switch context.source {
-        case .selected: "Selected Task"
-        case .focused, .recommended, .empty: "Up Next"
-        }
+        return "Up Next"
     }
 
     private var stateKey: String {

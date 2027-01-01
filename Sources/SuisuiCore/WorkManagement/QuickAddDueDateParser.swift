@@ -39,7 +39,11 @@ public enum QuickAddDueDateParser {
         }
 
         let matchedRanges = [dayMatch?.range, timeMatch?.range].compactMap { $0 }
-        let title = removingRanges(matchedRanges, from: text)
+        let title = removingRanges(
+            [dayMatch.map { withTrailingParticle($0.range, in: text, isTime: false) },
+             timeMatch.map { withTrailingParticle($0.range, in: text, isTime: true) }].compactMap { $0 },
+            from: text
+        )
         guard !title.isEmpty else {
             // The whole input was a date phrase; a task still needs a title,
             // so treat the input as a plain title instead.
@@ -297,6 +301,20 @@ public enum QuickAddDueDateParser {
 
     // MARK: - Title cleanup
 
+    private static let dayParticle = try! NSRegularExpression(pattern: "^(?:までに|まで|[のに](?=\\P{Hiragana}))")
+    private static let timeParticle = try! NSRegularExpression(pattern: "^(?:までに|までの|まで|から(?=\\P{Hiragana})|[のに](?!ん))")
+
+    /// 「金曜の15時に歯医者」 has to become 「歯医者」, not 「のに歯医者」. The particle
+    /// belongs to the date only where the next character cannot continue a
+    /// word, so 「明日にんじんを買う」 keeps its carrot.
+    private static func withTrailingParticle(_ range: NSRange, in text: NSString, isTime: Bool) -> NSRange {
+        let end = NSMaxRange(range)
+        let rest = text.substring(from: end)
+        let particle = (isTime ? timeParticle : dayParticle)
+            .firstMatch(in: rest, range: NSRange(location: 0, length: (rest as NSString).length))
+        return NSRange(location: range.location, length: range.length + (particle?.range.length ?? 0))
+    }
+
     private static func removingRanges(_ ranges: [NSRange], from text: NSString) -> String {
         var result = text as String
         for range in ranges.sorted(by: { $0.location > $1.location }) {
@@ -309,6 +327,8 @@ public enum QuickAddDueDateParser {
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "、,:："))
+            // "Pay rent by Friday" leaves the preposition behind.
+            .replacingOccurrences(of: "(?i)\\s+(?:on|by|at|for|before|until)$", with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

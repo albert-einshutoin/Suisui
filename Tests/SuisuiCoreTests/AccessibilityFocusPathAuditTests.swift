@@ -4,10 +4,10 @@ import XCTest
 final class AccessibilityFocusPathAuditTests: XCTestCase {
     func testPseudoVoiceOverAuditAcceptsCompleteTaskCreateEditDeleteAndExecutionPath() {
         let nodes = [
-            node("project-board-sidebar", role: .outline, label: "Project navigation"),
+            node("project-board-places", role: .outline, label: "Project navigation"),
             node("project-board-detail", role: .group, label: "Project board detail"),
             node("project-task-list", role: .group, label: "Project task list"),
-            node("project-header-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
+            node("project-board-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
             node("inline-task-title", role: .textField, label: "Task title"),
             node("inline-task-detail", role: .textArea, label: "Task detail"),
             node("inline-task-create", role: .button, label: "Create Task", help: "Creates the task in the local Suisui database."),
@@ -41,10 +41,10 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditReportsMissingExecutionReviewAndConfirmation() {
         let nodes = [
-            node("project-board-sidebar", role: .outline, label: "Project navigation"),
+            node("project-board-places", role: .outline, label: "Project navigation"),
             node("project-board-detail", role: .group, label: "Project board detail"),
             node("project-task-list", role: .group, label: "Project task list"),
-            node("project-header-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
+            node("project-board-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
             node("inline-task-title", role: .textField, label: "Task title"),
             node("inline-task-create", role: .button, label: "Create Task", help: "Creates the task in the local Suisui database."),
             node("task-card-open-details", role: .button, label: "Open task details", help: "Opens the task inspector."),
@@ -66,10 +66,10 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditRequiresDeleteConfirmationCancelPath() {
         let nodes = [
-            node("project-board-sidebar", role: .outline, label: "Project navigation"),
+            node("project-board-places", role: .outline, label: "Project navigation"),
             node("project-board-detail", role: .group, label: "Project board detail"),
             node("project-task-list", role: .group, label: "Project task list"),
-            node("project-header-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
+            node("project-board-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
             node("inline-task-title", role: .textField, label: "Task title"),
             node("inline-task-detail", role: .textArea, label: "Task detail"),
             node("inline-task-create", role: .button, label: "Create Task", help: "Creates the task in the local Suisui database."),
@@ -97,9 +97,9 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditRequiresProjectCompletionAndCascadeDeletePath() {
         let nodes = [
-            node("project-board-sidebar", role: .outline, label: "Project navigation"),
+            node("project-board-places", role: .outline, label: "Project navigation"),
             node("project-board-detail", role: .group, label: "Project board detail"),
-            node("project-header-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
+            node("project-board-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
             node("inline-task-title", role: .textField, label: "Task title"),
             node("inline-task-detail", role: .textArea, label: "Task detail"),
             node("inline-task-create", role: .button, label: "Create Task", help: "Creates the task in the local Suisui database."),
@@ -131,9 +131,9 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditRequiresConcreteStatusMoveButtonNotOnlyStatusGroup() {
         let nodes = [
-            node("project-board-sidebar", role: .outline, label: "Project navigation"),
+            node("project-board-places", role: .outline, label: "Project navigation"),
             node("project-board-detail", role: .group, label: "Project board detail"),
-            node("project-header-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
+            node("project-board-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
             node("inline-task-title", role: .textField, label: "Task title"),
             node("inline-task-detail", role: .textArea, label: "Task detail"),
             node("inline-task-create", role: .button, label: "Create Task", help: "Creates the task in the local Suisui database."),
@@ -165,10 +165,10 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditAcceptsRuntimeStatusMoveIdentifierWithTaskIDSuffix() {
         let nodes = [
-            node("project-board-sidebar", role: .outline, label: "Project navigation"),
+            node("project-board-places", role: .outline, label: "Project navigation"),
             node("project-board-detail", role: .group, label: "Project board detail"),
             node("project-task-list", role: .group, label: "Project task list"),
-            node("project-header-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
+            node("project-board-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
             node("inline-task-title", role: .textField, label: "Task title"),
             node("inline-task-detail", role: .textArea, label: "Task detail"),
             node("inline-task-create", role: .button, label: "Create Task", help: "Creates the task in the local Suisui database."),
@@ -202,7 +202,7 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditAcceptsCompleteTodayCockpitPath() {
         let nodes = [
-            node("sidebar-destination-today", role: .button, label: "Today, 3 open due or overdue tasks", help: "Opens Today cockpit."),
+            node("place-today", role: .button, label: "Today, 3 open due or overdue tasks", help: "Opens Today cockpit."),
             node("today-workflow", role: .group, label: "Today"),
             node("today-briefing-panel", role: .group, label: "Today briefing"),
             node("today-plan-summary", role: .group, label: "Today plan"),
@@ -225,7 +225,7 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditRequiresTodayRailActionsNotOnlyScreenshotMarkers() {
         let nodes = [
-            node("sidebar-destination-today", role: .button, label: "Today", help: "Opens Today cockpit."),
+            node("place-today", role: .button, label: "Today", help: "Opens Today cockpit."),
             node("today-workflow", role: .group, label: "Today"),
             node("today-briefing-panel", role: .group, label: "Today briefing"),
             node("today-plan-summary", role: .group, label: "Today plan"),
@@ -246,7 +246,7 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditAcceptsEmptyTodayCockpitWithoutRailActions() {
         let nodes = [
-            node("sidebar-destination-today", role: .button, label: "Today, 0 open due or overdue tasks", help: "Opens Today cockpit."),
+            node("place-today", role: .button, label: "Today, 0 open due or overdue tasks", help: "Opens Today cockpit."),
             node("today-workflow", role: .group, label: "Today"),
             node("today-briefing-panel", role: .group, label: "Today briefing"),
             node("today-plan-summary", role: .group, label: "Today plan"),
@@ -602,10 +602,10 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
             node("inbox-selected-context", role: .group, label: "Selected Item"),
             node("inbox-action-grid", role: .group, label: "Inbox classification actions"),
             node(
-                "sidebar-destination-pending-actions",
+                "project-board-more-menu",
                 role: .button,
-                label: "Pending Actions",
-                help: "Open Pending Actions."
+                label: "More",
+                help: "More"
             ),
             node("assistant-queue-workflow", role: .group, label: "Pending Actions"),
             node(

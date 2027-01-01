@@ -36,8 +36,8 @@ public struct ProjectBoardWindowFrame: Codable, Equatable, Sendable {
         return ProjectBoardWindowFrame(x: safeX, y: safeY, width: safeWidth, height: safeHeight)
     }
 
-    public static let minimumWidth = 960.0
-    public static let minimumHeight = 640.0
+    public static let minimumWidth = CockpitLayoutPolicy.minimumWindowWidth
+    public static let minimumHeight = 520.0
     public static let defaultFrame = ProjectBoardWindowFrame(x: 0, y: 0, width: 1_180, height: 760)
 
     private func intersectionArea(with other: ProjectBoardWindowFrame) -> Double {

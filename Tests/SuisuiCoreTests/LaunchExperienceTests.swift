@@ -65,8 +65,8 @@ final class LaunchExperienceTests: XCTestCase {
         XCTAssertTrue(launcher.contains("\"-ApplePersistenceIgnoreState\", \"YES\""))
         XCTAssertTrue(script.contains("wait_for_project_board_window"))
         XCTAssertTrue(script.contains("wait_for_project_board_marker"))
-        XCTAssertTrue(script.contains("project-board-sidebar-toggle"))
-        XCTAssertTrue(script.contains("project-board-sidebar"))
+        XCTAssertTrue(script.contains("project-board-more-menu"))
+        XCTAssertTrue(script.contains("project-board-places"))
         XCTAssertTrue(script.contains("project-board-detail"))
         XCTAssertTrue(script.contains("BLOCKER: Project Board window was not visible within"))
         XCTAssertFalse(script.contains("SUISUI_LAUNCH_RECOVERY_MODE"))
@@ -368,9 +368,9 @@ final class LaunchExperienceTests: XCTestCase {
         XCTAssertTrue(source.contains("if SuisuiWindowlessFallbackEnvironment.shouldCreateDirectFallbackWindow"))
         XCTAssertTrue(source.contains("createFallbackProjectBoardWindow()"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"project-board-fallback-loading\")"))
-        XCTAssertTrue(source.contains(".frame(minWidth: 960, minHeight: 572)"))
+        XCTAssertTrue(source.contains(".frame(minWidth: ProjectBoardWindowMetrics.minWidth, minHeight: ProjectBoardWindowMetrics.minHeight)"))
         XCTAssertFalse(source.contains(".frame(minWidth: 960, idealWidth: 1_180, minHeight: 572, idealHeight: 760)"))
-        XCTAssertTrue(source.contains("window.contentMinSize = NSSize(width: 960, height: 572)"))
+        XCTAssertTrue(source.contains("window.contentMinSize = NSSize(width: ProjectBoardWindowMetrics.minWidth, height: ProjectBoardWindowMetrics.minHeight)"))
         XCTAssertTrue(source.contains("makeKeyAndOrderFront(nil)"))
         XCTAssertTrue(source.contains("#selector(NSWindow.newWindowForTab(_:))"))
         XCTAssertTrue(source.contains("return false"))
@@ -518,13 +518,13 @@ final class LaunchExperienceTests: XCTestCase {
         let source = try readPackageFile("script/check_runtime_today_production_route_smoke.sh")
 
         XCTAssertFalse(source.contains("SUISUI_LAUNCH_RECOVERY_MODE="))
-        XCTAssertTrue(source.contains("\"today|today|project-board-sidebar-toggle|today-workflow\""))
+        XCTAssertTrue(source.contains("\"today|today|project-board-more-menu|today-workflow\""))
         // The marker waiter is deliberately generic: the production smoke must
         // exercise both concrete markers through that helper, not duplicate it.
         XCTAssertTrue(source.contains("wait_for_marker_until()"))
-        XCTAssertTrue(source.contains("wait_for_marker_until \"project-board-sidebar-toggle\" \"\" \"$case_deadline\""))
+        XCTAssertTrue(source.contains("wait_for_marker_until \"project-board-more-menu\" \"\" \"$case_deadline\""))
         // Inbox shows the same window toolbar as every other route, so no route
-        // may opt out of the sidebar toggle check.
+        // may opt out of the More menu check.
         XCTAssertFalse(source.contains("\"$route_id\" != \"inbox\""))
         XCTAssertFalse(source.contains("\"$route_id\" != \"work-inbox\""))
         XCTAssertTrue(source.contains("wait_for_marker_until \"today-workflow\" \"$expected_today_label\" \"$case_deadline\""))
@@ -583,7 +583,7 @@ final class LaunchExperienceTests: XCTestCase {
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"projects-portfolio-overview\")"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"sidebar-destination-projects\")"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"project-board-add-project\")"))
-        XCTAssertTrue(source.contains(".accessibilityIdentifier(\"project-header-add-task\")"))
+        XCTAssertTrue(source.contains(".accessibilityIdentifier(\"project-board-add-task\")"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"inline-task-title\")"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"approved-execution-receipt\")"))
         XCTAssertTrue(source.contains("case schedule"))
@@ -604,7 +604,7 @@ final class LaunchExperienceTests: XCTestCase {
         XCTAssertTrue(recoverySource.contains("isShowingEmbeddedSettings.toggle()"))
         XCTAssertTrue(recoverySource.contains("SuisuiSettingsWorkspace("))
         XCTAssertTrue(recoverySource.contains("isShowingEmbeddedVoice.toggle()"))
-        XCTAssertTrue(recoverySource.contains("VoiceCaptureWorkspaceHost(firstCapture: .constant(nil))"))
+        XCTAssertTrue(recoverySource.contains("VoiceCaptureWorkspaceHost(viewModel: $conversation, handoff: .constant(nil))"))
     }
 
     func testWorkflowRootAccessibilityKeepsNestedLaunchRecoveryIdentifiers() throws {
@@ -613,7 +613,6 @@ final class LaunchExperienceTests: XCTestCase {
         XCTAssertTrue(source.contains(".accessibilityElement(children: .contain)\n        .accessibilityIdentifier(\"today-workflow\")"))
         XCTAssertTrue(source.contains(".accessibilityElement(children: .contain)\n        .accessibilityIdentifier(\"inbox-workflow\")"))
         XCTAssertTrue(source.contains(".accessibilityElement(children: .contain)\n        .accessibilityIdentifier(\"schedule-workflow\")"))
-        XCTAssertTrue(source.contains(".accessibilityElement(children: .contain)\n        .accessibilityIdentifier(\"catch-up-workflow\")"))
         XCTAssertTrue(source.contains(".accessibilityElement(children: .contain)\n        .accessibilityIdentifier(\"done-workflow\")"))
         XCTAssertTrue(source.contains(".accessibilityElement(children: .contain)\n        .accessibilityIdentifier(\"assistant-queue-workflow\")"))
     }
@@ -673,9 +672,8 @@ final class LaunchExperienceTests: XCTestCase {
 
     private func readProjectWorkflowSources() throws -> String {
         try [
-            "Sources/SuisuiApp/Views/ProjectWorkflowSharedViews.swift",
+            "Sources/SuisuiApp/Views/ProjectBoardTaskRow.swift",
             "Sources/SuisuiApp/Views/ProjectWorkflowTodayView.swift",
-            "Sources/SuisuiApp/Views/ProjectWorkflowCatchUpView.swift",
             "Sources/SuisuiApp/Views/ProjectWorkflowScheduleView.swift",
             "Sources/SuisuiApp/Views/ProjectWorkflowDoneView.swift",
             "Sources/SuisuiApp/Views/ProjectWorkflowInboxView.swift",

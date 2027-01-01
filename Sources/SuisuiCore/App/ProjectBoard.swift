@@ -30,12 +30,7 @@ public final class ProjectBoardViewModel: ObservableObject {
     @Published public internal(set) var snapshot: ProjectBoardSnapshot
     @Published public internal(set) var derivedReadModels: ProjectBoardDerivedReadModels
     @Published public var selectedProjectID: Int64?
-    @Published public var selectedTaskID: Int64? {
-        didSet {
-            guard oldValue != selectedTaskID else { return }
-            refreshTodayDerivedReadModelForSelectionChange()
-        }
-    }
+    @Published public var selectedTaskID: Int64?
     @Published public internal(set) var showsArchivedProjects: Bool
     @Published public internal(set) var showsCompletedWorkflowTasks: Bool
     public var errorMessage: String? { failure?.message }
@@ -64,7 +59,7 @@ public final class ProjectBoardViewModel: ObservableObject {
     @Published public internal(set) var todayFocusTaskID: Int64? {
         didSet {
             guard oldValue != todayFocusTaskID else { return }
-            refreshTodayDerivedReadModelForSelectionChange()
+            refreshTodayDerivedReadModelForFocusChange()
         }
     }
     @Published public internal(set) var todayScheduleDraft: TodayScheduleDraft?
@@ -87,6 +82,8 @@ public final class ProjectBoardViewModel: ObservableObject {
     @Published public internal(set) var lastApprovedAutomationExecutionReceipt: ApprovedAutomationExecutionReceipt?
     @Published public internal(set) var approvedAutomationExecutionReceipts: [ApprovedAutomationExecutionReceipt]
     @Published public internal(set) var assistantQueueSnapshot: AssistantQueueSnapshot
+    /// Requests waiting for an answer, whatever filter the queue screen shows.
+    @Published public internal(set) var assistantQueueAttentionRows: [AssistantQueueReadModelRow]
     @Published public internal(set) var assistantQueueViewFilter: AssistantQueueViewFilter
     @Published public internal(set) var assistantQueueSort: AssistantQueueSort
     @Published public internal(set) var assistantQueueSelectedItemIDs: Set<String>
@@ -136,7 +133,7 @@ public final class ProjectBoardViewModel: ObservableObject {
     // visible while still letting receipt writes refresh an already-open audit view.
     var executionReceiptAuditSnapshotsLoaded: Bool
     // Selection changes only affect the Today rail context. Keeping the last
-    // build context lets us refresh that slice without recomputing sidebar,
+    // build context lets us refresh that slice without recomputing navigation,
     // schedule, done, or portfolio read models for every row selection.
     let readModelNow: () -> Date
     let readModelCalendarProvider: () -> Calendar
@@ -234,6 +231,7 @@ public final class ProjectBoardViewModel: ObservableObject {
         self.lastApprovedAutomationExecutionReceipt = nil
         self.approvedAutomationExecutionReceipts = []
         self.assistantQueueSnapshot = .empty
+        self.assistantQueueAttentionRows = []
         self.assistantQueueViewFilter = .needsAttention
         self.assistantQueueSort = .needsActionFirst
         self.assistantQueueSelectedItemIDs = []

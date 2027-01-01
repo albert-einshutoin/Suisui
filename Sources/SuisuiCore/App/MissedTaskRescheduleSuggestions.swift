@@ -167,9 +167,10 @@ public final class MissedTaskRescheduleSuggestionPlanner: @unchecked Sendable {
         let itemID = "\(itemIDPrefix)\(taskID)-\(day)"
         let redactedTitle = DeveloperSecretRedactor().redact(taskTitle).text
         let reasonLabel = reasons.contains(.overdue) ? "overdue" : "stalled"
-        // Queue review copy stays plain English by design: these strings are
-        // persisted into Assistant Queue items (like interpretationSummary on
-        // voice items), not routed through Localizable.strings.
+        let article = reasons.contains(.overdue) ? "an" : "a"
+        // These sentences are saved with the queue item, so they stay plain
+        // English here. The app translates the whole sentence when it shows one;
+        // changing the wording means updating both string catalogs.
         let targetLabel = skipsWeekend ? "Monday, skipping the weekend" : "tomorrow"
         let plan = ActionPlan(
             id: itemID,
@@ -196,13 +197,17 @@ public final class MissedTaskRescheduleSuggestionPlanner: @unchecked Sendable {
             riskLevel: .write,
             sourceTranscript: nil,
             interpretationSummary: "\"\(redactedTitle)\" is \(reasonLabel); moving the due date to \(targetLabel) keeps it visible.",
-            reviewReason: "Assistant suggestion: reschedule a \(reasonLabel) task to \(targetLabel). Nothing changes until you approve and run it.",
+            reviewReason: "Assistant suggestion: reschedule \(article) \(reasonLabel) task to \(targetLabel). Nothing changes until you approve and run it.",
             redactedSummary: "Reschedule 1 \(reasonLabel) task to \(targetLabel).",
             requiredCapabilities: [.tool(.taskUpdate)],
             costPreview: .localOnly(
                 note: "Local reschedule suggestion. No Suisui managed charge before run."
             )
         )
+    }
+
+    static func taskID(fromItemID itemID: String) -> Int64? {
+        taskKey(fromItemID: itemID).flatMap(Int64.init)
     }
 
     static func taskKey(fromItemID itemID: String) -> String? {

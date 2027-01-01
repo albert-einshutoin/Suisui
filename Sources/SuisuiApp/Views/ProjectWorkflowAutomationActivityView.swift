@@ -9,161 +9,37 @@ import UniformTypeIdentifiers
 struct ProjectWorkflowAutomationActivityView: View {
     @ObservedObject var viewModel: ProjectBoardViewModel
     let appSettings: AppSettings
-    let onReturnToPendingActions: () -> Void
+    /// Tool names and digests are for checking a run, not for reading the list.
+    @State private var showsAuditDetail = false
     @State private var isExportingExecutionReceipts = false
     @State private var executionReceiptExportDocument = ExecutionReceiptHistoryFileDocument(data: Data())
 
     init(
         viewModel: ProjectBoardViewModel,
-        appSettings: AppSettings = .default,
-        onReturnToPendingActions: @escaping () -> Void
+        appSettings: AppSettings = .default
     ) {
         self.viewModel = viewModel
         self.appSettings = appSettings
-        self.onReturnToPendingActions = onReturnToPendingActions
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                // The history has no sidebar row of its own, so the way back to
-                // the list it was opened from stays on the page.
-                Button(action: onReturnToPendingActions) {
-                    Label("Pending Actions", systemImage: "chevron.backward")
+        CockpitPage {
+            SuisuiScreenHeader(
+                "Automation Activity",
+                subtitle: localizedDisplay("What AI did for you. Finished tasks are listed under Completed.")
+            ) {
+                HStack(spacing: SuisuiSpacing.sm) {
+                    filterMenu
+                    exportButton
                 }
-                .buttonStyle(.link)
-                .accessibilityIdentifier("automation-activity-back")
-                .accessibilityHint("Returns to Pending Actions.")
-
-                Label("Automation Activity", systemImage: "bolt.horizontal.circle")
-                    .font(.title2.weight(.semibold))
-
-                Text("Review receipt-derived AI usage and redacted execution history. This audit activity does not change completed task or project state.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("automation-activity-boundary-note")
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Label("AI Usage Meter", systemImage: "chart.bar.xaxis")
-                        .font(.headline)
-                    ExecutionUsageMeterSummaryView(
-                        snapshot: viewModel.executionUsageMeterSnapshot,
-                        managedAIBilling: appSettings.managedAIBilling
-                    )
-                }
-                .accessibilityIdentifier("ai-usage-meter-summary")
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Label("Recent AI Activity", systemImage: "doc.text.magnifyingglass")
-                        .font(.headline)
-                    HStack(spacing: 8) {
-                        TextField(
-                            "Search AI activity",
-                            text: Binding(
-                                get: { viewModel.executionReceiptHistorySearchText },
-                                set: { viewModel.setExecutionReceiptHistorySearchText($0) }
-                            )
-                        )
-                        .textFieldStyle(.roundedBorder)
-                        .accessibilityIdentifier("execution-receipt-search-field")
-
-                        Menu {
-                            Button("All Statuses") {
-                                viewModel.setExecutionReceiptHistoryStatusFilter(nil)
-                            }
-                            Divider()
-                            Button("Succeeded") {
-                                viewModel.setExecutionReceiptHistoryStatusFilter(.succeeded)
-                            }
-                            Button("Failed") {
-                                viewModel.setExecutionReceiptHistoryStatusFilter(.failed)
-                            }
-                            Button("Canceled") {
-                                viewModel.setExecutionReceiptHistoryStatusFilter(.canceled)
-                            }
-                            Button("Running") {
-                                viewModel.setExecutionReceiptHistoryStatusFilter(.running)
-                            }
-                        } label: {
-                            Label(receiptStatusFilterLabel, systemImage: "line.3.horizontal.decrease.circle")
-                        }
-                        .accessibilityIdentifier("execution-receipt-status-filter")
-
-                        Menu {
-                            Button("All References") {
-                                viewModel.setExecutionReceiptHistoryReferenceKindFilter(nil)
-                            }
-                            Divider()
-                            Button("Task") {
-                                viewModel.setExecutionReceiptHistoryReferenceKindFilter(.task)
-                            }
-                            Button("Project") {
-                                viewModel.setExecutionReceiptHistoryReferenceKindFilter(.project)
-                            }
-                            Button("Document") {
-                                viewModel.setExecutionReceiptHistoryReferenceKindFilter(.document)
-                            }
-                            Button("Reminder") {
-                                viewModel.setExecutionReceiptHistoryReferenceKindFilter(.reminder)
-                            }
-                            Button("Calendar Event") {
-                                viewModel.setExecutionReceiptHistoryReferenceKindFilter(.calendarEvent)
-                            }
-                            Button("Development Branch") {
-                                viewModel.setExecutionReceiptHistoryReferenceKindFilter(.developmentBranch)
-                            }
-                            Button("Pull Request") {
-                                viewModel.setExecutionReceiptHistoryReferenceKindFilter(.pullRequest)
-                            }
-                        } label: {
-                            Label(receiptReferenceFilterLabel, systemImage: "tag")
-                        }
-                        .accessibilityIdentifier("execution-receipt-reference-filter")
-
-                        Button {
-                            viewModel.prepareExecutionReceiptHistoryExport()
-                            guard let data = viewModel.executionReceiptHistoryExportData else {
-                                return
-                            }
-                            executionReceiptExportDocument = ExecutionReceiptHistoryFileDocument(data: data)
-                            isExportingExecutionReceipts = true
-                        } label: {
-                            Label("Export JSON", systemImage: "square.and.arrow.up")
-                        }
-                        .disabled(viewModel.executionReceiptHistorySnapshot.rows.isEmpty)
-                        .accessibilityIdentifier("execution-receipt-export-button")
-                    }
-                    .font(.caption)
-
-                    if let exportMessage = viewModel.executionReceiptHistoryExportMessage {
-                        Label(exportMessage, systemImage: "doc.text")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier("execution-receipt-export-message")
-                    }
-                    if let unavailableMessage = viewModel.executionReceiptHistorySnapshot.unavailableMessage {
-                        ContentUnavailableView(
-                            "AI activity is unavailable",
-                            systemImage: "exclamationmark.triangle",
-                            description: Text(unavailableMessage)
-                        )
-                    } else if viewModel.executionReceiptHistorySnapshot.rows.isEmpty {
-                        ContentUnavailableView(
-                            "No AI activity yet",
-                            systemImage: "doc.text.magnifyingglass",
-                            description: Text("AI activity appears here after approved AI work runs.")
-                        )
-                    } else {
-                        ForEach(viewModel.executionReceiptHistorySnapshot.rows) { row in
-                            ExecutionReceiptHistoryRowView(row: row, showsAuditDetail: true)
-                        }
-                    }
-                }
-                .accessibilityIdentifier("recent-ai-receipts")
             }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            activityList
+        } rail: {
+            ExecutionUsageMeterSummaryView(
+                snapshot: viewModel.executionUsageMeterSnapshot,
+                managedAIBilling: appSettings.managedAIBilling
+            )
+            .accessibilityIdentifier("ai-usage-meter-summary")
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("automation-activity-workflow")
@@ -186,41 +62,163 @@ struct ProjectWorkflowAutomationActivityView: View {
         }
     }
 
-    private var receiptStatusFilterLabel: LocalizedStringKey {
-        guard let status = viewModel.executionReceiptHistoryStatusFilter else {
-            return "All Statuses"
+    private var activityList: some View {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+            TextField("Search AI activity", text: searchText)
+                .textFieldStyle(.roundedBorder)
+                .controlSize(.large)
+                .accessibilityIdentifier("execution-receipt-search-field")
+
+            if let exportMessage = viewModel.executionReceiptHistoryExportMessage {
+                Label(exportMessage, systemImage: "doc.text")
+                    .font(SuisuiTypography.metadata)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("execution-receipt-export-message")
+            }
+            if let unavailableMessage = viewModel.executionReceiptHistorySnapshot.unavailableMessage {
+                ContentUnavailableView(
+                    "AI activity is unavailable",
+                    systemImage: "exclamationmark.triangle",
+                    description: Text(unavailableMessage)
+                )
+            } else if viewModel.executionReceiptHistorySnapshot.rows.isEmpty {
+                // "Nothing yet" would be untrue while a search hides the rest.
+                if isNarrowed {
+                    ContentUnavailableView("No matching activity", systemImage: "magnifyingglass")
+                } else {
+                    ContentUnavailableView(
+                        "No AI activity yet",
+                        systemImage: "doc.text.magnifyingglass",
+                        description: Text("AI activity appears here after approved AI work runs.")
+                    )
+                }
+            } else {
+                ForEach(viewModel.executionReceiptHistorySnapshot.rows) { row in
+                    ExecutionReceiptHistoryRowView(row: row, showsAuditDetail: showsAuditDetail)
+                        .soloCard()
+                }
+            }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Recent AI Activity")
+        .accessibilityIdentifier("recent-ai-receipts")
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            Picker("Status", selection: statusFilter) {
+                Text("All Statuses").tag(Optional<ExecutionReceiptStatus>.none)
+                ForEach([ExecutionReceiptStatus.succeeded, .failed, .canceled, .running], id: \.self) { status in
+                    Text(Self.title(for: status)).tag(Optional(status))
+                }
+            }
+            .accessibilityIdentifier("execution-receipt-status-filter")
+            Picker("References", selection: referenceFilter) {
+                Text("All References").tag(Optional<ExecutionReceiptReferenceKind>.none)
+                ForEach(
+                    [ExecutionReceiptReferenceKind.task, .project, .document, .reminder, .calendarEvent, .developmentBranch, .pullRequest],
+                    id: \.self
+                ) { kind in
+                    Text(Self.title(for: kind)).tag(Optional(kind))
+                }
+            }
+            .accessibilityIdentifier("execution-receipt-reference-filter")
+            Divider()
+            Toggle("Show Details", isOn: $showsAuditDetail)
+                .accessibilityIdentifier("execution-receipt-show-details")
+        } label: {
+            Label {
+                // The button names what is narrowed, so a short list is never a mystery.
+                Text(verbatim: filterMenuTitle)
+            } icon: {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+            }
+        }
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityIdentifier("execution-receipt-filter-menu")
+    }
+
+    private var exportButton: some View {
+        Button {
+            viewModel.prepareExecutionReceiptHistoryExport()
+            guard let data = viewModel.executionReceiptHistoryExportData else {
+                return
+            }
+            executionReceiptExportDocument = ExecutionReceiptHistoryFileDocument(data: data)
+            isExportingExecutionReceipts = true
+        } label: {
+            Label("Export JSON", systemImage: "square.and.arrow.up")
+        }
+        .fixedSize()
+        .disabled(viewModel.executionReceiptHistorySnapshot.rows.isEmpty)
+        .accessibilityIdentifier("execution-receipt-export-button")
+    }
+
+    private var searchText: Binding<String> {
+        Binding(
+            get: { viewModel.executionReceiptHistorySearchText },
+            set: { viewModel.setExecutionReceiptHistorySearchText($0) }
+        )
+    }
+
+    private var statusFilter: Binding<ExecutionReceiptStatus?> {
+        Binding(
+            get: { viewModel.executionReceiptHistoryStatusFilter },
+            set: { viewModel.setExecutionReceiptHistoryStatusFilter($0) }
+        )
+    }
+
+    private var referenceFilter: Binding<ExecutionReceiptReferenceKind?> {
+        Binding(
+            get: { viewModel.executionReceiptHistoryReferenceKindFilter },
+            set: { viewModel.setExecutionReceiptHistoryReferenceKindFilter($0) }
+        )
+    }
+
+    private var isNarrowed: Bool {
+        !viewModel.executionReceiptHistorySearchText.isEmpty
+            || viewModel.executionReceiptHistoryStatusFilter != nil
+            || viewModel.executionReceiptHistoryReferenceKindFilter != nil
+    }
+
+    private var filterMenuTitle: String {
+        let active = [
+            viewModel.executionReceiptHistoryStatusFilter.map(Self.title(for:)),
+            viewModel.executionReceiptHistoryReferenceKindFilter.map(Self.title(for:))
+        ].compactMap { $0 }
+        return active.isEmpty ? localizedDisplay("Filter") : active.joined(separator: " · ")
+    }
+
+    private static func title(for status: ExecutionReceiptStatus) -> String {
         switch status {
-        case .notStarted: return "Not Started"
-        case .running: return "Running"
-        case .succeeded: return "Succeeded"
-        case .failed: return "Failed"
-        case .skipped: return "Skipped"
-        case .canceled: return "Canceled"
+        case .notStarted: localizedDisplay("Not Started")
+        case .running: localizedDisplay("Running")
+        case .succeeded: localizedDisplay("Succeeded")
+        case .failed: localizedDisplay("Failed")
+        case .skipped: localizedDisplay("Skipped")
+        case .canceled: localizedDisplay("Canceled")
         }
     }
 
-    private var receiptReferenceFilterLabel: LocalizedStringKey {
-        guard let referenceKind = viewModel.executionReceiptHistoryReferenceKindFilter else {
-            return "All References"
-        }
+    private static func title(for referenceKind: ExecutionReceiptReferenceKind) -> String {
         switch referenceKind {
-        case .unknown: return "Unknown"
-        case .assistantQueue: return "Pending Actions"
-        case .actionPlan: return "Action Plan"
-        case .reviewSession: return "Review Session"
-        case .task: return "Task"
-        case .project: return "Project"
-        case .document: return "Document"
-        case .calendarEvent: return "Calendar Event"
-        case .notification: return "Notification"
-        case .reminder: return "Reminder"
-        case .developmentBranch: return "Development Branch"
-        case .developmentBaseBranch: return "Development Base Branch"
-        case .developmentCommit: return "Development Commit"
-        case .file: return "File"
-        case .pullRequest: return "Pull Request"
-        case .externalMCP: return "External MCP"
+        case .unknown: localizedDisplay("Unknown")
+        case .assistantQueue: localizedDisplay("Pending Actions")
+        case .actionPlan: localizedDisplay("Action Plan")
+        case .reviewSession: localizedDisplay("Review Session")
+        case .task: localizedDisplay("Task")
+        case .project: localizedDisplay("Project")
+        case .document: localizedDisplay("Document")
+        case .calendarEvent: localizedDisplay("Calendar Event")
+        case .notification: localizedDisplay("Notification")
+        case .reminder: localizedDisplay("Reminder")
+        case .developmentBranch: localizedDisplay("Development Branch")
+        case .developmentBaseBranch: localizedDisplay("Development Base Branch")
+        case .developmentCommit: localizedDisplay("Development Commit")
+        case .file: localizedDisplay("File")
+        case .pullRequest: localizedDisplay("Pull Request")
+        case .externalMCP: localizedDisplay("External MCP")
         }
     }
 

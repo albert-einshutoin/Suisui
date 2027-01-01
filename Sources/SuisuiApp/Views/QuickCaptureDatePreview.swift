@@ -8,7 +8,7 @@ struct QuickCaptureDatePreview: View {
     var body: some View {
         if let dueDate = capture.dueDate {
             LabeledContent("Task title", value: capture.draft.title)
-                .font(.caption)
+                .font(.body)
                 .lineLimit(2)
                 .accessibilityIdentifier("\(accessibilityPrefix)-title-preview")
             HStack {
@@ -22,12 +22,12 @@ struct QuickCaptureDatePreview: View {
                 Button("Remove due date", systemImage: "xmark.circle") {
                     capture.removeInferredDueDate()
                 }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.plain)
+                .buttonStyle(.suisuiSecondary)
+                .controlSize(.small)
                 .help("Remove due date")
                 .accessibilityIdentifier("\(accessibilityPrefix)-remove-due-date")
             }
-            .font(.caption)
+            .font(.body)
         }
     }
 }

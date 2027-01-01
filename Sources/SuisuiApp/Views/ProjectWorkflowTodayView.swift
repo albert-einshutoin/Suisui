@@ -6,8 +6,12 @@ import UniformTypeIdentifiers
 struct TodayWorkflowView: View {
     @StateObject private var viewModel: TodayFeatureViewModel
     @StateObject private var weatherModel: TodayWeatherModel
+    /// Not observed here: everything this screen draws arrives through the
+    /// feature state, so unrelated board changes do not redraw Today.
+    private let board: ProjectBoardViewModel
     var selectTodayTask: (ProjectBoardTask) -> Void = { _ in }
     var openInspectorForTodayRailTask: (Int64) -> Void = { _ in }
+    var openSchedule: () -> Void = {}
     var playDailyPlanningReadout: () -> Void = {}
     let dashboardDisplayName: String
     let dashboardDailyCapacityMinutes: Int
@@ -15,17 +19,17 @@ struct TodayWorkflowView: View {
     let initiallyExpandsCatchUp: Bool
     var catchUpFocusRevision: Int? = nil
     var onCatchUpFocusConsumed: (Int) -> Bool = { _ in true }
-    /// Board window width drives the continuous rail at 1024×676; GeometryReader
-    /// alone can under-measure the NavigationSplitView detail column.
-    var prefersContinuousRail: Bool? = nil
-    @State private var commandTitle = ""
-    @State private var isCatchUpExpanded = false
-    @AccessibilityFocusState private var isCatchUpFocused: Bool
+    /// Questions put off during this visit, oldest first.
+    @State private var skippedCards: [String] = []
+    /// Someone asked for their missed work by name, so it leads the deck.
+    @State private var leadsWithMissedWork = false
+    @AccessibilityFocusState private var focusTarget: TodayFocusTarget?
 
     init(
         viewModel: ProjectBoardViewModel,
         selectTodayTask: @escaping (ProjectBoardTask) -> Void = { _ in },
         openInspectorForTodayRailTask: @escaping (Int64) -> Void = { _ in },
+        openSchedule: @escaping () -> Void = {},
         playDailyPlanningReadout: @escaping () -> Void = {},
         dashboardDisplayName: String = "",
         dashboardDailyCapacityMinutes: Int = AppSettings.default.dailyWorkCapacityMinutes,
@@ -33,11 +37,12 @@ struct TodayWorkflowView: View {
         weatherModel: TodayWeatherModel? = nil,
         initiallyExpandsCatchUp: Bool = false,
         catchUpFocusRevision: Int? = nil,
-        onCatchUpFocusConsumed: @escaping (Int) -> Bool = { _ in true },
-        prefersContinuousRail: Bool? = nil
+        onCatchUpFocusConsumed: @escaping (Int) -> Bool = { _ in true }
     ) {
         _viewModel = StateObject(wrappedValue: TodayFeatureViewModel(board: viewModel))
         _weatherModel = StateObject(wrappedValue: weatherModel ?? AppRuntimeFactory.makeTodayWeatherModel())
+        board = viewModel
+        self.openSchedule = openSchedule
         self.selectTodayTask = selectTodayTask
         self.openInspectorForTodayRailTask = openInspectorForTodayRailTask
         self.playDailyPlanningReadout = playDailyPlanningReadout
@@ -47,8 +52,7 @@ struct TodayWorkflowView: View {
         self.initiallyExpandsCatchUp = initiallyExpandsCatchUp
         self.catchUpFocusRevision = catchUpFocusRevision
         self.onCatchUpFocusConsumed = onCatchUpFocusConsumed
-        self.prefersContinuousRail = prefersContinuousRail
-        _isCatchUpExpanded = State(initialValue: initiallyExpandsCatchUp)
+        _leadsWithMissedWork = State(initialValue: initiallyExpandsCatchUp)
     }
 
     var body: some View {
@@ -56,9 +60,9 @@ struct TodayWorkflowView: View {
         TodayDashboardView(
             snapshot: snapshot,
             schedule: viewModel.schedule,
-            projectTitlesByTaskID: viewModel.projectTitlesByTaskID,
+            deck: deck,
             viewModel: viewModel,
-            commandTitle: $commandTitle,
+            board: board,
             displayName: dashboardDisplayName,
             dailyCapacityMinutes: dashboardDailyCapacityMinutes,
             weatherState: resolvedWeatherState,
@@ -66,12 +70,37 @@ struct TodayWorkflowView: View {
             selectTodayTask: selectTodayTask,
             openInspectorForTodayRailTask: openInspectorForTodayRailTask,
             playDailyPlanningReadout: playDailyPlanningReadout,
-            prefersContinuousRail: prefersContinuousRail
-        ) {
-            catchUpSection
-        }
+            openSchedule: openSchedule,
+            skip: skip,
+            focusTarget: $focusTarget
+        )
         .task {
             await weatherModel.refreshIfNeeded()
+        }
+        .onAppear {
+            loadToday()
+            if initiallyExpandsCatchUp,
+               viewModel.catchUpCount > 0 {
+                focusCatchUp()
+            }
+            applyCatchUpFocusIfNeeded(catchUpFocusRevision)
+        }
+        .onChange(of: catchUpFocusRevision) { _, revision in
+            applyCatchUpFocusIfNeeded(revision)
+        }
+        .onChange(of: initiallyExpandsCatchUp) { _, shouldExpand in
+            guard shouldExpand,
+                  viewModel.catchUpCount > 0 else {
+                return
+            }
+            leadsWithMissedWork = true
+            focusCatchUp()
+        }
+        .onChange(of: viewModel.catchUpCount) { _, _ in
+            // Restoration can publish its one-shot focus before the first
+            // derived read-model load finishes. Retrying on count publication
+            // keeps the intent pending without moving focus to nothing.
+            applyCatchUpFocusIfNeeded(catchUpFocusRevision)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today-workflow")
@@ -111,58 +140,31 @@ struct TodayWorkflowView: View {
         )
     }
 
-    private var catchUpSection: some View {
-        Group {
-            if viewModel.catchUpCount > 0 {
-                DisclosureGroup(isExpanded: $isCatchUpExpanded) {
-                    CatchUpWorkflowView(viewModel: viewModel)
-                        .frame(minHeight: 360)
-                } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(String(format: String(localized: "Catch Up (%d)"), viewModel.catchUpCount))
-                            Text("Review overdue work, then complete, reschedule, or defer one item.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: "clock.badge.exclamationmark")
-                    }
-                }
-                .accessibilityIdentifier("today-catch-up-section")
-                .accessibilityHint("Expands overdue and missed work actions without leaving Today.")
-                .accessibilityFocused($isCatchUpFocused)
-                .todayDashboardCard()
-            }
+    private var deck: TodayDecisionDeck {
+        TodayDecisionDeck(
+            approvals: viewModel.waitingApprovals,
+            missed: viewModel.missedTaskReview.immediateQueue,
+            inbox: viewModel.unsortedInbox,
+            nextUpTaskID: viewModel.snapshot.assistantContext.task?.id,
+            skipped: skippedCards,
+            leadsWithMissedWork: leadsWithMissedWork
+        )
+    }
+
+    private func skip(_ card: TodayDecisionDeck.Card) {
+        leadsWithMissedWork = false
+        skippedCards.removeAll { $0 == card.id }
+        skippedCards.append(card.id)
+    }
+
+    /// The calendar screen shares this schedule and can leave it on another week.
+    private func loadToday() {
+        let now = VisualEvidenceRuntimeContext.referenceDate()
+        let calendar = VisualEvidenceRuntimeContext.runtimeCalendar()
+        if !viewModel.schedule.weeklyCockpit.days.contains(where: { calendar.isDate($0.date, inSameDayAs: now) }) {
+            viewModel.showScheduleForToday(now, calendar: calendar)
         }
-        .onAppear {
-            if initiallyExpandsCatchUp,
-               viewModel.catchUpCount > 0 {
-                DispatchQueue.main.async {
-                    isCatchUpFocused = true
-                }
-            }
-            applyCatchUpFocusIfNeeded(catchUpFocusRevision)
-        }
-        .onChange(of: catchUpFocusRevision) { _, revision in
-            applyCatchUpFocusIfNeeded(revision)
-        }
-        .onChange(of: initiallyExpandsCatchUp) { _, shouldExpand in
-            guard shouldExpand,
-                  viewModel.catchUpCount > 0 else {
-                return
-            }
-            isCatchUpExpanded = true
-            DispatchQueue.main.async {
-                isCatchUpFocused = true
-            }
-        }
-        .onChange(of: viewModel.catchUpCount) { _, _ in
-            // Restoration can publish its one-shot focus before the first
-            // derived read-model load finishes. Retrying on count publication
-            // keeps the intent pending without showing an empty section.
-            applyCatchUpFocusIfNeeded(catchUpFocusRevision)
-        }
+        board.refreshExternalScheduleEvents(around: now, calendar: calendar)
     }
 
     private func applyCatchUpFocusIfNeeded(_ revision: Int?) {
@@ -170,18 +172,28 @@ struct TodayWorkflowView: View {
               viewModel.catchUpCount > 0 else {
             return
         }
-        isCatchUpExpanded = true
-        // SwiftUI needs one layout pass to publish the expanded AX subtree.
-        // Moving AX focus then also scrolls the containing workflow surface to
-        // the disclosure without adding persistent layout state.
+        leadsWithMissedWork = true
+        // SwiftUI needs one layout pass to publish the reordered deck. Moving
+        // AX focus then also scrolls Today to it without persistent state.
         DispatchQueue.main.async {
             guard onCatchUpFocusConsumed(revision) else {
                 return
             }
-            isCatchUpFocused = true
+            focusTarget = catchUpTarget
         }
     }
 
+    private func focusCatchUp() {
+        DispatchQueue.main.async {
+            focusTarget = catchUpTarget
+        }
+    }
+
+    /// The only missed task can already be the one thing to do now, and then the
+    /// deck has nothing to ask about it.
+    private var catchUpTarget: TodayFocusTarget {
+        deck.containsMissedWork ? .deck : .upNext
+    }
 }
 
 private struct TodayDailyPlanningReviewPanel: View {
@@ -191,38 +203,26 @@ private struct TodayDailyPlanningReviewPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 8) {
-                Label("Daily Planning Review", systemImage: "sparkles")
-                    .font(SuisuiTypography.sectionTitle)
-                Spacer(minLength: 8)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Daily Planning Review")
+                    .font(.body.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
                 Text("Suggestion only")
-                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(SuisuiSurface.groupedContent, in: Capsule())
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if let review {
                 if !review.focusItems.isEmpty {
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
                         ForEach(review.focusItems.prefix(3)) { item in
-                            HStack(spacing: 7) {
-                                Image(systemName: "target")
-                                    .font(.caption)
-                                    .foregroundStyle(SuisuiBrand.soloBlue)
-                                    .accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(item.title)
-                                        .font(.caption.weight(.medium))
-                                        .lineLimit(1)
-                                    Text(LocalizedStringKey(item.reason))
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                                Spacer(minLength: 6)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(item.title)
+                                    .font(.body.weight(.medium))
+                                Text(LocalizedStringKey(item.reason))
+                                    .foregroundStyle(.secondary)
                             }
+                            .fixedSize(horizontal: false, vertical: true)
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("today-daily-planning-focus-\(item.taskID)")
                         }
@@ -276,17 +276,18 @@ private struct TodayDailyPlanningReviewPanel: View {
                 } label: {
                     Label("Review actions…", systemImage: "ellipsis.circle")
                 }
-                .controlSize(.small)
+                .fixedSize()
                 .help("Read the review or prepare a reviewable task draft.")
                 .accessibilityIdentifier("today-daily-planning-actions-menu")
                 .accessibilityLabel("Daily planning review actions")
                 .accessibilityHint("Opens read aloud and draft actions without changing tasks, Calendar, or Reminders.")
             } else {
                 Text("Preparing Daily Planning Review…")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .soloAssistantSignal()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today-daily-planning-review")
@@ -305,8 +306,25 @@ struct TodayPlanningSection: View {
     @AppStorage("today.planning.expanded") private var isExpanded = false
 
     var body: some View {
-        DisclosureGroup(isExpanded: $isExpanded) {
-            VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
+            Button {
+                isExpanded.toggle()
+            } label: {
+                HStack(spacing: SuisuiSpacing.md) {
+                    Text("Plan the Day")
+                        .font(SuisuiTypography.sectionTitle)
+                    Spacer(minLength: 0)
+                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("today-planning-toggle")
+            .accessibilityValue(localizedDisplay(isExpanded ? "Expanded" : "Collapsed"))
+
+            if isExpanded {
                 TodayDailyPlanningReviewPanel(
                     viewModel: viewModel,
                     review: dailyPlanningReview,
@@ -317,25 +335,22 @@ struct TodayPlanningSection: View {
                     Button {
                         _ = viewModel.prepareTodayScheduleDraft()
                     } label: {
-                        Label("Schedule Draft", systemImage: "calendar.badge.clock")
+                        Text("Schedule Draft")
                     }
+                    .buttonStyle(.suisuiSecondary)
                     .disabled(plan.timeBlocks.isEmpty)
                     .accessibilityIdentifier("today-schedule-draft-button")
                     .accessibilityHint("Creates a local schedule draft without writing Calendar.")
                     if let draft = viewModel.scheduleDraft {
                         Text(localizedCount(draft.timeBlocks.count, one: "%d block ready", other: "%d blocks ready"))
-                            .font(.caption)
+                            .font(.body)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("today-schedule-draft-status")
                     }
                 }
             }
-            .padding(.top, SuisuiSpacing.md)
-        } label: {
-            Label("Plan the Day", systemImage: "calendar.day.timeline.left")
-                .font(SuisuiTypography.sectionTitle)
         }
-        .todayDashboardCard()
+        .soloCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today-planning-section")
     }
@@ -347,21 +362,21 @@ private struct TodayTimeBlockList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Time Blocks")
-                .font(.subheadline.weight(.semibold))
+                .font(.body.weight(.semibold))
 
             if plan.timeBlocks.isEmpty {
                 Text("No scheduled blocks")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(plan.timeBlocks) { block in
                     HStack(spacing: 8) {
                         Text(block.label)
-                            .font(.caption.monospacedDigit())
+                            .font(.body.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .frame(width: 84, alignment: .leading)
                         Text(block.task.title)
-                            .font(.caption.weight(.medium))
+                            .font(.body.weight(.medium))
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .help(block.task.title)

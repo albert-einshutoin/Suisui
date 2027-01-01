@@ -75,14 +75,15 @@ public enum CommandPaletteComposer {
     /// Snippets are clamped to roughly this many characters on a single line.
     public static let contentSnippetCharacterLimit = 60
 
-    /// Sidebar destinations offered by the palette, in sidebar order.
+    /// Places the palette offers: the three always-visible ones first, then the
+    /// lists kept in the More menu.
     public static let defaultDestinations: [ProjectBoardSidebarDestination] = [
         .today,
-        .inbox,
         .schedule,
+        .projects,
+        .inbox,
         .assistantQueue,
         .done,
-        .projects,
         .catchUp
     ]
 

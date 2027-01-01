@@ -64,78 +64,78 @@ struct SettingsAIFeatureView: View {
                 .accessibilityIdentifier("settings-task-auto-execution-toggle")
                 .accessibilityHint("Enables review-only LLM planning for due and high-priority tasks.")
 
-                taskAutomationSaveButton
-
-                Text("Review before execution")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Picker(
-                    "Frequency",
-                    selection: Binding(
-                        get: { settingsViewModel.settings.taskAutoExecution.cadence },
-                        set: { settingsViewModel.setTaskAutoExecutionCadence($0) }
-                    )
-                ) {
-                    ForEach(TaskAutoExecutionCadence.allCases, id: \.self) { cadence in
-                        Text(localizedSettingsDisplay(cadence.label))
-                            .tag(cadence)
-                    }
-                }
-                .accessibilityIdentifier("settings-task-auto-execution-frequency")
-                .accessibilityHint("Manual frequency only prepares reviews after a user action; scheduled reviews require hourly, daily, or weekly frequency.")
-
-                Stepper(
-                    value: Binding(
-                        get: { settingsViewModel.settings.taskAutoExecution.maxTasksPerRun },
-                        set: { settingsViewModel.setTaskAutoExecutionMaxTasksPerRun($0) }
-                    ),
-                    in: 1...10
-                ) {
-                    LabeledContent("Tasks per run", value: "\(settingsViewModel.settings.taskAutoExecution.maxTasksPerRun)")
-                }
-                .accessibilityIdentifier("settings-task-auto-execution-max-tasks")
-
-                Stepper(
-                    value: Binding(
-                        get: { settingsViewModel.settings.taskAutoExecution.dailyLLMCallLimit },
-                        set: { settingsViewModel.setTaskAutoExecutionDailyLLMCallLimit($0) }
-                    ),
-                    in: 1...48
-                ) {
-                    LabeledContent("Daily LLM limit", value: "\(settingsViewModel.settings.taskAutoExecution.dailyLLMCallLimit)")
-                }
-                .accessibilityIdentifier("settings-task-auto-execution-daily-limit")
-
-                Stepper(
-                    value: Binding(
-                        get: { settingsViewModel.settings.taskAutoExecution.lookaheadHours },
-                        set: { settingsViewModel.setTaskAutoExecutionLookaheadHours($0) }
-                    ),
-                    in: 1...(24 * 30),
-                    step: 1
-                ) {
-                    LabeledContent("Due lookahead", value: "\(settingsViewModel.settings.taskAutoExecution.lookaheadHours)h")
-                }
-                .accessibilityIdentifier("settings-task-auto-execution-lookahead")
-
-                Stepper(
-                    value: Binding(
-                        get: { settingsViewModel.settings.taskAutoExecution.urgentReviewCooldownMinutes },
-                        set: { settingsViewModel.setTaskAutoExecutionUrgentReviewCooldownMinutes($0) }
-                    ),
-                    in: 5...(24 * 60),
-                    step: 5
-                ) {
-                    LabeledContent("Urgent review cooldown", value: "\(settingsViewModel.settings.taskAutoExecution.urgentReviewCooldownMinutes)m")
-                }
-                .accessibilityIdentifier("settings-task-auto-execution-urgent-cooldown")
-                .accessibilityHint("Controls how soon overdue or due-today tasks may trigger another review before the regular frequency elapses.")
-
                 Label("Plans stay review-before-execution; deletion and completion are never run directly by automation.", systemImage: "checkmark.shield")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("settings-task-auto-execution-boundary")
+
+                // The numbers only mean something once automation is on.
+                if settingsViewModel.settings.taskAutoExecution.isEnabled {
+                    Picker(
+                        "Frequency",
+                        selection: Binding(
+                            get: { settingsViewModel.settings.taskAutoExecution.cadence },
+                            set: { settingsViewModel.setTaskAutoExecutionCadence($0) }
+                        )
+                    ) {
+                        ForEach(TaskAutoExecutionCadence.allCases, id: \.self) { cadence in
+                            Text(localizedSettingsDisplay(cadence.label))
+                                .tag(cadence)
+                        }
+                    }
+                    .accessibilityIdentifier("settings-task-auto-execution-frequency")
+                    .accessibilityHint("Manual frequency only prepares reviews after a user action; scheduled reviews require hourly, daily, or weekly frequency.")
+
+                    DisclosureGroup("Fine-Tune Automation") {
+                        Stepper(
+                            value: Binding(
+                                get: { settingsViewModel.settings.taskAutoExecution.maxTasksPerRun },
+                                set: { settingsViewModel.setTaskAutoExecutionMaxTasksPerRun($0) }
+                            ),
+                            in: 1...10
+                        ) {
+                            LabeledContent("Tasks per run", value: "\(settingsViewModel.settings.taskAutoExecution.maxTasksPerRun)")
+                        }
+                        .accessibilityIdentifier("settings-task-auto-execution-max-tasks")
+
+                        Stepper(
+                            value: Binding(
+                                get: { settingsViewModel.settings.taskAutoExecution.dailyLLMCallLimit },
+                                set: { settingsViewModel.setTaskAutoExecutionDailyLLMCallLimit($0) }
+                            ),
+                            in: 1...48
+                        ) {
+                            LabeledContent("Daily LLM limit", value: "\(settingsViewModel.settings.taskAutoExecution.dailyLLMCallLimit)")
+                        }
+                        .accessibilityIdentifier("settings-task-auto-execution-daily-limit")
+
+                        Stepper(
+                            value: Binding(
+                                get: { settingsViewModel.settings.taskAutoExecution.lookaheadHours },
+                                set: { settingsViewModel.setTaskAutoExecutionLookaheadHours($0) }
+                            ),
+                            in: 1...(24 * 30),
+                            step: 1
+                        ) {
+                            LabeledContent("Due lookahead", value: "\(settingsViewModel.settings.taskAutoExecution.lookaheadHours)h")
+                        }
+                        .accessibilityIdentifier("settings-task-auto-execution-lookahead")
+
+                        Stepper(
+                            value: Binding(
+                                get: { settingsViewModel.settings.taskAutoExecution.urgentReviewCooldownMinutes },
+                                set: { settingsViewModel.setTaskAutoExecutionUrgentReviewCooldownMinutes($0) }
+                            ),
+                            in: 5...(24 * 60),
+                            step: 5
+                        ) {
+                            LabeledContent("Urgent review cooldown", value: "\(settingsViewModel.settings.taskAutoExecution.urgentReviewCooldownMinutes)m")
+                        }
+                        .accessibilityIdentifier("settings-task-auto-execution-urgent-cooldown")
+                        .accessibilityHint("Controls how soon overdue or due-today tasks may trigger another review before the regular frequency elapses.")
+                    }
+                    .accessibilityIdentifier("settings-task-auto-execution-details")
+                }
             }
 
             Section("Billing") {
@@ -201,13 +201,12 @@ struct SettingsAIFeatureView: View {
                     .accessibilityIdentifier("settings-managed-ai-workspace-cap")
 
                     Label("Per-run cap blocks managed previews; daily, monthly, and workspace caps are enforced from the managed usage ledger before execution.", systemImage: "lock.doc")
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("settings-managed-ai-billing-boundary")
                 }
                 .accessibilityIdentifier("settings-advanced-ai-options-billing")
 
-                settingsSaveButton
             }
 
             Section("Voice") {
@@ -223,21 +222,6 @@ struct SettingsAIFeatureView: View {
                             .tag(provider)
                     }
                 }
-                Picker(
-                    "STT routing",
-                    selection: Binding(
-                        get: { settingsViewModel.settings.sttRoutingPreference },
-                        set: { settingsViewModel.setSTTRoutingPreference($0) }
-                    )
-                ) {
-                    ForEach(VoiceRoutingPreference.allCases, id: \.self) { preference in
-                        Text(localizedSettingsDisplay(preference.displayName))
-                            .tag(preference)
-                    }
-                }
-                .accessibilityIdentifier("settings-stt-routing-preference")
-                .accessibilityHint("Prioritizes Apple or local speech engines when STT retries after a recoverable failure.")
-
                 if settingsViewModel.settings.sttProvider == .localWhisperCpp {
                     LocalPathSelectionField(
                         title: "whisper.cpp executable",
@@ -253,90 +237,6 @@ struct SettingsAIFeatureView: View {
 
                 LocalSTTProviderStatusRow(row: settingsViewModel.selectedSTTProviderReadinessRow)
 
-                Toggle(
-                    isOn: Binding(
-                        get: { settingsViewModel.settings.isLowLatencyVoiceAgentModeEnabled },
-                        set: { settingsViewModel.setLowLatencyVoiceAgentModeEnabled($0) }
-                    )
-                ) {
-                    Label("Low-latency voice agent", systemImage: "waveform")
-                }
-                .accessibilityIdentifier("settings-low-latency-voice-agent-toggle")
-                .accessibilityHint("Enables explicit Start and Stop controls in the Voice Command window.")
-
-                Toggle(
-                    isOn: Binding(
-                        get: { settingsViewModel.settings.isLowLatencyVoiceAgentCloudFallbackCostVisible },
-                        set: { settingsViewModel.setLowLatencyVoiceAgentCloudFallbackCostVisible($0) }
-                    )
-                ) {
-                    Label("Show realtime cloud cost", systemImage: "dollarsign.circle")
-                }
-                .accessibilityIdentifier("settings-low-latency-voice-agent-cost-visible")
-
-                Toggle(
-                    isOn: Binding(
-                        get: { settingsViewModel.settings.isLowLatencyVoiceAgentCloudFallbackEnabled },
-                        set: { settingsViewModel.setLowLatencyVoiceAgentCloudFallbackEnabled($0) }
-                    )
-                ) {
-                    Label("Allow realtime cloud fallback", systemImage: "cloud")
-                }
-                .disabled(!settingsViewModel.settings.isLowLatencyVoiceAgentCloudFallbackCostVisible)
-                .accessibilityIdentifier("settings-low-latency-voice-agent-cloud-fallback")
-
-                Label("Voice agent sessions start only from the Voice Command window; cloud fallback requires visible cost disclosure before it can be saved.", systemImage: "checkmark.shield")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("settings-low-latency-voice-agent-boundary")
-
-                VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
-                    LocalizedValueLabeledContent("Global Shortcut", value: context.shortcutSettingsViewModel.statusLabel)
-                    LabeledContent("Voice Command", value: context.shortcutSettingsViewModel.displayShortcut)
-
-                    if let detail = context.shortcutSettingsViewModel.state.detail {
-                        Label(localizedSettingsDisplay(detail), systemImage: "info.circle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Label(
-                        localizedDisplay(
-                            "In-app fallback: %@",
-                            context.shortcutSettingsViewModel.fallbackShortcutLabel
-                        ),
-                        systemImage: "keyboard"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                    if let recoveryHint = context.shortcutSettingsViewModel.recoveryHint {
-                        Label(localizedSettingsDisplay(recoveryHint), systemImage: "arrow.clockwise")
-                            .font(.caption)
-                            .foregroundStyle(SuisuiTone.caution.color)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("settings-global-voice-shortcut-recovery")
-                    }
-
-                    HStack {
-                        Button(
-                            context.shortcutSettingsViewModel.isRetryingRegistration
-                                ? "Retry Global Shortcut"
-                                : "Register Global Shortcut"
-                        ) {
-                            context.shortcutSettingsViewModel.registerDefaultVoiceCaptureShortcut()
-                        }
-                        .disabled(!context.shortcutSettingsViewModel.canRegister)
-                        .accessibilityIdentifier("settings-global-voice-shortcut-register")
-
-                        Button("Disable Global Shortcut") {
-                            context.shortcutSettingsViewModel.unregisterVoiceCaptureShortcut()
-                        }
-                        .disabled(!context.shortcutSettingsViewModel.canUnregister)
-                        .accessibilityIdentifier("settings-global-voice-shortcut-disable")
-                    }
-                }
-                .accessibilityIdentifier("settings-global-voice-shortcut")
                 Picker(
                     "Text to Speech",
                     selection: Binding(
@@ -350,21 +250,6 @@ struct SettingsAIFeatureView: View {
                     }
                 }
                 .accessibilityIdentifier("settings-tts-provider-picker")
-
-                Picker(
-                    "TTS routing",
-                    selection: Binding(
-                        get: { settingsViewModel.settings.ttsRoutingPreference },
-                        set: { settingsViewModel.setTTSRoutingPreference($0) }
-                    )
-                ) {
-                    ForEach(VoiceRoutingPreference.allCases, id: \.self) { preference in
-                        Text(localizedSettingsDisplay(preference.displayName))
-                            .tag(preference)
-                    }
-                }
-                .accessibilityIdentifier("settings-tts-routing-preference")
-                .accessibilityHint("Prioritizes Apple or local speech engines when TTS retries after a recoverable failure.")
 
                 SelectedTTSProviderStatusRow(row: settingsViewModel.ttsProviderReadinessRow)
 
@@ -435,7 +320,125 @@ struct SettingsAIFeatureView: View {
                 .accessibilityIdentifier("settings-tts-test-play")
                 .accessibilityHint("Tests the selected TTS provider when it is ready.")
 
-                settingsSaveButton
+                DisclosureGroup("More Voice Options") {
+                    Picker(
+                        "STT routing",
+                        selection: Binding(
+                            get: { settingsViewModel.settings.sttRoutingPreference },
+                            set: { settingsViewModel.setSTTRoutingPreference($0) }
+                        )
+                    ) {
+                        ForEach(VoiceRoutingPreference.allCases, id: \.self) { preference in
+                            Text(localizedSettingsDisplay(preference.displayName))
+                                .tag(preference)
+                        }
+                    }
+                    .accessibilityIdentifier("settings-stt-routing-preference")
+                    .accessibilityHint("Prioritizes Apple or local speech engines when STT retries after a recoverable failure.")
+
+                    Picker(
+                        "TTS routing",
+                        selection: Binding(
+                            get: { settingsViewModel.settings.ttsRoutingPreference },
+                            set: { settingsViewModel.setTTSRoutingPreference($0) }
+                        )
+                    ) {
+                        ForEach(VoiceRoutingPreference.allCases, id: \.self) { preference in
+                            Text(localizedSettingsDisplay(preference.displayName))
+                                .tag(preference)
+                        }
+                    }
+                    .accessibilityIdentifier("settings-tts-routing-preference")
+                    .accessibilityHint("Prioritizes Apple or local speech engines when TTS retries after a recoverable failure.")
+
+                    Toggle(
+                        isOn: Binding(
+                            get: { settingsViewModel.settings.isLowLatencyVoiceAgentModeEnabled },
+                            set: { settingsViewModel.setLowLatencyVoiceAgentModeEnabled($0) }
+                        )
+                    ) {
+                        Label("Low-latency voice agent", systemImage: "waveform")
+                    }
+                    .accessibilityIdentifier("settings-low-latency-voice-agent-toggle")
+                    .accessibilityHint("Enables explicit Start and Stop controls in the Voice Command window.")
+
+                    Toggle(
+                        isOn: Binding(
+                            get: { settingsViewModel.settings.isLowLatencyVoiceAgentCloudFallbackCostVisible },
+                            set: { settingsViewModel.setLowLatencyVoiceAgentCloudFallbackCostVisible($0) }
+                        )
+                    ) {
+                        Label("Show realtime cloud cost", systemImage: "dollarsign.circle")
+                    }
+                    .accessibilityIdentifier("settings-low-latency-voice-agent-cost-visible")
+
+                    Toggle(
+                        isOn: Binding(
+                            get: { settingsViewModel.settings.isLowLatencyVoiceAgentCloudFallbackEnabled },
+                            set: { settingsViewModel.setLowLatencyVoiceAgentCloudFallbackEnabled($0) }
+                        )
+                    ) {
+                        Label("Allow realtime cloud fallback", systemImage: "cloud")
+                    }
+                    .disabled(!settingsViewModel.settings.isLowLatencyVoiceAgentCloudFallbackCostVisible)
+                    .accessibilityIdentifier("settings-low-latency-voice-agent-cloud-fallback")
+
+                    Label("Voice agent sessions start only from the Voice Command window; cloud fallback requires visible cost disclosure before it can be saved.", systemImage: "checkmark.shield")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("settings-low-latency-voice-agent-boundary")
+                }
+                .accessibilityIdentifier("settings-more-voice-options")
+            }
+
+            Section("Keyboard Shortcut") {
+                VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
+                    LocalizedValueLabeledContent("Global Shortcut", value: context.shortcutSettingsViewModel.statusLabel)
+                    LabeledContent("Voice Command", value: context.shortcutSettingsViewModel.displayShortcut)
+
+                    if let detail = context.shortcutSettingsViewModel.state.detail {
+                        Label(localizedSettingsDisplay(detail), systemImage: "info.circle")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Label(
+                        localizedDisplay(
+                            "In-app fallback: %@",
+                            context.shortcutSettingsViewModel.fallbackShortcutLabel
+                        ),
+                        systemImage: "keyboard"
+                    )
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+
+                    if let recoveryHint = context.shortcutSettingsViewModel.recoveryHint {
+                        Label(localizedSettingsDisplay(recoveryHint), systemImage: "arrow.clockwise")
+                            .font(.body)
+                            .foregroundStyle(SuisuiTone.caution.color)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("settings-global-voice-shortcut-recovery")
+                    }
+
+                    HStack {
+                        Button(
+                            context.shortcutSettingsViewModel.isRetryingRegistration
+                                ? "Retry Global Shortcut"
+                                : "Register Global Shortcut"
+                        ) {
+                            context.shortcutSettingsViewModel.registerDefaultVoiceCaptureShortcut()
+                        }
+                        .disabled(!context.shortcutSettingsViewModel.canRegister)
+                        .accessibilityIdentifier("settings-global-voice-shortcut-register")
+
+                        Button("Disable Global Shortcut") {
+                            context.shortcutSettingsViewModel.unregisterVoiceCaptureShortcut()
+                        }
+                        .disabled(!context.shortcutSettingsViewModel.canUnregister)
+                        .accessibilityIdentifier("settings-global-voice-shortcut-disable")
+                    }
+                }
+                .accessibilityIdentifier("settings-global-voice-shortcut")
             }
 
             Section("Voice Models") {
@@ -443,19 +446,19 @@ struct SettingsAIFeatureView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(alignment: .firstTextBaseline) {
                             Label(row.displayName, systemImage: row.modelID.voiceModelSystemImage)
-                                .font(.headline)
+                                .font(.title3.weight(.semibold))
                             Spacer()
                             Text(localizedSettingsDisplay(row.statusLabel))
-                                .font(.caption)
+                                .font(.body)
                                 .foregroundStyle(.secondary)
                         }
 
                         Text(row.languageSummary)
-                            .font(.caption)
+                            .font(.body)
                             .foregroundStyle(.secondary)
 
                         Text("\(row.sizeLabel) - \(row.detailLabel)")
-                            .font(.caption2)
+                            .font(.callout)
                             .foregroundStyle(.secondary)
 
                         Button(localizedSettingsDisplay(row.actionLabel)) {
@@ -519,6 +522,39 @@ extension SettingsAIFeatureView {
         }
     }
 
+    /// One key per provider: its state, the field, and the actions that apply now.
+    private func apiKeyFields(
+        _ title: LocalizedStringKey,
+        status: String,
+        isStored: Bool,
+        input: Binding<String>,
+        save: @escaping () -> Void,
+        deletion: StoredSecretDeletion
+    ) -> some View {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+            LocalizedValueLabeledContent(title, value: status)
+            SecureField(title, text: input, prompt: Text("Paste the key here"))
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(save)
+            HStack {
+                Button(action: save) {
+                    Label("Save Key", systemImage: "key")
+                }
+                .disabled(input.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                // Nothing to delete until a key is stored.
+                if isStored {
+                    Button(role: .destructive) {
+                        pendingSecretDeletion = deletion
+                    } label: {
+                        Label("Delete Key", systemImage: "trash")
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     var unavailableProviderSettingsFields: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -531,7 +567,7 @@ extension SettingsAIFeatureView {
                     ?? LLMProviderCatalog.unavailableReason,
                 systemImage: "exclamationmark.triangle"
             )
-            .font(.caption)
+            .font(.body)
             .foregroundStyle(.secondary)
         }
         .accessibilityIdentifier("ai-provider-unavailable-fields")
@@ -539,28 +575,17 @@ extension SettingsAIFeatureView {
 
     @ViewBuilder
     var openAIProviderSettingsFields: some View {
-        LocalizedValueLabeledContent("OpenAI API Key", value: settingsViewModel.openAIAPIKeyStatusLabel)
-        SecureField(
+        apiKeyFields(
             "OpenAI API Key",
-            text: Binding(
+            status: settingsViewModel.openAIAPIKeyStatusLabel,
+            isStored: settingsViewModel.openAIAPIKeyReadinessState != .missing,
+            input: Binding(
                 get: { settingsViewModel.openAIAPIKeyInput },
                 set: { settingsViewModel.updateOpenAIAPIKeyInput($0) }
-            )
+            ),
+            save: { settingsViewModel.saveOpenAIAPIKey() },
+            deletion: .openAIAPIKey
         )
-        HStack {
-            Button {
-                settingsViewModel.saveOpenAIAPIKey()
-            } label: {
-                Label("Save Key", systemImage: "key")
-            }
-            .disabled(settingsViewModel.openAIAPIKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-            Button(role: .destructive) {
-                pendingSecretDeletion = .openAIAPIKey
-            } label: {
-                Label("Delete Key", systemImage: "trash")
-            }
-        }
         DisclosureGroup("Advanced AI Options") {
             LocalizedValueLabeledContent("OpenAI Provider Smoke", value: settingsViewModel.openAIProviderSmokeStatusLabel)
         }
@@ -569,33 +594,21 @@ extension SettingsAIFeatureView {
 
     @ViewBuilder
     var claudeProviderSettingsFields: some View {
-        LocalizedValueLabeledContent("Anthropic API Key", value: settingsViewModel.anthropicAPIKeyStatusLabel)
-        SecureField(
+        apiKeyFields(
             "Anthropic API Key",
-            text: Binding(
+            status: settingsViewModel.anthropicAPIKeyStatusLabel,
+            isStored: settingsViewModel.anthropicAPIKeyReadinessState != .missing,
+            input: Binding(
                 get: { settingsViewModel.anthropicAPIKeyInput },
                 set: { settingsViewModel.updateAnthropicAPIKeyInput($0) }
-            )
+            ),
+            save: { settingsViewModel.saveAnthropicAPIKey() },
+            deletion: .anthropicAPIKey
         )
-        HStack {
-            Button {
-                settingsViewModel.saveAnthropicAPIKey()
-            } label: {
-                Label("Save Claude Key", systemImage: "key")
-            }
-            .disabled(settingsViewModel.anthropicAPIKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-            Button(role: .destructive) {
-                pendingSecretDeletion = .anthropicAPIKey
-            } label: {
-                Label("Delete Claude Key", systemImage: "trash")
-            }
-        }
     }
 
     @ViewBuilder
     var geminiProviderSettingsFields: some View {
-        LocalizedValueLabeledContent("Gemini API Key", value: settingsViewModel.geminiAPIKeyStatusLabel)
         TextField(
             "Gemini Model ID",
             text: Binding(
@@ -606,27 +619,17 @@ extension SettingsAIFeatureView {
                 set: { settingsViewModel.setGeminiModelID($0) }
             )
         )
-        SecureField(
+        apiKeyFields(
             "Gemini API Key",
-            text: Binding(
+            status: settingsViewModel.geminiAPIKeyStatusLabel,
+            isStored: settingsViewModel.geminiAPIKeyReadinessState != .missing,
+            input: Binding(
                 get: { settingsViewModel.geminiAPIKeyInput },
                 set: { settingsViewModel.updateGeminiAPIKeyInput($0) }
-            )
+            ),
+            save: { settingsViewModel.saveGeminiAPIKey() },
+            deletion: .geminiAPIKey
         )
-        HStack {
-            Button {
-                settingsViewModel.saveGeminiAPIKey()
-            } label: {
-                Label("Save Gemini Key", systemImage: "key")
-            }
-            .disabled(settingsViewModel.geminiAPIKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-            Button(role: .destructive) {
-                pendingSecretDeletion = .geminiAPIKey
-            } label: {
-                Label("Delete Gemini Key", systemImage: "trash")
-            }
-        }
         DisclosureGroup("Advanced AI Options") {
             LocalizedValueLabeledContent("Gemini Provider Smoke", value: settingsViewModel.geminiProviderSmokeStatusLabel)
         }
@@ -635,7 +638,6 @@ extension SettingsAIFeatureView {
 
     @ViewBuilder
     var groqProviderSettingsFields: some View {
-        LocalizedValueLabeledContent("Groq API Key", value: settingsViewModel.groqAPIKeyStatusLabel)
         TextField(
             "Groq Base URL",
             text: Binding(
@@ -647,27 +649,17 @@ extension SettingsAIFeatureView {
                 set: { settingsViewModel.setGroqBaseURLString($0) }
             )
         )
-        SecureField(
+        apiKeyFields(
             "Groq API Key",
-            text: Binding(
+            status: settingsViewModel.groqAPIKeyStatusLabel,
+            isStored: settingsViewModel.groqAPIKeyReadinessState != .missing,
+            input: Binding(
                 get: { settingsViewModel.groqAPIKeyInput },
                 set: { settingsViewModel.updateGroqAPIKeyInput($0) }
-            )
+            ),
+            save: { settingsViewModel.saveGroqAPIKey() },
+            deletion: .groqAPIKey
         )
-        HStack {
-            Button {
-                settingsViewModel.saveGroqAPIKey()
-            } label: {
-                Label("Save Groq Key", systemImage: "key")
-            }
-            .disabled(settingsViewModel.groqAPIKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-            Button(role: .destructive) {
-                pendingSecretDeletion = .groqAPIKey
-            } label: {
-                Label("Delete Groq Key", systemImage: "trash")
-            }
-        }
         DisclosureGroup("Advanced AI Options") {
             LocalizedValueLabeledContent("Groq Provider Smoke", value: settingsViewModel.groqProviderSmokeStatusLabel)
         }
@@ -761,35 +753,24 @@ extension SettingsAIFeatureView {
             Text("Suisui does not read or store Codex tokens. ChatGPT sign-in is handled by the local Codex process.")
             Text("Shell, file editing, web, app, plugin, and MCP tools are disabled for this voice-task planning path.")
         }
-        .font(.caption)
+        .font(.body)
         .foregroundStyle(.secondary)
         .accessibilityIdentifier("codex-local-subscription-boundary")
     }
 
     @ViewBuilder
     var openRouterProviderSettingsFields: some View {
-        LocalizedValueLabeledContent("OpenRouter API Key", value: settingsViewModel.openRouterAPIKeyStatusLabel)
-        SecureField(
+        apiKeyFields(
             "OpenRouter API Key",
-            text: Binding(
+            status: settingsViewModel.openRouterAPIKeyStatusLabel,
+            isStored: settingsViewModel.openRouterAPIKeyReadinessState != .missing,
+            input: Binding(
                 get: { settingsViewModel.openRouterAPIKeyInput },
                 set: { settingsViewModel.updateOpenRouterAPIKeyInput($0) }
-            )
+            ),
+            save: { settingsViewModel.saveOpenRouterAPIKey() },
+            deletion: .openRouterAPIKey
         )
-        HStack {
-            Button {
-                settingsViewModel.saveOpenRouterAPIKey()
-            } label: {
-                Label("Save OpenRouter Key", systemImage: "key")
-            }
-            .disabled(settingsViewModel.openRouterAPIKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-            Button(role: .destructive) {
-                pendingSecretDeletion = .openRouterAPIKey
-            } label: {
-                Label("Delete OpenRouter Key", systemImage: "trash")
-            }
-        }
     }
 
     @ViewBuilder
@@ -798,32 +779,6 @@ extension SettingsAIFeatureView {
         LocalizedValueLabeledContent("API Key", value: "Not required")
     }
 
-
-    @ViewBuilder
-    var settingsSaveButton: some View {
-        Button {
-            settingsViewModel.saveSettings()
-        } label: {
-            Label("Save Settings", systemImage: "square.and.arrow.down")
-        }
-        .accessibilityIdentifier("settings-save-button")
-        .accessibilityHint("Persists non-secret settings to local UserDefaults.")
-    }
-
-    @ViewBuilder
-    var taskAutomationSaveButton: some View {
-        Button {
-            settingsViewModel.saveSettings()
-        } label: {
-            Label("Save Automation", systemImage: "square.and.arrow.down")
-        }
-        .accessibilityIdentifier("settings-task-auto-execution-save")
-        .accessibilityHint("Persists task automation settings to local UserDefaults.")
-    }
-
-    /// Bridges the persisted minutes-of-day quiet-hours bounds to the
-    /// hour-and-minute `DatePicker`, which needs a `Date` selection. Only the
-    /// wall-clock components matter; the reference day is discarded on set.
     func billingCapValueLabel(_ cents: Int?) -> String {
         guard let cents, cents > 0 else {
             return localizedSettingsDisplay("Not set")
@@ -893,24 +848,24 @@ struct SelectedAIProviderStatusRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(providerName)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .help(providerName)
 
                 Text(localizedSettingsDisplay(statusLabel))
-                    .font(.caption.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(tone.color)
                     .lineLimit(1)
 
                 Text(localizedSettingsDisplay(detailLabel))
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Label(localizedSettingsDisplay(nextActionLabel), systemImage: "arrow.right.circle")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -942,22 +897,22 @@ struct SelectedTTSProviderStatusRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(localizedSettingsDisplay(row.provider.displayName))
-                    .font(.subheadline.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .lineLimit(1)
 
                 Text(localizedSettingsDisplay(row.statusLabel))
-                    .font(.caption.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(tone.color)
                     .lineLimit(1)
 
                 Text(localizedSettingsDisplay(row.detailLabel))
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Label(localizedSettingsDisplay(row.nextActionLabel), systemImage: row.isReady ? "play.circle" : "arrow.right.circle")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -989,22 +944,22 @@ struct LocalSTTProviderStatusRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(localizedSettingsDisplay(row.provider.displayName))
-                    .font(.subheadline.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .lineLimit(1)
 
                 Text(localizedSettingsDisplay(row.statusLabel))
-                    .font(.caption.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(tone.color)
                     .lineLimit(1)
 
                 Text(localizedSettingsDisplay(row.detailLabel))
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Label(localizedSettingsDisplay(row.nextActionLabel), systemImage: row.isReady ? "waveform" : "arrow.right.circle")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1078,18 +1033,18 @@ struct AIProviderReadinessSummaryItem: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(row.provider.displayName)
-                    .font(.caption)
+                    .font(.body)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .help(row.provider.displayName)
 
                 Text(localizedSettingsDisplay(row.statusLabel))
-                    .font(.caption2.weight(.semibold))
+                    .font(.callout.weight(.semibold))
                     .foregroundStyle(tone.color)
                     .lineLimit(1)
 
                 Text(localizedSettingsDisplay(row.nextActionLabel))
-                    .font(.caption2)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)

@@ -19,33 +19,23 @@ final class InboxWorkflowLayoutTests: XCTestCase {
         try assertHeaderClearsNavigationBar(width: 700)
     }
 
-    func testSplitInboxRailKeepsItsBottomMarginInsideTheWindow() throws {
-        let width = 1_000
-        let image = try renderInbox(width: width)
-        // Columns between the rail's rounded corners, which only its bottom border crosses here.
-        let rail = (width - 270)..<(width - 40)
-
-        XCTAssertTrue(
-            image.hasInk(x: rail, y: (height - 22)..<(height - 15)),
-            "the rail's bottom border must be visible 18pt above the window edge"
-        )
-        XCTAssertFalse(
-            image.hasInk(x: rail, y: (height - 14)..<height),
-            "the rail must not run past its bottom margin"
-        )
-    }
-
-    func testSplitInboxLongTaskListScrollsAndKeepsQuickAddOnScreen() throws {
+    func testSplitInboxColumnsStayInsideTheWindow() throws {
+        // The shared entry field sits right below the desk, so a column running
+        // past the bottom edge would be covered by it.
         let image = try renderInbox(width: 1_000, taskCount: 40)
 
-        XCTAssertTrue(
-            image.hasInk(x: listColumns, y: (height - 22)..<(height - 15)),
-            "the list card, which ends with quick add, must close 18pt above the window edge"
-        )
-        XCTAssertFalse(
-            image.hasInk(x: listColumns, y: (height - 14)..<height),
-            "the list card must not run past its bottom margin"
-        )
+        XCTAssertGreaterThanOrEqual(image.scrollAreas.count, 2, "the list and the choices each scroll")
+        for area in image.scrollAreas {
+            XCTAssertGreaterThan(area.visibleHeight, 300)
+            XCTAssertLessThanOrEqual(area.frame.maxY, CGFloat(height) + 0.5)
+            XCTAssertLessThanOrEqual(area.frame.maxX, 1_000 + 0.5)
+        }
+    }
+
+    func testSplitInboxLongTaskListScrollsOnItsOwn() throws {
+        let image = try renderInbox(width: 1_000, taskCount: 40)
+
+        XCTAssertTrue(image.hasInk(x: listColumns, y: 200..<(height / 2)), "the list must be rendered")
         let list = try XCTUnwrap(image.scrollAreas.max { $0.contentHeight < $1.contentHeight })
         XCTAssertGreaterThan(list.contentHeight, 2_000, "all 40 rows must stay reachable")
         XCTAssertLessThan(list.visibleHeight, CGFloat(height), "the list must scroll inside the window")
@@ -104,7 +94,7 @@ final class InboxWorkflowLayoutTests: XCTestCase {
         )
         viewModel.load()
         for number in 1...taskCount {
-            XCTAssertNotNil(viewModel.createInboxTask(title: "Layout sample \(number)"))
+            XCTAssertNotNil(viewModel.createInboxTask(InboxTaskDraft(title: "Layout sample \(number)")))
         }
 
         let host = NSHostingView(
@@ -155,6 +145,7 @@ final class InboxWorkflowLayoutTests: XCTestCase {
         var areas = view.subviews.flatMap { scrollAreas(in: $0) }
         if let scrollView = view as? NSScrollView {
             areas.append(ScrollArea(
+                frame: scrollView.convert(scrollView.bounds, to: nil).flipped(inHeight: CGFloat(height)),
                 visibleHeight: scrollView.contentView.bounds.height,
                 contentHeight: scrollView.documentView?.frame.height ?? 0
             ))
@@ -164,8 +155,16 @@ final class InboxWorkflowLayoutTests: XCTestCase {
 }
 
 private struct ScrollArea {
+    /// Top-left origin, like the pixel checks.
+    let frame: CGRect
     let visibleHeight: CGFloat
     let contentHeight: CGFloat
+}
+
+private extension CGRect {
+    func flipped(inHeight height: CGFloat) -> CGRect {
+        CGRect(x: minX, y: height - maxY, width: width, height: self.height)
+    }
 }
 
 private struct RenderedImage {

@@ -2,13 +2,12 @@ import Foundation
 import SuisuiCore
 import SwiftUI
 
-/// Flat filtered task list for the selected smart list. Reuses the same
-/// `WorkflowTaskSurface` rows that the Today and Inbox flat lists render, so
-/// completion toggles and selection behave identically.
+/// Every task matching one saved filter, with the same rows as Today and Inbox.
 struct SmartListWorkflowView: View {
     let smartList: SmartList
     @ObservedObject var viewModel: ProjectBoardViewModel
     let timeZoneIdentifier: String
+    let onOpenTaskInspector: (Int64) -> Void
 
     var body: some View {
         let tasks = smartList.matchingTasks(
@@ -16,16 +15,40 @@ struct SmartListWorkflowView: View {
             now: VisualEvidenceRuntimeContext.referenceDate(),
             timeZoneIdentifier: timeZoneIdentifier
         )
-        WorkflowTaskSurface(
-            title: smartList.name,
-            subtitle: localizedDisplay("%d matching tasks", tasks.count),
-            systemImage: "line.3.horizontal.decrease.circle",
-            tasks: tasks,
-            emptyTitle: "No matching tasks",
-            emptyDescription: "Tasks matching this smart list appear here as projects change.",
-            viewModel: viewModel,
-            footer: { EmptyView() }
-        )
+        ScrollView {
+            VStack(alignment: .leading, spacing: SuisuiSpacing.xl) {
+                SuisuiScreenHeader(
+                    LocalizedStringKey(smartList.name),
+                    subtitle: localizedDisplay("%d matching tasks", tasks.count)
+                )
+
+                if tasks.isEmpty {
+                    ContentUnavailableView(
+                        "No matching tasks",
+                        systemImage: "line.3.horizontal.decrease.circle",
+                        description: Text("Tasks matching this smart list appear here as projects change.")
+                    )
+                    .frame(maxWidth: .infinity, minHeight: 240)
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(tasks) { task in
+                            ProjectBoardTaskRow(
+                                task: task,
+                                note: viewModel.projectTitle(for: task),
+                                isSelected: viewModel.selectedTaskID == task.id,
+                                completionIdentifierPrefix: "workflow-task-completion",
+                                openIdentifier: "workflow-task-row-\(task.id)",
+                                onToggleCompletion: { viewModel.toggleTaskCompletion(id: task.id) },
+                                onOpen: { onOpenTaskInspector(task.id) }
+                            )
+                        }
+                    }
+                    .soloCard()
+                }
+            }
+            .padding(.vertical, SuisuiSpacing.xl)
+            .suisuiPageColumn()
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("smart-list-workflow")
         .accessibilityLabel(localizedDisplay("Smart list %@", localizedDisplay(smartList.name)))
@@ -51,12 +74,7 @@ struct SmartListEditorSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Form {
-                Section {
-                    Label("New Smart List", systemImage: "line.3.horizontal.decrease.circle")
-                        .font(.headline)
-                }
-
-                Section("Smart List") {
+                Section("New Smart List") {
                     TextField("Name", text: $name)
                         .accessibilityIdentifier("smart-list-name")
                 }
@@ -101,29 +119,26 @@ struct SmartListEditorSheet: View {
                     TextField("Search text", text: $searchText)
                         .accessibilityIdentifier("smart-list-search")
                 }
-
-                Section {
-                    HStack(spacing: 8) {
-                        Button(action: save) {
-                            Label("Save Smart List", systemImage: "checkmark.circle")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .keyboardShortcut(.return, modifiers: [.command])
-                        .help("Saves this smart list to local app storage")
-                        .accessibilityIdentifier("smart-list-save")
-                        .accessibilityHint("Saves this smart list to local app storage.")
-
-                        Button(action: onCancel) {
-                            Label("Cancel", systemImage: "xmark")
-                        }
-                        .keyboardShortcut(.escape, modifiers: [])
-                        .accessibilityIdentifier("smart-list-cancel")
-                        .accessibilityHint("Closes the sheet without saving a smart list.")
-                    }
-                }
             }
             .formStyle(.grouped)
+
+            HStack(spacing: SuisuiSpacing.sm) {
+                Spacer(minLength: 0)
+                Button("Cancel", action: onCancel)
+                    .buttonStyle(.suisuiSecondary)
+                    .keyboardShortcut(.escape, modifiers: [])
+                    .accessibilityIdentifier("smart-list-cancel")
+                    .accessibilityHint("Closes the sheet without saving a smart list.")
+
+                Button("Save Smart List", action: save)
+                    .buttonStyle(.suisuiPrimary)
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .keyboardShortcut(.return, modifiers: [.command])
+                    .help("Saves this smart list to local app storage")
+                    .accessibilityIdentifier("smart-list-save")
+                    .accessibilityHint("Saves this smart list to local app storage.")
+            }
+            .padding(SuisuiSpacing.lg)
         }
         .frame(minWidth: 420, minHeight: 520)
         .accessibilityElement(children: .contain)

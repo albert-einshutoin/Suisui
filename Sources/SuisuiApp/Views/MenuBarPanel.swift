@@ -23,7 +23,7 @@ struct MenuBarPanel: View {
 
             if let errorMessage = controller.errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(SuisuiTone.attention.color)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -36,7 +36,7 @@ struct MenuBarPanel: View {
             }
         }
         .padding(SuisuiSpacing.lg)
-        .frame(width: 320)
+        .frame(width: 360)
         .task {
             controller.refresh()
         }
@@ -48,7 +48,7 @@ struct MenuBarPanel: View {
     private var headerRow: some View {
         HStack(spacing: SuisuiSpacing.sm) {
             Text("Suisui")
-                .font(.headline)
+                .font(.title3.weight(.semibold))
 
             Spacer()
 
@@ -56,7 +56,6 @@ struct MenuBarPanel: View {
                 open(.settings)
             } label: {
                 Label("Settings", systemImage: "gearshape")
-                    .labelStyle(.iconOnly)
             }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
@@ -77,9 +76,8 @@ struct MenuBarPanel: View {
 
                 Button(action: addQuickCapture) {
                     Label("Add", systemImage: "plus")
-                        .labelStyle(.iconOnly)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.suisuiPrimary)
                 .disabled(quickCapture.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .keyboardShortcut(.return, modifiers: [.command])
                 .help("Add to Inbox")
@@ -91,7 +89,7 @@ struct MenuBarPanel: View {
 
             if let errorMessage = quickCaptureController.errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(SuisuiTone.attention.color)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -110,14 +108,14 @@ struct MenuBarPanel: View {
 
                 if let emptyStateLabel = controller.emptyStateLabel {
                     Text(emptyStateLabel)
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Label("Open Today", systemImage: "chevron.right.circle")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(SuisuiBrand.soloBlue)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -164,13 +162,13 @@ struct MenuBarPanel: View {
             .help("Open Pending Actions")
             .accessibilityLabel("Pending Actions")
         }
-        .controlSize(.large)
+        .buttonStyle(.suisuiSecondary)
     }
 
     private var recentProjectsSection: some View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
             Text("Recent Projects")
-                .font(.caption.weight(.semibold))
+                .font(.body.weight(.semibold))
                 .foregroundStyle(.secondary)
 
             ForEach(viewModel.summary.recentProjects) { project in
@@ -178,7 +176,7 @@ struct MenuBarPanel: View {
                     open(.project(project.id))
                 } label: {
                     Label(project.title, systemImage: "folder")
-                        .font(.callout)
+                        .font(.body)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -210,7 +208,7 @@ private struct SummaryRow: View {
     var body: some View {
         HStack {
             Label(row.title, systemImage: row.systemImage)
-                .font(.callout)
+                .font(.body)
             Spacer()
             SuisuiStatusChip(
                 text: row.value,

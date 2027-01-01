@@ -39,12 +39,10 @@ enum ProjectBoardDisplayMode: String, CaseIterable, Identifiable {
 extension ProjectTaskPriority {
     var color: Color {
         switch self {
-        case .low:
-            .secondary
-        case .medium:
-            .orange
+        case .low, .medium:
+            SuisuiTone.neutral.color
         case .high:
-            .red
+            SuisuiTone.caution.color
         }
     }
 }
@@ -52,16 +50,14 @@ extension ProjectTaskPriority {
 extension ProjectTaskStatus {
     var tint: Color {
         switch self {
-        case .backlog:
-            .secondary
-        case .planned:
-            .blue
+        case .backlog, .planned:
+            SuisuiTone.neutral.color
         case .inProgress:
-            .purple
+            SuisuiBrand.soloBlue
         case .blocked:
-            .orange
+            SuisuiTone.caution.color
         case .done:
-            .green
+            SuisuiTone.positive.color
         }
     }
 
@@ -103,13 +99,11 @@ extension ProjectPortfolioHealth {
     var tint: Color {
         switch self {
         case .onTrack:
-            .green
-        case .attention:
-            .orange
-        case .atRisk:
-            .red
+            SuisuiBrand.soloBlue
+        case .attention, .atRisk:
+            SuisuiTone.caution.color
         case .completed:
-            .blue
+            SuisuiTone.positive.color
         }
     }
 
@@ -153,11 +147,11 @@ extension ArtifactCreatedState {
     var tint: Color {
         switch self {
         case .expected:
-            .blue
+            SuisuiTone.neutral.color
         case .created:
-            .green
+            SuisuiTone.positive.color
         case .missing:
-            .orange
+            SuisuiTone.caution.color
         }
     }
 }

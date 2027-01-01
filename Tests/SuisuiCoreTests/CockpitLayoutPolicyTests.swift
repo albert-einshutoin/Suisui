@@ -2,180 +2,91 @@
 import XCTest
 
 final class CockpitLayoutPolicyTests: XCTestCase {
-    func testStandardBoardWindowKeepsSplitRailsBesideTheMainSurface() {
-        XCTAssertTrue(
-            CockpitLayoutPolicy.presentsSplitRail(
-                contentWidth: CockpitLayoutPolicy.contentWidth(forWindowWidth: 1_024)
-            )
-        )
-        XCTAssertTrue(
-            CockpitLayoutPolicy.presentsSplitRail(
-                contentWidth: CockpitLayoutPolicy.standardContentWidth
-            )
-        )
-        XCTAssertEqual(CockpitLayoutPolicy.standardContentWidth, 784)
-    }
-
-    func testMinimumBoardWindowMovesRailsBelowTheMainSurface() {
-        XCTAssertFalse(
-            CockpitLayoutPolicy.presentsSplitRail(
-                contentWidth: CockpitLayoutPolicy.contentWidth(forWindowWidth: 960)
-            )
-        )
-        XCTAssertEqual(
-            CockpitLayoutPolicy.contentWidth(forWindowWidth: 960),
-            720
-        )
-        XCTAssertEqual(
-            CockpitLayoutPolicy.narrowSecondaryPlacement(contentWidth: 720),
-            .stackBelowPrimary
-        )
-    }
-
-    func testSplitThresholdBoundary() {
-        XCTAssertTrue(CockpitLayoutPolicy.presentsSplitRail(contentWidth: 730))
-        XCTAssertFalse(CockpitLayoutPolicy.presentsSplitRail(contentWidth: 729))
-        XCTAssertEqual(
-            CockpitLayoutPolicy.windowWidth(forContentWidth: 730),
-            970
-        )
-    }
-
-    func testWindowRungsMatchSidebarContract() {
-        XCTAssertEqual(CockpitLayoutPolicy.minimumWindowWidth, 960)
+    func testWindowRungs() {
+        XCTAssertEqual(CockpitLayoutPolicy.minimumWindowWidth, 640)
         XCTAssertEqual(CockpitLayoutPolicy.standardWindowWidth, 1_024)
         XCTAssertEqual(CockpitLayoutPolicy.defaultLaunchWindowWidth, 1_180)
-        XCTAssertEqual(CockpitLayoutPolicy.sidebarMaxWidth, 240)
-        XCTAssertEqual(
-            CockpitLayoutPolicy.contentWidth(forWindowWidth: 1_180),
-            940
-        )
+        XCTAssertEqual(CockpitLayoutPolicy.conversationWidth, 420)
+        XCTAssertEqual(CockpitLayoutPolicy.conversationBesideWindowWidth, 1_020)
     }
 
-    func testFixedAndExpandingRailWidthsPerDesk() {
-        XCTAssertEqual(CockpitLayoutPolicy.railWidth, 240)
-        XCTAssertEqual(CockpitLayoutPolicy.inboxRailWidth, 280)
-        XCTAssertEqual(CockpitLayoutPolicy.conversationUnderstandingRailWidth, 330)
-        XCTAssertEqual(
-            CockpitLayoutPolicy.railWidth(for: .today, contentWidth: 784),
-            240
-        )
-        XCTAssertEqual(
-            CockpitLayoutPolicy.railWidth(for: .inbox, contentWidth: 784),
-            280
-        )
-        XCTAssertEqual(
-            CockpitLayoutPolicy.railWidth(for: .schedule, contentWidth: 730),
-            240
-        )
-        XCTAssertEqual(
-            CockpitLayoutPolicy.railWidth(for: .schedule, contentWidth: 784),
-            246.48,
-            accuracy: 0.01
-        )
-        XCTAssertEqual(
-            CockpitLayoutPolicy.railWidth(for: .schedule, contentWidth: 1_400),
-            320
-        )
+    func testWidthClassChangesExactlyAtItsBoundaries() {
+        XCTAssertEqual(CockpitLayoutPolicy.widthClass(contentWidth: 699), .compact)
+        XCTAssertEqual(CockpitLayoutPolicy.widthClass(contentWidth: 700), .regular)
+        XCTAssertEqual(CockpitLayoutPolicy.widthClass(contentWidth: 899), .regular)
+        XCTAssertEqual(CockpitLayoutPolicy.widthClass(contentWidth: 900), .wide)
+        XCTAssertTrue(CockpitLayoutPolicy.WidthClass.compact < .regular)
+        XCTAssertTrue(CockpitLayoutPolicy.WidthClass.regular < .wide)
     }
 
-    func testEveryDeskStacksSecondaryRailWhenNarrow() {
-        for desk in CockpitLayoutPolicy.Desk.allCases {
-            XCTAssertEqual(
-                CockpitLayoutPolicy.narrowSecondaryPlacement(for: desk),
-                .stackBelowPrimary,
-                "\(desk.rawValue) must keep secondary content reachable by stacking"
+    func testEachWindowRungGetsItsIntendedShape() {
+        func shape(window: Double, conversation: Bool) -> CockpitLayoutPolicy.WidthClass {
+            let takesRoom = conversation && CockpitLayoutPolicy.showsConversationBesideCanvas(windowWidth: window)
+            return CockpitLayoutPolicy.widthClass(
+                contentWidth: window - (takesRoom ? CockpitLayoutPolicy.conversationWidth : 0)
             )
         }
+        XCTAssertEqual(shape(window: 640, conversation: false), .compact)
+        XCTAssertEqual(shape(window: 1_024, conversation: false), .wide)
+        XCTAssertEqual(shape(window: 1_180, conversation: false), .wide)
+        XCTAssertEqual(shape(window: 1_024, conversation: true), .compact)
+        XCTAssertEqual(shape(window: 1_180, conversation: true), .regular)
     }
 
-    func testAuthoritativeContentWidthOverridesUnderReportedGeometry() {
-        // GeometryReader under-reports (~500) while the AppKit window still hosts
-        // the 1024 desk (784 content). Prefer the authoritative window width.
+    func testConversationCoversThePageInsteadOfSqueezingIt() {
+        XCTAssertFalse(CockpitLayoutPolicy.showsConversationBesideCanvas(windowWidth: 640))
+        XCTAssertFalse(CockpitLayoutPolicy.showsConversationBesideCanvas(windowWidth: 1_019))
+        XCTAssertTrue(CockpitLayoutPolicy.showsConversationBesideCanvas(windowWidth: 1_020))
+        // Whatever stays beside it is never narrower than a page can be.
+        XCTAssertGreaterThanOrEqual(
+            CockpitLayoutPolicy.conversationBesideWindowWidth - CockpitLayoutPolicy.conversationWidth,
+            600
+        )
+    }
+
+    func testSupportingColumnNeedsTheWideShape() {
+        XCTAssertTrue(CockpitLayoutPolicy.presentsSplitRail(contentWidth: 900))
+        XCTAssertFalse(CockpitLayoutPolicy.presentsSplitRail(contentWidth: 899))
+    }
+
+    func testAuthoritativeContentWidthOverridesMisreportedGeometry() {
+        // GeometryReader can under- or over-report while the window settles.
         XCTAssertTrue(
-            CockpitLayoutPolicy.presentsSplitRail(
-                measuredContentWidth: 500,
-                authoritativeContentWidth: 784
-            )
+            CockpitLayoutPolicy.presentsSplitRail(measuredContentWidth: 500, authoritativeContentWidth: 940)
         )
         XCTAssertFalse(
-            CockpitLayoutPolicy.presentsSplitRail(
-                measuredContentWidth: 800,
-                authoritativeContentWidth: 720
-            )
+            CockpitLayoutPolicy.presentsSplitRail(measuredContentWidth: 1_050, authoritativeContentWidth: 784)
         )
+        // A host without a window width uses the width it measured.
         XCTAssertTrue(
-            CockpitLayoutPolicy.presentsSplitRail(
-                measuredContentWidth: 784,
-                authoritativeContentWidth: nil
-            )
+            CockpitLayoutPolicy.presentsSplitRail(measuredContentWidth: 1_050, authoritativeContentWidth: nil)
         )
     }
 
     func testLayoutContentWidthPrefersAuthoritativeLaunchDetail() {
         XCTAssertEqual(
-            CockpitLayoutPolicy.layoutContentWidth(
-                measuredContentWidth: 1_050,
-                authoritativeContentWidth: 940
-            ),
+            CockpitLayoutPolicy.layoutContentWidth(measuredContentWidth: 1_050, authoritativeContentWidth: 940),
             940
         )
-        XCTAssertEqual(
-            CockpitLayoutPolicy.layoutContentWidth(measuredContentWidth: 1_050),
-            CockpitLayoutPolicy.standardContentWidth
-        )
-        XCTAssertEqual(
-            CockpitLayoutPolicy.layoutContentWidth(measuredContentWidth: 640),
-            640
-        )
+        XCTAssertEqual(CockpitLayoutPolicy.layoutContentWidth(measuredContentWidth: 1_050), 1_050)
+        XCTAssertEqual(CockpitLayoutPolicy.layoutContentWidth(measuredContentWidth: 640), 640)
     }
 
-    func testVisualEvidenceForcesStandardSplitEvenWhenGeometryUnderReports() {
-        let evidenceEnvironment = [
-            VisualEvidenceRuntimeContext.referenceInstantEnvironmentKey: "2026-07-10T12:00:00Z",
-            VisualEvidenceRuntimeContext.timeZoneEnvironmentKey: "UTC",
-            VisualEvidenceRuntimeContext.localeEnvironmentKey: "en-US"
-        ]
-        XCTAssertTrue(
-            CockpitLayoutPolicy.presentsSplitRail(
-                measuredContentWidth: 500,
-                authoritativeContentWidth: nil,
-                environment: evidenceEnvironment
-            )
-        )
-        XCTAssertFalse(
-            CockpitLayoutPolicy.presentsSplitRail(
-                measuredContentWidth: 500,
-                authoritativeContentWidth: nil,
-                environment: [:]
-            )
-        )
-    }
-
-    func testSecondaryIntegrationsAreOmittedWhenTheRailStacks() {
-        XCTAssertTrue(
-            CockpitLayoutPolicy.showsSecondaryIntegrations(
-                contentWidth: CockpitLayoutPolicy.standardContentWidth
-            )
-        )
-        XCTAssertFalse(
-            CockpitLayoutPolicy.showsSecondaryIntegrations(
-                contentWidth: CockpitLayoutPolicy.contentWidth(forWindowWidth: 960)
-            )
-        )
-    }
-
-    func testPrimaryColumnMinimumLeavesRoomBesideFixedRails() {
-        // At the split floor, every fixed rail still leaves a usable primary.
-        let floor = CockpitLayoutPolicy.splitMinimumContentWidth
-        let spacing = CockpitLayoutPolicy.splitSpacing
+    func testBothColumnsStayComfortableAtTheSplitFloor() {
+        let pageMargins = 48.0
         XCTAssertGreaterThanOrEqual(
-            floor - CockpitLayoutPolicy.railWidth - spacing,
+            CockpitLayoutPolicy.splitMinimumContentWidth
+                - pageMargins
+                - CockpitLayoutPolicy.railWidth
+                - CockpitLayoutPolicy.splitSpacing,
             CockpitLayoutPolicy.primaryColumnMinimumWidth
         )
-        XCTAssertGreaterThanOrEqual(
-            floor - CockpitLayoutPolicy.inboxRailWidth - spacing,
-            400
-        )
+    }
+
+    func testPagesStopGrowingAtAReadableWidth() {
+        XCTAssertEqual(CockpitLayoutPolicy.pageColumnWidth(spansRail: false), 760)
+        XCTAssertEqual(CockpitLayoutPolicy.pageColumnWidth(spansRail: true), 1_056)
+        // Calendars and boards gain from width, so they keep growing for longer.
+        XCTAssertEqual(CockpitLayoutPolicy.canvasWidth, 1_680)
     }
 }

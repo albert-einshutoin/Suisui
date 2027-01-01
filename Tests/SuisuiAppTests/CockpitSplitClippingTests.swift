@@ -4,12 +4,17 @@ import SwiftUI
 import XCTest
 @testable import Suisui
 
-/// Renders split desks in the narrower column the 1024pt window really gives
-/// them, while the board still publishes 784pt. Source-string checks cannot see
-/// a rail running past its column, so these measure pixels.
+/// Renders each desk in every shape a resized window gives it. Source-string
+/// checks cannot see a card running past its column, so these measure pixels.
 @MainActor
 final class CockpitSplitClippingTests: XCTestCase {
-    /// Detail column of a 1024pt window after the sidebar and its divider.
+    /// What the board window publishes, one per shape: compact, regular, wide.
+    private let contentWidths = [
+        CockpitLayoutPolicy.minimumWindowWidth,
+        776,
+        CockpitLayoutPolicy.defaultLaunchWindowWidth,
+    ]
+    /// A page beside the open conversation in a wide window.
     private let detailWidth = 776
     /// The same column after the settings scene padding and tab frame.
     private let settingsWidth = 736
@@ -17,25 +22,31 @@ final class CockpitSplitClippingTests: XCTestCase {
     /// Room past the column where overflowing content becomes visible.
     private let gutter = 80
 
-    func testProjectsPortfolioKeepsItsTrailingMargin() throws {
+    func testProjectsPortfolioKeepsItsTrailingMarginInEveryShape() throws {
         let viewModel = try makeViewModel()
-        try assertTrailingMargin(18, width: detailWidth) {
-            ProjectsPortfolioOverview(viewModel: viewModel) { _ in }
+        try assertPageMarginInEveryShape(columnWidth: CockpitLayoutPolicy.pageColumnWidth(spansRail: true)) {
+            portfolio(viewModel)
         }
     }
 
-    func testProjectDetailOverviewKeepsItsTrailingMargin() throws {
+    func testProjectDetailOverviewKeepsItsTrailingMarginInEveryShape() throws {
         let viewModel = try makeViewModel()
         let project = try XCTUnwrap(viewModel.snapshot.projects.first { $0.title == "Layout sample 1" })
-        try assertTrailingMargin(18, width: detailWidth) {
+        try assertPageMarginInEveryShape {
             ProjectBoardDetail(project: project, displayMode: .constant(.overview), viewModel: viewModel)
         }
     }
 
-    func testScheduleWeekKeepsItsTrailingMargin() throws {
+    func testScheduleWeekKeepsItsTrailingMarginInEveryShape() throws {
         let viewModel = try makeViewModel()
-        try assertTrailingMargin(14, width: detailWidth) {
-            ScheduleWorkflowView(viewModel: viewModel)
+        try assertPageMarginInEveryShape { ScheduleWorkflowView(viewModel: viewModel) }
+    }
+
+    func testInboxKeepsItsTrailingMarginInEveryShape() throws {
+        let viewModel = try makeViewModel()
+        XCTAssertNotNil(viewModel.createInboxTask(InboxTaskDraft(title: "Layout sample")))
+        try assertPageMarginInEveryShape(columnWidth: CockpitLayoutPolicy.pageColumnWidth(spansRail: true)) {
+            InboxWorkflowView(viewModel: viewModel)
         }
     }
 
@@ -77,19 +88,37 @@ final class CockpitSplitClippingTests: XCTestCase {
     func testProjectsPortfolioStartsItsDeskRightBelowTheHeader() throws {
         let viewModel = try makeViewModel()
         let image = try render(width: detailWidth, scheme: .light) {
-            ProjectsPortfolioOverview(viewModel: viewModel) { _ in }
+            portfolio(viewModel)
         }
         XCTAssertTrue(
             image.hasInk(x: 0..<300, y: 14..<60),
             "the header must sit at the top of the desk"
         )
-        // The first card row spans the whole column now that no rail sits beside it.
-        for x in [100, detailWidth - 100] {
-            XCTAssertTrue(
-                image.hasInk(x: (x - 60)..<(x + 60), y: 130..<140),
-                "the cards must follow the header without a tall gap"
-            )
+        // The first row inked near both edges is the card row: it spans the column.
+        let cardsTop = try XCTUnwrap(
+            (60..<height).first { row in
+                [100, detailWidth - 100].allSatisfy { image.hasInk(x: ($0 - 40)..<($0 + 40), y: row..<(row + 1)) }
+            },
+            "the cards must span the column"
+        )
+        var gap = 0
+        for row in 24..<cardsTop {
+            gap = image.hasInk(x: 0..<detailWidth, y: row..<(row + 1)) ? 0 : gap + 1
+            XCTAssertLessThanOrEqual(gap, 40, "the cards must follow the header without a tall gap")
         }
+    }
+
+    private func portfolio(_ viewModel: ProjectBoardViewModel) -> ProjectsPortfolioOverview {
+        ProjectsPortfolioOverview(
+            viewModel: viewModel,
+            smartLists: [],
+            onOpenProject: { _ in },
+            onOpenArchivedProject: { _ in },
+            onCreateProject: {},
+            onOpenSmartList: { _ in },
+            onCreateSmartList: {},
+            onDeleteSmartList: { _ in }
+        )
     }
 
     private let readinessGroups = [
@@ -105,25 +134,49 @@ final class CockpitSplitClippingTests: XCTestCase {
         }),
     ]
 
+    /// A page stops growing at its column width and centers from there, so the
+    /// margin is the page margin plus half of whatever room is left over.
+    private func assertPageMarginInEveryShape<Content: View>(
+        columnWidth: Double = CockpitLayoutPolicy.canvasWidth,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        @ViewBuilder content: () -> Content
+    ) throws {
+        for contentWidth in contentWidths {
+            // A divider keeps a few points while a panel is open.
+            let width = contentWidth - 8
+            let unused = max(0, width - 2 * Double(SuisuiSpacing.xl) - columnWidth)
+            try assertTrailingMargin(
+                Int(SuisuiSpacing.xl) + Int(unused / 2),
+                width: Int(width),
+                publishedWidth: contentWidth,
+                file: file,
+                line: line,
+                content: content
+            )
+        }
+    }
+
     private func assertTrailingMargin<Content: View>(
         _ margin: Int,
         width: Int,
+        publishedWidth: Double = 776,
         file: StaticString = #filePath,
         line: UInt = #line,
         @ViewBuilder content: () -> Content
     ) throws {
         for scheme in [ColorScheme.light, .dark] {
-            let image = try render(width: width, scheme: scheme, content: content)
+            let image = try render(width: width, publishedWidth: publishedWidth, scheme: scheme, content: content)
             let edge = width - margin
             XCTAssertTrue(
                 image.hasInk(x: (edge - 6)..<(edge - 1), y: 0..<height),
-                "the rail must reach its trailing margin (\(scheme))",
+                "the rail must reach its trailing margin (\(width)pt, \(scheme))",
                 file: file,
                 line: line
             )
             XCTAssertFalse(
                 image.hasInk(x: (edge + 1)..<(width + gutter), y: 0..<height),
-                "nothing may run past the trailing margin (\(scheme))",
+                "nothing may run past the trailing margin (\(width)pt, \(scheme))",
                 file: file,
                 line: line
             )
@@ -143,6 +196,7 @@ final class CockpitSplitClippingTests: XCTestCase {
 
     private func render<Content: View>(
         width: Int,
+        publishedWidth: Double = 776,
         scheme: ColorScheme,
         @ViewBuilder content: () -> Content
     ) throws -> RenderedDesk {
@@ -156,9 +210,8 @@ final class CockpitSplitClippingTests: XCTestCase {
             // No desk uses this color, so any surface stands out in both schemes.
             .background(Color(red: 1, green: 0, blue: 1))
             .environment(\.colorScheme, scheme)
-            // The board publishes window width minus the sidebar cap, which is
-            // wider than the column a desk is actually given.
-            .environment(\.cockpitAuthoritativeContentWidth, CockpitLayoutPolicy.standardContentWidth)
+            // The published width can be a divider wider than the real column.
+            .environment(\.cockpitAuthoritativeContentWidth, publishedWidth)
         )
         host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         host.frame = NSRect(x: 0, y: 0, width: canvasWidth, height: height)

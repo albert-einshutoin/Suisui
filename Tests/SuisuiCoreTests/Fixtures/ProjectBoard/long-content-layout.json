@@ -15,8 +15,6 @@
   "expectedGuards": [
     "lineLimit",
     "truncationMode",
-    "minimumScaleFactor",
-    "help",
-    "ProjectBoardLayoutMetrics.emptyColumnMinHeight"
+    "help"
   ]
 }

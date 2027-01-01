@@ -65,7 +65,7 @@ private struct SettingsReadinessGroupView: View {
                     // Naming the subjects makes a collapsed group answer "ready
                     // for what?" without a click.
                     Text(subjectSummary)
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -110,9 +110,9 @@ private struct SettingsReadinessRowView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(localizedSettingsDisplay(row.title))
-                    .font(.subheadline.weight(.semibold))
+                    .font(.body.weight(.semibold))
                 Text(localizedSettingsDisplay(row.detail))
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -123,18 +123,12 @@ private struct SettingsReadinessRowView: View {
                 Button(localizedSettingsDisplay(action.title)) {
                     performAction(action)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.suisuiSecondary)
                 .accessibilityIdentifier("settings-readiness-action-\(row.id)")
                 .accessibilityHint("Opens the relevant setting or retries this readiness check.")
             }
         }
-        .padding(10)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
-        .overlay {
-            RoundedRectangle(cornerRadius: SuisuiRadius.card)
-                .stroke(row.state.borderColor, lineWidth: 1)
-        }
+        .padding(.vertical, SuisuiSpacing.sm)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-readiness-row-\(row.id)")
     }
@@ -191,15 +185,6 @@ private extension SettingsReadinessState {
         case .needsAction: "exclamationmark.triangle.fill"
         case .blocked: "xmark.octagon.fill"
         case .unsupported: "nosign"
-        }
-    }
-
-    var borderColor: Color {
-        switch self {
-        case .blocked:
-            SuisuiBorder.danger
-        case .ready, .setupWhenNeeded, .checking, .needsAction, .unsupported:
-            SuisuiBorder.subtle
         }
     }
 }

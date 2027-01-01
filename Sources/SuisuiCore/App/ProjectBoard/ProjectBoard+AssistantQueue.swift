@@ -2,9 +2,15 @@ import Foundation
 
 extension ProjectBoardViewModel {
 
+    /// The task a reschedule suggestion would move, if it is still on the board.
+    public func taskProposedForRescheduling(byQueueItemID itemID: String) -> ProjectBoardTask? {
+        MissedTaskRescheduleSuggestionPlanner.taskID(fromItemID: itemID).flatMap(task(id:))
+    }
+
     func refreshAssistantQueueSnapshot() -> String? {
         guard let assistantQueueStore else {
             assistantQueueSnapshot = .empty
+            assistantQueueAttentionRows = []
             assistantQueueSelectedItemIDs = []
             return nil
         }
@@ -32,11 +38,22 @@ extension ProjectBoardViewModel {
                 viewFilter: assistantQueueViewFilter,
                 sort: assistantQueueSort
             )
+            // Today asks about everything that needs an answer. It must not
+            // fall silent because the queue screen was left on another filter.
+            assistantQueueAttentionRows = assistantQueueViewFilter == .needsAttention
+                ? assistantQueueSnapshot.rows
+                : try assistantQueueStore.readModelSnapshot(
+                    filter: AssistantQueueViewFilter.needsAttention.storeFilter(limit: 100),
+                    receipts: receipts,
+                    viewFilter: .needsAttention,
+                    sort: .needsActionFirst
+                ).rows
             pruneAssistantQueueSelectionToVisibleRows()
             refreshScheduleCalendarApplyStatus()
             return receiptErrorMessage
         } catch {
             assistantQueueSnapshot = .empty
+            assistantQueueAttentionRows = []
             assistantQueueSelectedItemIDs = []
             return AssistantQueueStoreError.userMessage(for: error)
         }

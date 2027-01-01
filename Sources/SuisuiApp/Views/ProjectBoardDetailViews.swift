@@ -2,8 +2,8 @@ import Foundation
 import SuisuiCore
 import SwiftUI
 
+/// Finished work stays out of the way until someone asks for it.
 private enum ProjectPortfolioFilter: String, CaseIterable, Identifiable {
-    case all
     case active
     case overdue
     case completed
@@ -12,17 +12,16 @@ private enum ProjectPortfolioFilter: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .all:
-            "All"
         case .active:
             "Active"
         case .overdue:
             "Overdue"
         case .completed:
-            "Completed"
+            "Completed and Archived"
         }
     }
 }
+
 private enum ProjectPortfolioSort: String, CaseIterable, Identifiable {
     case risk
     case progress
@@ -44,73 +43,196 @@ private enum ProjectPortfolioSort: String, CaseIterable, Identifiable {
 
 struct ProjectsPortfolioOverview: View {
     @ObservedObject var viewModel: ProjectBoardViewModel
+    let smartLists: [SmartList]
     let onOpenProject: (Int64) -> Void
-    @State private var filter: ProjectPortfolioFilter = .all
+    let onOpenArchivedProject: (Int64) -> Void
+    let onCreateProject: () -> Void
+    let onOpenSmartList: (SmartList) -> Void
+    let onCreateSmartList: () -> Void
+    let onDeleteSmartList: (SmartList) -> Void
+    @State private var filter: ProjectPortfolioFilter = .active
     @State private var sort: ProjectPortfolioSort = .risk
 
+    @Environment(\.suisuiWidthClass) private var widthClass
+
     private var summaries: [ProjectPortfolioSummary] {
-        sorted(filtered(viewModel.derivedReadModels.projectPortfolioSummaries))
+        sorted(matching(filter))
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: 12) {
-                    header
-                    Spacer(minLength: 12)
-                    controls
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: SuisuiSpacing.lg) {
+                SuisuiScreenHeader("Projects") {
+                    newProjectButton
+                }
+                HStack(alignment: .center, spacing: SuisuiSpacing.md) {
+                    filterBar
+                    Spacer(minLength: SuisuiSpacing.sm)
+                    sortMenu
                 }
 
-                VStack(alignment: .leading, spacing: 10) {
-                    header
-                    controls
-                }
-            }
-
-            if summaries.isEmpty {
-                ContentUnavailableView(
-                    "No Projects",
-                    systemImage: "folder",
-                    description: Text("Create a project to compare progress, risk, and next due work.")
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if let globalProposalTitle {
-                            projectsGlobalProposalBanner(title: globalProposalTitle)
-                        }
-                        projectGrid
+                if summaries.isEmpty, archivedProjects.isEmpty {
+                    emptyState
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, SuisuiSpacing.xl)
+                } else {
+                    projectGrid
+                    if sort == .risk, let portfolioRankingRuleDescription {
+                        Text(portfolioRankingRuleDescription)
+                            .font(SuisuiTypography.metadata)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("projects-portfolio-ranking-rule")
                     }
                 }
+
+                if !archivedProjects.isEmpty { archivedProjectList }
+                smartListSection
             }
+            .padding(.vertical, SuisuiSpacing.xl)
+            .suisuiPageColumn(spansRail: widthClass == .wide)
         }
-        .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("projects-portfolio-overview")
         .accessibilityLabel("Projects portfolio overview")
         .accessibilityHint("Compares local project progress, risk, due dates, and next actions.")
+        // Coming back from a finished project returns to the list it was in.
+        .onAppear { filter = viewModel.showsArchivedProjects ? .completed : .active }
+        .onChange(of: filter) { _, filter in
+            // Archived projects are loaded only while someone looks at them.
+            let showsArchived = filter == .completed
+            if viewModel.showsArchivedProjects != showsArchived {
+                viewModel.setShowsArchivedProjects(showsArchived)
+            }
+        }
     }
 
-    private var header: some View {
-        ProjectPortfolioHeader(
-            title: "All Projects",
-            subtitle: localizedCount(summaries.count, one: "%d project compared", other: "%d projects compared"),
-            systemImage: "square.grid.2x2",
-            rankingRuleDescription: portfolioRankingRuleDescription
-        )
+    private var newProjectButton: some View {
+        Button(action: onCreateProject) {
+            Label("New Project", systemImage: "plus")
+        }
+        .buttonStyle(.suisuiSecondary)
+        .accessibilityIdentifier("project-board-add-project")
+        .accessibilityHint("Creates a new local project and selects it.")
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        switch filter {
+        case .active:
+            ContentUnavailableView {
+                Label("No Projects", systemImage: "square.grid.2x2")
+            } description: {
+                Text("Group tasks that belong together, such as a trip or a launch.")
+            }
+        case .overdue:
+            ContentUnavailableView("Nothing is overdue", systemImage: "checkmark.circle")
+        case .completed:
+            ContentUnavailableView("No finished projects yet", systemImage: "archivebox")
+        }
+    }
+
+    /// Saved filters across every project. They follow the cards because most
+    /// people open a project, and only some want their own views.
+    private var smartListSection: some View {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+            HStack {
+                Text("Smart Lists")
+                    .font(SuisuiTypography.sectionTitle)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: SuisuiSpacing.sm)
+                Button("New Smart List…", action: onCreateSmartList)
+                    .buttonStyle(.suisuiSecondary)
+                    .accessibilityIdentifier("projects-add-smart-list")
+                    .accessibilityHint("Creates a saved filter for tasks.")
+            }
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 200), spacing: SuisuiSpacing.md, alignment: .top)],
+                alignment: .leading,
+                spacing: SuisuiSpacing.md
+            ) {
+                ForEach(smartLists) { smartListButton($0) }
+            }
+        }
+        .padding(.top, SuisuiSpacing.md)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("projects-smart-lists")
+    }
+
+    private func smartListButton(_ smartList: SmartList) -> some View {
+        // Fixed names stay localizable; user-authored names stay verbatim.
+        let title = smartList.isPreset ? localizedDisplay(smartList.name) : smartList.name
+        return Button { onOpenSmartList(smartList) } label: {
+            Label {
+                Text(verbatim: title)
+                    .lineLimit(1)
+            } icon: {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                    .foregroundStyle(SuisuiBrand.soloBlue)
+            }
+            .font(SuisuiTypography.body)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .soloCard()
+            .contentShape(RoundedRectangle(cornerRadius: SuisuiRadius.card))
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("projects-smart-list-\(smartList.id)")
+        .contextMenu {
+            if !smartList.isPreset {
+                Button(role: .destructive) {
+                    onDeleteSmartList(smartList)
+                } label: {
+                    Label("Delete Smart List", systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    /// Progress means nothing once a project is put away, so these are plain rows.
+    private var archivedProjects: [ProjectBoardProject] {
+        filter == .completed ? viewModel.snapshot.projects.filter(\.isArchived) : []
+    }
+
+    private var archivedProjectList: some View {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+            Text("Archived")
+                .font(SuisuiTypography.sectionTitle)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(archivedProjects) { project in
+                Button { onOpenArchivedProject(project.id) } label: {
+                    HStack(spacing: SuisuiSpacing.sm) {
+                        Image(systemName: "archivebox")
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        Text(verbatim: project.title)
+                            .lineLimit(1)
+                        Spacer(minLength: SuisuiSpacing.sm)
+                        Text(verbatim: localizedTaskCount(project.taskCount))
+                            .font(SuisuiTypography.metadata)
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(SuisuiTypography.body)
+                    .soloCard()
+                    .contentShape(RoundedRectangle(cornerRadius: SuisuiRadius.card))
+                }
+                .buttonStyle(.plain)
+                .help(project.title)
+                .accessibilityIdentifier("projects-archived-\(project.id)")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("project-board-show-archived")
     }
 
     /// Cards open their project directly. A summary rail used to sit beside
     /// them and repeat what the project's own overview shows one click later.
     private var projectGrid: some View {
         LazyVGrid(
-            // ~220pt minimum gives three portfolio cards at the 1024pt
-            // canonical window.
-            columns: [GridItem(.adaptive(minimum: 220), spacing: 12)],
+            columns: [GridItem(.adaptive(minimum: 260), spacing: SuisuiSpacing.md, alignment: .top)],
             alignment: .leading,
-            spacing: 12
+            spacing: SuisuiSpacing.md
         ) {
             ForEach(summaries) { summary in
                 let milestone = nextMilestone(for: summary)
@@ -120,9 +242,12 @@ struct ProjectsPortfolioOverview: View {
                     nextMilestoneDueAt: milestone?.dueAt,
                     onOpen: { onOpenProject(summary.projectID) }
                 )
+                // A task dragged from another window lands in this project.
+                .dropDestination(for: String.self) { rawIDs, _ in
+                    viewModel.moveDroppedTasks(ids: rawIDs, toProjectID: summary.projectID)
+                }
             }
         }
-        .padding(.vertical, 2)
     }
 
     private func nextMilestone(for summary: ProjectPortfolioSummary) -> ProjectBoardMilestone? {
@@ -133,118 +258,58 @@ struct ProjectsPortfolioOverview: View {
             .first
     }
 
-    /// Cross-project attention only when blocked or overdue work exists locally.
-    private var globalProposalTitle: String? {
-        let blocked = summaries.reduce(0) { $0 + $1.blockedTaskCount }
-        let overdue = summaries.reduce(0) { $0 + $1.overdueTaskCount }
-        guard blocked > 0 || overdue > 0 else {
-            return nil
-        }
-        if blocked > 0, overdue > 0 {
-            return localizedDisplay("Needs attention across projects: %d blocked, %d overdue.", blocked, overdue)
-        }
-        if blocked > 0 {
-            return localizedDisplay("Needs attention across projects: %d blocked.", blocked)
-        }
-        return localizedDisplay("Needs attention across projects: %d overdue.", overdue)
-    }
-
-    private func projectsGlobalProposalBanner(title: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "sparkles")
-                .foregroundStyle(SuisuiBrand.soloBlue)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Suisui suggestion")
-                    .font(.caption.weight(.semibold))
-                Text(title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
-            if let focus = summaries.first(where: { $0.blockedTaskCount > 0 || $0.overdueTaskCount > 0 }) {
-                Button("Review") {
-                    onOpenProject(focus.projectID)
-                }
-                .controlSize(.small)
-                .buttonStyle(.bordered)
-                .help(focus.title)
-                .accessibilityIdentifier("projects-portfolio-global-proposal-open")
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: SuisuiRadius.card, style: .continuous)
-                .stroke(SuisuiBrand.soloBlue.opacity(0.28), lineWidth: 1)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("projects-portfolio-global-proposal")
-        .accessibilityLabel(title)
-    }
-
     private var portfolioRankingRuleDescription: String? {
         summaries.first.map {
             String(localized: String.LocalizationValue($0.localHealthRuleDescription))
         }
     }
 
-    private var controls: some View {
-        HStack(spacing: 8) {
-            Picker("Project Filter", selection: $filter) {
-                ForEach(ProjectPortfolioFilter.allCases) { filter in
-                    Text(filterTitle(for: filter)).tag(filter)
-                }
-            }
-            .pickerStyle(.segmented)
-            // A visible label gets no width beside the segments, wraps one
-            // character per line and stretches the header. VoiceOver keeps it.
-            .labelsHidden()
-            .frame(maxWidth: 420)
-            .accessibilityIdentifier("projects-portfolio-filter")
+    private var filterBar: some View {
+        SuisuiChoiceBar(
+            choices: ProjectPortfolioFilter.allCases.map {
+                .init(
+                    value: $0,
+                    title: filterTitle(for: $0),
+                    identifier: "projects-portfolio-filter-\($0.rawValue)"
+                )
+            },
+            selection: $filter
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("projects-portfolio-filter")
+        .accessibilityLabel("Project Filter")
+    }
 
-            Menu {
-                Picker("Sort Projects", selection: $sort) {
-                    ForEach(ProjectPortfolioSort.allCases) { sort in
-                        Text(LocalizedStringKey(sort.title)).tag(sort)
-                    }
+    private var sortMenu: some View {
+        Menu {
+            Picker("Sort Projects", selection: $sort) {
+                ForEach(ProjectPortfolioSort.allCases) { sort in
+                    Text(LocalizedStringKey(sort.title)).tag(sort)
                 }
-            } label: {
-                Label("Sort", systemImage: "arrow.up.arrow.down")
             }
-            .help("Sort projects")
-            .accessibilityIdentifier("projects-portfolio-sort")
+            .pickerStyle(.inline)
+        } label: {
+            Label("Sort", systemImage: "arrow.up.arrow.down")
         }
+        .buttonStyle(.suisuiSecondary)
+        .fixedSize()
+        .help("Sort projects")
+        .accessibilityIdentifier("projects-portfolio-sort")
     }
 
+    /// Archived projects are not loaded up front, so their total would be a guess.
     private func filterTitle(for filter: ProjectPortfolioFilter) -> String {
-        let count = viewModel.derivedReadModels.projectPortfolioSummaries.filter { summary in
-            switch filter {
-            case .all:
-                return true
-            case .active:
-                return summary.health != .completed
-            case .overdue:
-                return summary.overdueTaskCount > 0
-            case .completed:
-                return summary.health == .completed
-            }
-        }.count
-        return "\(String(localized: String.LocalizationValue(filter.title))) (\(count))"
+        let title = localizedDisplay(filter.title)
+        guard filter != .completed else { return title }
+        return "\(title) (\(matching(filter).count))"
     }
 
-    private func filtered(_ summaries: [ProjectPortfolioSummary]) -> [ProjectPortfolioSummary] {
-        summaries.filter { summary in
+    private func matching(_ filter: ProjectPortfolioFilter) -> [ProjectPortfolioSummary] {
+        viewModel.derivedReadModels.projectPortfolioSummaries.filter { summary in
             switch filter {
-            case .all:
-                return true
-            case .active:
-                return summary.health != .completed
-            case .overdue:
-                return summary.overdueTaskCount > 0
-            case .completed:
-                return summary.health == .completed
+            case .active: summary.health != .completed
+            case .overdue: summary.overdueTaskCount > 0
+            case .completed: summary.health == .completed
             }
         }
     }
@@ -268,41 +333,6 @@ struct ProjectsPortfolioOverview: View {
     }
 }
 
-private struct ProjectPortfolioHeader: View {
-    let title: String
-    let subtitle: String
-    let systemImage: String
-    /// Shown once for the whole portfolio. Each card used to carry this same
-    /// sentence, which said nothing about that particular project.
-    var rankingRuleDescription: String?
-
-    var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: SuisuiSpacing.sm) {
-                    Text(LocalizedStringKey(title))
-                        .font(.title2.weight(.semibold))
-                    if let rankingRuleDescription {
-                        Image(systemName: "info.circle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .help(rankingRuleDescription)
-                            .accessibilityLabel(rankingRuleDescription)
-                            .accessibilityIdentifier("projects-portfolio-ranking-rule")
-                    }
-                }
-                Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-        } icon: {
-            Image(systemName: systemImage)
-                .foregroundStyle(.blue)
-                .font(.title2)
-        }
-    }
-}
-
 private struct ProjectPortfolioCard: View {
     let summary: ProjectPortfolioSummary
     let nextMilestoneTitle: String?
@@ -311,53 +341,36 @@ private struct ProjectPortfolioCard: View {
 
     var body: some View {
         Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
                 Text(summary.title)
-                    .font(.headline)
-                    .lineLimit(1)
+                    .font(SuisuiTypography.sectionTitle)
+                    .lineLimit(2)
                     .truncationMode(.tail)
 
-                HStack(spacing: 8) {
-                    Label(localizedHealthTitle, systemImage: summary.health.systemImage)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(summary.health.tint)
-                    Spacer(minLength: 8)
+                HStack(spacing: SuisuiSpacing.sm) {
+                    ProgressView(value: summary.progress)
+                        .tint(summary.health == .completed ? SuisuiTone.positive.color : SuisuiBrand.soloBlue)
                     Text(percentLabel)
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .font(SuisuiTypography.metadata.monospacedDigit())
+                        .foregroundStyle(.secondary)
                 }
 
-                ProgressView(value: summary.progress)
-                    .tint(summary.health.tint)
+                Text(nextActionTitle)
+                    .font(SuisuiTypography.body)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    if let riskReason {
-                        Label(riskReason, systemImage: "exclamationmark.circle")
-                    }
-                    Label(nextActionTitle, systemImage: "arrow.right.circle")
-                    if let nextDueAt = summary.nextDueAt {
-                        Label(dayLabel(nextDueAt), systemImage: "calendar")
-                    }
-                    if let milestoneLabel {
-                        Label(milestoneLabel, systemImage: "flag")
-                    }
+                // A healthy project needs no status line.
+                if let riskReason {
+                    Label(riskReason, systemImage: summary.health.systemImage)
+                        .font(SuisuiTypography.metadata.weight(.medium))
+                        .foregroundStyle(summary.health.tint)
+                        .lineLimit(2)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
             }
-            .padding(12)
-            .frame(
-                maxWidth: .infinity,
-                minHeight: ProjectBoardLayoutMetrics.portfolioCardMinHeight,
-                maxHeight: .infinity,
-                alignment: .topLeading
-            )
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
-            .overlay {
-                RoundedRectangle(cornerRadius: SuisuiRadius.card)
-                    .stroke(summary.health.tint.opacity(0.32), lineWidth: 1)
-            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .soloCard()
             .contentShape(RoundedRectangle(cornerRadius: SuisuiRadius.card))
         }
         .buttonStyle(.plain)
@@ -441,36 +454,16 @@ struct ProjectBoardDetail: View {
     @State private var composingStatus: ProjectTaskStatus?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: 12) {
-                    ProjectHeaderSummary(project: project)
-
-                    Spacer(minLength: 12)
-
-                    ProjectHeaderActions(
-                        project: project,
-                        displayMode: $displayMode,
-                        onEditProject: onOpenProjectInspector,
-                        onAddTask: { startComposingTask() }
-                    )
-                }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    ProjectHeaderSummary(project: project)
-
-                    ProjectHeaderActions(
-                        project: project,
-                        displayMode: $displayMode,
-                        onEditProject: onOpenProjectInspector,
-                        onAddTask: { startComposingTask() }
-                    )
-                }
+        VStack(alignment: .leading, spacing: SuisuiSpacing.lg) {
+            HStack(alignment: .top, spacing: SuisuiSpacing.md) {
+                ProjectHeaderSummary(project: project)
+                Spacer(minLength: SuisuiSpacing.md)
+                editProjectButton
             }
 
             if let integrationStatusMessage = viewModel.integrationStatusMessage {
                 Label(integrationStatusMessage, systemImage: "arrow.left.arrow.right.circle")
-                    .font(.caption)
+                    .font(SuisuiTypography.metadata)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("project-board-integration-status")
             }
@@ -478,6 +471,7 @@ struct ProjectBoardDetail: View {
             if project.isArchived {
                 ArchivedProjectReadOnlyState()
             } else {
+                displayModeBar
                 switch displayMode {
                 case .overview:
                     ProjectDetailOverview(
@@ -495,7 +489,8 @@ struct ProjectBoardDetail: View {
                 case .flow:
                     ProjectTaskFlow(
                         tasks: project.tasks,
-                        selectedTaskID: $viewModel.selectedTaskID,
+                        selectedTaskID: viewModel.selectedTaskID,
+                        onToggleCompletion: { viewModel.toggleTaskCompletion(id: $0) },
                         onOpenTaskInspector: onOpenTaskInspector
                     )
                 case .list:
@@ -507,7 +502,8 @@ struct ProjectBoardDetail: View {
                 }
             }
         }
-        .padding(18)
+        .padding(.top, SuisuiSpacing.xl)
+        .suisuiPageColumn(fillsWindow: true)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("project-board-detail")
@@ -521,9 +517,31 @@ struct ProjectBoardDetail: View {
         }
     }
 
-    private func startComposingTask(status: ProjectTaskStatus = .backlog) {
-        displayMode = .board
-        composingStatus = status
+    private var displayModeBar: some View {
+        SuisuiChoiceBar(
+            choices: ProjectBoardDisplayMode.allCases.map { mode in
+                .init(
+                    value: mode,
+                    title: localizedDisplay(mode.label),
+                    identifier: "project-display-mode-\(mode.rawValue)"
+                )
+            },
+            selection: $displayMode
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Project view actions")
+        .accessibilitySortPriority(1)
+    }
+
+    private var editProjectButton: some View {
+        Button(action: onOpenProjectInspector) {
+            Label("Edit Project", systemImage: "slider.horizontal.3")
+        }
+        .buttonStyle(.suisuiSecondary)
+        .fixedSize()
+        .help("Open project details")
+        .accessibilityIdentifier("project-header-open-inspector")
+        .accessibilityHint("Opens this project's editable details in the inspector.")
     }
 }
 
@@ -542,69 +560,26 @@ private struct ProjectDetailOverview: View {
     let project: ProjectBoardProject
     @ObservedObject var viewModel: ProjectBoardViewModel
     let onOpenTaskInspector: (Int64) -> Void
-    @Environment(\.cockpitAuthoritativeContentWidth) private var authoritativeContentWidth
-
-    private let columns = [
-        GridItem(.adaptive(minimum: 280), spacing: 12)
-    ]
 
     var body: some View {
-        GeometryReader { proxy in
-            let layoutWidth = CockpitSplitLayout.layoutWidth(measuredWidth: proxy.size.width, authoritativeContentWidth: authoritativeContentWidth)
-            let isWide = CockpitSplitLayout.presentsSplitRail(
-                measuredWidth: proxy.size.width,
-                authoritativeContentWidth: authoritativeContentWidth
+        CockpitPage(ownsPageColumn: false) {
+            ProjectProgressOverview(project: project)
+            ProjectTaskSnapshotSection(
+                project: project,
+                onToggleCompletion: { viewModel.toggleTaskCompletion(id: $0) },
+                onOpenTaskInspector: onOpenTaskInspector
             )
-            let railWidth = CockpitSplitLayout.railWidth(for: .projects, contentWidth: layoutWidth)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    ProjectProgressOverview(project: project)
-
-                    if isWide {
-                        HStack(alignment: .top, spacing: CGFloat(CockpitLayoutPolicy.splitSpacing)) {
-                            LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-                                primaryOverviewPanels
-                            }
-                            .cockpitSplitPrimaryColumn()
-
-                            VStack(alignment: .leading, spacing: 12) {
-                                ProjectAssistantPanel(project: project, viewModel: viewModel)
-                                ProjectLocalSuggestionPanel(
-                                    project: project,
-                                    viewModel: viewModel,
-                                    onOpenTaskInspector: onOpenTaskInspector
-                                )
-                            }
-                            .cockpitSplitSecondaryRail(width: railWidth)
-                        }
-                        .cockpitSplitRow(maxWidth: layoutWidth)
-                    } else {
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-                            primaryOverviewPanels
-                            ProjectAssistantPanel(project: project, viewModel: viewModel)
-                            ProjectLocalSuggestionPanel(
-                                project: project,
-                                viewModel: viewModel,
-                                onOpenTaskInspector: onOpenTaskInspector
-                            )
-                        }
-                    }
-                }
-                .padding(.bottom, 4)
-            }
-            .scrollIndicators(.visible)
+            ProjectTimelineSection(project: project)
+            ProjectMilestoneSection(project: project, viewModel: viewModel)
+            ProjectArtifactSection(project: project, viewModel: viewModel)
+        } rail: {
+            ProjectLocalSuggestionPanel(
+                project: project,
+                viewModel: viewModel,
+                onOpenTaskInspector: onOpenTaskInspector
+            )
+            ProjectAssistantPanel(project: project, viewModel: viewModel)
         }
-    }
-
-    @ViewBuilder
-    private var primaryOverviewPanels: some View {
-        ProjectTaskSnapshotSection(
-            project: project,
-            onOpenTaskInspector: onOpenTaskInspector
-        )
-        ProjectMilestoneSection(project: project, viewModel: viewModel)
-        ProjectArtifactSection(project: project, viewModel: viewModel)
-        ProjectTimelineSection(project: project)
     }
 }
 
@@ -613,10 +588,6 @@ private struct ProjectProgressOverview: View {
 
     private var completedCount: Int {
         project.tasks.filter { $0.status == .done }.count
-    }
-
-    private var openCount: Int {
-        project.tasks.filter { $0.status != .done }.count
     }
 
     private var blockedCount: Int {
@@ -631,67 +602,30 @@ private struct ProjectProgressOverview: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                Label("Progress", systemImage: "chart.line.uptrend.xyaxis")
-                    .font(.headline)
-                Spacer()
+        ProjectOverviewPanel(title: "Progress") {
+            HStack(spacing: SuisuiSpacing.md) {
+                ProgressView(value: progress)
                 Text("\(Int((progress * 100).rounded()))%")
-                    .font(.headline.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .font(SuisuiTypography.sectionTitle.monospacedDigit())
             }
-
-            ProgressView(value: progress)
-
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    metricBadges
-                }
-
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 8)], alignment: .leading, spacing: 8) {
-                    metricBadges
-                }
+            // The screen title already counts open and total work.
+            if blockedCount > 0 {
+                Label(
+                    localizedDisplay("%d blocked", blockedCount),
+                    systemImage: ProjectTaskStatus.blocked.systemImage
+                )
+                .font(SuisuiTypography.metadata.weight(.medium))
+                .foregroundStyle(ProjectTaskStatus.blocked.tint)
             }
         }
-        .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("project-overview-progress")
-    }
-
-    @ViewBuilder
-    private var metricBadges: some View {
-        ProjectMetricBadge(label: "Open", value: openCount, tint: .blue)
-        ProjectMetricBadge(label: "Done", value: completedCount, tint: .green)
-        if blockedCount > 0 {
-            ProjectMetricBadge(label: "Blocked", value: blockedCount, tint: .orange)
-        }
-    }
-}
-
-private struct ProjectMetricBadge: View {
-    let label: String
-    let value: Int
-    let tint: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("\(value)")
-                .font(.headline.monospacedDigit())
-                .foregroundStyle(tint)
-            Text(LocalizedStringKey(label))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(minWidth: 72, alignment: .leading)
-        .padding(.vertical, 6)
-        .padding(.horizontal, 8)
-        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
 private struct ProjectTaskSnapshotSection: View {
     let project: ProjectBoardProject
+    let onToggleCompletion: (Int64) -> Void
     let onOpenTaskInspector: (Int64) -> Void
 
     private var openTasks: [ProjectBoardTask] {
@@ -712,45 +646,21 @@ private struct ProjectTaskSnapshotSection: View {
     }
 
     var body: some View {
-        ProjectOverviewPanel(title: "Tasks", systemImage: "checklist") {
+        ProjectOverviewPanel(title: "Tasks") {
             if openTasks.isEmpty {
                 Text("No open tasks")
-                    .font(.caption)
+                    .font(SuisuiTypography.body)
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(openTasks.prefix(5)) { task in
-                    Button {
-                        onOpenTaskInspector(task.id)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: task.status.systemImage)
-                                .foregroundStyle(task.status.tint)
-                                .frame(width: 16)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(task.title)
-                                    .font(.caption.weight(.medium))
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                                Text(localizedTaskDueLabel(task) ?? localizedDisplay(task.status.title))
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 8)
-                            Label {
-                                Text(LocalizedStringKey(task.priority.label))
-                            } icon: {
-                                Image(systemName: "flag")
-                            }
-                                .labelStyle(.iconOnly)
-                                .foregroundStyle(task.priority.color)
-                        }
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(openTasks.prefix(5)) { task in
+                        ProjectBoardTaskRow(
+                            task: task,
+                            openIdentifier: "project-overview-task-open-\(task.id)",
+                            onToggleCompletion: { onToggleCompletion(task.id) },
+                            onOpen: { onOpenTaskInspector(task.id) }
+                        )
                     }
-                    .buttonStyle(.plain)
-                    .help(task.title)
-                    .accessibilityIdentifier("project-overview-task-open-\(task.id)")
-                    .accessibilityLabel("Open task \(task.title)")
-                    .accessibilityHint("Opens the task inspector from the project overview.")
                 }
             }
         }
@@ -781,7 +691,6 @@ private struct ProjectMilestoneSection: View {
     var body: some View {
         ProjectOverviewPanel(
             title: "Milestones",
-            systemImage: "flag.checkered",
             form: project.isArchived ? nil : ProjectOverviewPanelForm(
                 title: "Add Milestone",
                 identifier: "project-milestone-show-form",
@@ -789,55 +698,42 @@ private struct ProjectMilestoneSection: View {
             )
         ) {
             if isAdding {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        milestoneTitleField
-                        milestoneDueField
-                        addButton
-                    }
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        milestoneTitleField
-                        milestoneDueField
-                        addButton
-                    }
+                VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                    milestoneTitleField
+                    milestoneDueField
+                    addButton
                 }
             }
 
             if orderedMilestones.isEmpty {
                 Text("No milestones yet")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(orderedMilestones.prefix(6)) { milestone in
-                    HStack(spacing: 8) {
-                        Image(systemName: milestone.isCompleted ? "checkmark.circle.fill" : "flag")
-                            .foregroundStyle(milestone.isCompleted ? SuisuiTone.positive.color : SuisuiBrand.soloBlue)
-                            .frame(width: 16)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(milestone.title)
-                                .font(.caption.weight(.medium))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                            Text(milestoneDueLabel(milestone.dueAt))
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 8)
-                        Button {
+                    HStack(spacing: SuisuiSpacing.sm) {
+                        TaskCompletionButton(
+                            isDone: milestone.isCompleted,
+                            taskTitle: milestone.title,
+                            identifier: "project-milestone-complete-\(milestone.id)"
+                        ) {
                             _ = viewModel.completeProjectMilestone(id: milestone.id, projectID: project.id)
-                        } label: {
-                            Label("Complete milestone", systemImage: "checkmark.circle")
                         }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .controlSize(.small)
                         .disabled(project.isArchived || milestone.isCompleted)
                         .help("Complete milestone")
-                        .accessibilityIdentifier("project-milestone-complete-\(milestone.id)")
                         .accessibilityLabel("Complete milestone \(milestone.title)")
                         .accessibilityHint("Marks this local project milestone as complete.")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(milestone.title)
+                                .font(SuisuiTypography.body.weight(.medium))
+                                .lineLimit(2)
+                                .truncationMode(.tail)
+                            Text(milestoneDueLabel(milestone.dueAt))
+                                .font(SuisuiTypography.metadata)
+                                .foregroundStyle(.secondary)
+                        }
                     }
+                    .padding(.horizontal, SuisuiSpacing.sm)
                     .accessibilityIdentifier("project-milestone-row-\(milestone.id)")
                 }
             }
@@ -866,7 +762,6 @@ private struct ProjectMilestoneSection: View {
     private var milestoneTitleField: some View {
         TextField("Milestone title", text: $milestoneTitle)
             .textFieldStyle(.roundedBorder)
-            .controlSize(.small)
             .onSubmit(addMilestone)
             .accessibilityIdentifier("project-milestone-title")
             .accessibilityLabel("Milestone title")
@@ -874,20 +769,18 @@ private struct ProjectMilestoneSection: View {
     }
 
     private var milestoneDueField: some View {
-        TextField("Due date", text: $milestoneDueAt)
-            .textFieldStyle(.roundedBorder)
-            .controlSize(.small)
-            .onSubmit(addMilestone)
-            .accessibilityIdentifier("project-milestone-due")
-            .accessibilityLabel("Milestone due date")
-            .accessibilityHint("Optional local milestone due date.")
+        OptionalDayPicker(
+            title: "Due date",
+            day: $milestoneDueAt,
+            identifier: "project-milestone-due",
+            hint: "Optional local milestone due date."
+        )
     }
 
     private var addButton: some View {
         Button(action: addMilestone) {
             Label("Add Milestone", systemImage: "plus")
         }
-        .controlSize(.small)
         .disabled(project.isArchived || milestoneTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         .accessibilityIdentifier("project-milestone-add")
         .accessibilityHint("Adds a local milestone without creating a task.")
@@ -903,7 +796,6 @@ private struct ProjectArtifactSection: View {
     var body: some View {
         ProjectOverviewPanel(
             title: "Artifacts",
-            systemImage: "doc.text",
             form: project.isArchived ? nil : ProjectOverviewPanelForm(
                 title: "Track Artifact",
                 identifier: "project-artifact-show-form",
@@ -911,37 +803,32 @@ private struct ProjectArtifactSection: View {
             )
         ) {
             if isAdding {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        artifactPathField
-                        trackArtifactButton
-                    }
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        artifactPathField
-                        trackArtifactButton
-                    }
+                VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                    artifactPathField
+                    trackArtifactButton
                 }
             }
 
             if project.artifacts.isEmpty {
                 Text("No tracked artifacts linked to this project")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(project.artifacts.prefix(4)) { artifact in
-                    HStack(spacing: 8) {
+                    HStack(spacing: SuisuiSpacing.sm) {
                         Image(systemName: artifact.createdState.systemImage)
+                            .font(.title3)
                             .foregroundStyle(artifact.createdState.tint)
-                            .frame(width: 16)
+                            .frame(width: 32)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(URL(fileURLWithPath: artifact.expectedPath).lastPathComponent)
-                                .font(.caption.weight(.medium))
+                                .font(SuisuiTypography.body.weight(.medium))
                                 .lineLimit(1)
-                                .truncationMode(.tail)
+                                .truncationMode(.middle)
                                 .help(artifact.expectedPath)
                             Text(LocalizedStringKey(artifact.createdState.label))
-                                .font(.caption2)
+                                .font(SuisuiTypography.metadata)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
@@ -962,7 +849,6 @@ private struct ProjectArtifactSection: View {
     private var artifactPathField: some View {
         TextField("Expected artifact path", text: $artifactPath)
             .textFieldStyle(.roundedBorder)
-            .controlSize(.small)
             .onSubmit(trackArtifact)
             .accessibilityIdentifier("project-artifact-path")
             .accessibilityLabel("Track artifact path")
@@ -973,7 +859,6 @@ private struct ProjectArtifactSection: View {
         Button(action: trackArtifact) {
             Label("Track Artifact", systemImage: "link.badge.plus")
         }
-        .controlSize(.small)
         .disabled(project.isArchived || artifactPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         .accessibilityIdentifier("project-artifact-track")
         .accessibilityLabel("Track artifact link")
@@ -984,12 +869,10 @@ private struct ProjectArtifactSection: View {
         Button {
             _ = viewModel.deleteProjectArtifact(id: artifact.id, projectID: project.id)
         } label: {
-            Label("Remove artifact link", systemImage: "xmark.circle")
+            Text("Remove")
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
+        .buttonStyle(.suisuiSecondary)
         .controlSize(.small)
-        .foregroundStyle(.secondary)
         .disabled(project.isArchived)
         .help("Remove artifact link without deleting the local file")
         .accessibilityIdentifier("project-artifact-remove-\(artifact.id)")
@@ -1010,26 +893,8 @@ private struct ProjectTimelineSection: View {
     }
 
     private var timelineItems: [ProjectTimelineItem] {
-        let taskItems = project.tasks
-            .compactMap { task -> ProjectTimelineItem? in
-                guard let dueAt = task.dueAt else {
-                    return nil
-                }
-                return .task(task, dueAt: dueAt)
-            }
-        let milestoneItems = project.milestones
-            .compactMap { milestone -> ProjectTimelineItem? in
-                guard let dueAt = milestone.dueAt else {
-                    return nil
-                }
-                return .milestone(milestone, dueAt: dueAt)
-            }
-        return (taskItems + milestoneItems).sorted { lhs, rhs in
-            if lhs.dueAt == rhs.dueAt {
-                return lhs.id < rhs.id
-            }
-            return lhs.dueAt < rhs.dueAt
-        }
+        project.tasks.compactMap { $0.dueAt.map(ProjectTimelineItem.task) }
+            + project.milestones.compactMap { $0.dueAt.map(ProjectTimelineItem.milestone) }
     }
 
     private var weekDays: [ProjectTimelineWeekDay] {
@@ -1041,42 +906,16 @@ private struct ProjectTimelineSection: View {
     }
 
     var body: some View {
-        ProjectOverviewPanel(title: "Timeline", systemImage: "calendar") {
+        // The tasks and milestones themselves are listed in the sections
+        // around this one; the strip only answers "which day is busy".
+        ProjectOverviewPanel(title: "Next 7 days") {
             ProjectTimelineWeekStrip(days: weekDays)
                 .accessibilityIdentifier("project-timeline-week")
 
             if timelineItems.isEmpty {
                 Text("No due dates yet")
-                    .font(.caption)
+                    .font(SuisuiTypography.body)
                     .foregroundStyle(.secondary)
-            } else {
-                ForEach(timelineItems.prefix(5)) { item in
-                    HStack(spacing: 8) {
-                        Circle()
-                            .fill(item.tint)
-                            .frame(width: 7, height: 7)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title)
-                                .font(.caption.weight(.medium))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                            Text(item.displayDueLabel)
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        if item.isMilestone {
-                            Image(systemName: "flag")
-                                .font(.caption2)
-                                .foregroundStyle(SuisuiBrand.soloBlue)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .help(item.title)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Project timeline item \(item.title)")
-                    .accessibilityValue(item.displayDueLabel)
-                    .accessibilityIdentifier("project-timeline-item-\(item.id)")
-                }
             }
         }
     }
@@ -1139,10 +978,10 @@ private struct ProjectTimelineWeekStrip: View {
             ForEach(days) { day in
                 VStack(spacing: 4) {
                     Text(shortWeekday(day.date))
-                        .font(.caption2.weight(.medium))
+                        .font(.callout.weight(.medium))
                         .foregroundStyle(.secondary)
                     Text(day.dayNumber)
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .font(.body.weight(.semibold).monospacedDigit())
                         .foregroundStyle(day.isToday ? Color.white : Color.primary)
                         .frame(width: 24, height: 24)
                         .background(
@@ -1214,37 +1053,15 @@ private struct ProjectTimelineWeekStrip: View {
     }
 }
 
-private enum ProjectTimelineItem: Identifiable {
-    case task(ProjectBoardTask, dueAt: String)
-    case milestone(ProjectBoardMilestone, dueAt: String)
-
-    var id: String {
-        switch self {
-        case .task(let task, _):
-            "task-\(task.id)"
-        case .milestone(let milestone, _):
-            "milestone-\(milestone.id)"
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .task(let task, _):
-            task.title
-        case .milestone(let milestone, _):
-            milestone.title
-        }
-    }
+private enum ProjectTimelineItem {
+    case task(dueAt: String)
+    case milestone(dueAt: String)
 
     var dueAt: String {
         switch self {
-        case .task(_, let dueAt), .milestone(_, let dueAt):
+        case .task(let dueAt), .milestone(let dueAt):
             dueAt
         }
-    }
-
-    var displayDueLabel: String {
-        SuisuiTimestampDisplay.dayLabel(dueAt, locale: localizedDisplayLocale())
     }
 
     var isMilestone: Bool {
@@ -1252,15 +1069,6 @@ private enum ProjectTimelineItem: Identifiable {
             return true
         }
         return false
-    }
-
-    var tint: Color {
-        switch self {
-        case .task(let task, _):
-            task.status.tint
-        case .milestone(let milestone, _):
-            milestone.isCompleted ? SuisuiTone.positive.color : SuisuiBrand.soloBlue
-        }
     }
 }
 
@@ -1270,53 +1078,40 @@ private struct ProjectAssistantPanel: View {
     @State private var question = ""
 
     var body: some View {
-        ProjectOverviewPanel(title: "Assistant", systemImage: "bubble.left.and.text.bubble.right") {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    questionField
-                    askButton
-                }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    questionField
-                    askButton
-                }
-            }
+        ProjectOverviewPanel(title: "Assistant") {
+            questionField
+            askButton
 
             if let answer = viewModel.projectAssistantAnswer, answer.projectID == project.id {
                 Text(answer.message)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("project-assistant-answer")
 
-                HStack(spacing: 8) {
-                    Label(answer.suggestedActionTitle, systemImage: "checklist")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-
-                    Spacer(minLength: 8)
+                VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                    Text(answer.suggestedActionTitle)
+                        .font(.body.weight(.semibold))
 
                     Button {
                         _ = viewModel.prepareProjectAssistantSuggestedActionForReview(projectID: project.id)
                     } label: {
                         Label("Review Action", systemImage: "doc.text.magnifyingglass")
                     }
-                    .controlSize(.small)
                     .help("Prepare suggested action for review")
                     .accessibilityIdentifier("project-assistant-review-action")
                     .accessibilityHint("Prepares the local assistant suggestion for review without writing task status.")
                 }
             } else {
                 Text("Ask for a local next step without contacting an external LLM.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
 
             if let draft = viewModel.projectAssistantReviewDraft, draft.projectID == project.id {
                 Label(draft.suggestedActionTitle, systemImage: "doc.badge.clock")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("project-assistant-review-draft")
             }
@@ -1334,7 +1129,6 @@ private struct ProjectAssistantPanel: View {
     private var questionField: some View {
         TextField("Ask about this project", text: $question)
             .textFieldStyle(.roundedBorder)
-            .controlSize(.small)
             .onSubmit(ask)
             .accessibilityIdentifier("project-assistant-question")
             .accessibilityLabel("Project assistant question")
@@ -1345,7 +1139,6 @@ private struct ProjectAssistantPanel: View {
         Button(action: ask) {
             Label("Ask", systemImage: "paperplane")
         }
-        .controlSize(.small)
         .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         .accessibilityIdentifier("project-assistant-ask")
         .accessibilityHint("Generates a local assistant answer for this project.")
@@ -1364,10 +1157,10 @@ private struct ProjectLocalSuggestionPanel: View {
     }
 
     var body: some View {
-        ProjectOverviewPanel(title: "Local Suggestions", systemImage: "sparkles") {
+        ProjectOverviewPanel(title: "Local Suggestions") {
             if let suggestedTask {
                 Text(suggestionText(for: suggestedTask))
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
 
@@ -1378,7 +1171,7 @@ private struct ProjectLocalSuggestionPanel: View {
                 }
             } else {
                 Text("No open work needs attention.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
         }
@@ -1391,7 +1184,6 @@ private struct ProjectLocalSuggestionPanel: View {
         } label: {
             Label("Open Task", systemImage: "info.circle")
         }
-        .controlSize(.small)
         .help("Open the suggested task")
         .accessibilityIdentifier("project-local-suggestion-open-task")
         .accessibilityHint("Opens the suggested task in the inspector.")
@@ -1403,7 +1195,6 @@ private struct ProjectLocalSuggestionPanel: View {
             } label: {
                 Label("Review Action", systemImage: "doc.text.magnifyingglass")
             }
-            .controlSize(.small)
             .help("Prepare suggested action for review")
             .accessibilityIdentifier("project-local-suggestion-review-action")
             .accessibilityHint("Prepares the suggested blocked task action for review without writing task status.")
@@ -1437,37 +1228,29 @@ private struct ProjectOverviewPanelForm {
 
 private struct ProjectOverviewPanel<Content: View>: View {
     let title: String
-    let systemImage: String
     var form: ProjectOverviewPanelForm?
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Label {
-                    Text(LocalizedStringKey(title))
-                } icon: {
-                    Image(systemName: systemImage)
-                }
-                .font(.headline)
+        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
+            HStack(spacing: SuisuiSpacing.sm) {
+                Text(LocalizedStringKey(title))
+                    .font(SuisuiTypography.sectionTitle)
+                    .accessibilityAddTraits(.isHeader)
                 if let form {
-                    Spacer(minLength: 8)
-                    Toggle(isOn: form.isPresented) {
-                        Label(LocalizedStringKey(form.title), systemImage: "plus")
+                    Spacer(minLength: SuisuiSpacing.sm)
+                    Button(LocalizedStringKey(form.isPresented.wrappedValue ? "Close" : form.title)) {
+                        form.isPresented.wrappedValue.toggle()
                     }
-                    .toggleStyle(.button)
-                    .buttonStyle(.borderless)
-                    .labelStyle(.iconOnly)
+                    .buttonStyle(.suisuiSecondary)
                     .controlSize(.small)
-                    .help(LocalizedStringKey(form.title))
+                    .fixedSize()
                     .accessibilityIdentifier(form.identifier)
                 }
             }
             content()
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: ProjectBoardLayoutMetrics.overviewPanelMinHeight, alignment: .topLeading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        .soloCard()
     }
 }
 
@@ -1475,105 +1258,27 @@ private struct ProjectHeaderSummary: View {
     let project: ProjectBoardProject
 
     var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(project.title)
-                    .font(.title2.weight(.semibold))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .help(project.title)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(project.title)
+                .font(SuisuiTypography.screenTitle)
+                .lineLimit(2)
+                .truncationMode(.tail)
+                .help(project.title)
 
-                HStack(spacing: 8) {
-                    Text(localizedProjectTaskCounts(project))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .truncationMode(.tail)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if project.isCompleted {
-                        Label("Completed", systemImage: "checkmark.seal.fill")
-                            .font(.caption)
-                            .foregroundStyle(.green)
-                            .lineLimit(1)
-                    }
+            HStack(spacing: SuisuiSpacing.sm) {
+                Text(localizedProjectTaskCounts(project))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if project.isCompleted {
+                    SuisuiStatusChip(text: localizedDisplay("Completed"), tone: .positive)
                 }
             }
-        } icon: {
-            Image(systemName: project.isArchived ? "archivebox" : "folder")
-                .foregroundStyle(project.isCompleted ? .green : .secondary)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(project.title)
         .accessibilityValue(localizedProjectTaskCounts(project))
+        .accessibilityAddTraits(.isHeader)
         .accessibilitySortPriority(3)
-    }
-}
-
-private struct ProjectHeaderActions: View {
-    let project: ProjectBoardProject
-    @Binding var displayMode: ProjectBoardDisplayMode
-    let onEditProject: () -> Void
-    let onAddTask: () -> Void
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                viewPicker
-                editProjectButton
-                addTaskButton
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                viewPicker
-                HStack(spacing: 8) {
-                    editProjectButton
-                    addTaskButton
-                }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Project view actions")
-        .accessibilitySortPriority(1)
-    }
-
-    private var viewPicker: some View {
-        Picker("View", selection: $displayMode) {
-            ForEach(ProjectBoardDisplayMode.allCases) { mode in
-                Label {
-                    Text(LocalizedStringKey(mode.label))
-                } icon: {
-                    Image(systemName: mode.systemImage)
-                }
-                .tag(mode)
-                .accessibilityIdentifier("project-display-mode-\(mode.rawValue)")
-                .accessibilityLabel(LocalizedStringKey(mode.label))
-            }
-        }
-        .pickerStyle(.segmented)
-        .frame(width: ProjectBoardLayoutMetrics.displayModePickerWidth)
-    }
-
-    private var addTaskButton: some View {
-        Button(action: onAddTask) {
-            Label("Add Task", systemImage: "plus")
-        }
-        .buttonStyle(.borderedProminent)
-        .keyboardShortcut("n", modifiers: [.command])
-        .disabled(project.isArchived)
-        .help("Add task to \(project.title)")
-        .accessibilityIdentifier("project-header-add-task")
-        .accessibilityLabel("Add task to \(project.title)")
-        .accessibilityHint("Opens the inline composer for a new local task.")
-    }
-
-    private var editProjectButton: some View {
-        Button(action: onEditProject) {
-            Label("Edit Project", systemImage: "slider.horizontal.3")
-        }
-        .buttonStyle(.bordered)
-        .help("Open project details")
-        .accessibilityIdentifier("project-header-open-inspector")
-        .accessibilityHint("Opens this project's editable details in the inspector.")
     }
 }
 
@@ -1583,42 +1288,31 @@ private struct ProjectKanbanBoard: View {
     @ObservedObject var viewModel: ProjectBoardViewModel
     var onOpenTaskInspector: (Int64) -> Void = { _ in }
     @FocusState private var isBoardFocused: Bool
+    /// The one column a narrow window shows. Nil until the user picks one.
+    @State private var chosenStatus: ProjectTaskStatus?
+    @Environment(\.suisuiWidthClass) private var widthClass
+
+    private static let columnSpacing: CGFloat = SuisuiSpacing.md
+    private static let columnMinWidth: CGFloat = 200
 
     var body: some View {
-        ScrollView([.horizontal, .vertical]) {
-            HStack(alignment: .top, spacing: 12) {
-                ForEach(project.columns) { column in
-                    BoardColumnView(
-                        column: column,
-                        isComposing: composingStatus == column.status,
-                        selectedTaskID: viewModel.selectedTaskID,
-                        onStartComposing: { composingStatus = column.status },
-                        onCancelComposing: { composingStatus = nil },
-                        onCreateTask: { title, detail, priority, dueAt in
-                            viewModel.createTask(
-                                title: title,
-                                detail: detail,
-                                projectID: project.id,
-                                status: column.status,
-                                priority: priority,
-                                dueAt: dueAt
-                            )
-                            composingStatus = nil
-                        },
-                        onOpenTaskDetails: onOpenTaskInspector,
-                        onMoveTask: { taskID, status in
-                            viewModel.moveTask(id: taskID, to: status)
-                        },
-                        onMoveDroppedTasks: { rawIDs, status in
-                            viewModel.moveDroppedTasks(ids: rawIDs, to: status)
-                        }
-                    )
-                }
+        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
+            if widthClass == .compact {
+                statusBar
             }
-            .padding(.bottom, 4)
+            GeometryReader { proxy in
+                ScrollView(widthClass == .compact ? .vertical : [.horizontal, .vertical]) {
+                    HStack(alignment: .top, spacing: Self.columnSpacing) {
+                        ForEach(visibleColumns) { column in
+                            columnView(column)
+                                .frame(width: columnWidth(available: proxy.size.width), alignment: .topLeading)
+                        }
+                    }
+                    .padding(.bottom, SuisuiSpacing.xl)
+                }
+                .defaultScrollAnchor(.topLeading)
+            }
         }
-        .defaultScrollAnchor(.topLeading)
-        .scrollIndicators(.visible)
         // Keyboard-first task manipulation. The handler is scoped to the board
         // container so text editors outside it (task/project inspector) keep
         // their own focus and never route plain characters here. The inline
@@ -1636,6 +1330,10 @@ private struct ProjectKanbanBoard: View {
             if selectedTaskID != nil && composingStatus == nil {
                 isBoardFocused = true
             }
+            // J/K can walk into a column a narrow window is not showing.
+            if let selectedBoardTask {
+                chosenStatus = selectedBoardTask.status
+            }
         }
         .help("Keyboard: J/K or arrows select tasks, E opens details, D completes, 1/2/3 set priority, ⌘Z undoes")
         .accessibilityElement(children: .contain)
@@ -1643,6 +1341,80 @@ private struct ProjectKanbanBoard: View {
         .accessibilityLabel("Kanban board for \(project.title)")
         .accessibilityHint("Open a task card, use status controls, or move tasks between columns.")
         .accessibilitySortPriority(2)
+    }
+
+    /// Five columns do not fit a narrow window, so it shows one at a time.
+    private var statusBar: some View {
+        SuisuiChoiceBar(
+            choices: project.columns.map { column in
+                .init(
+                    value: column.status,
+                    title: "\(localizedDisplay(column.title)) \(column.tasks.count)",
+                    identifier: "project-board-column-\(column.status.rawValue)"
+                )
+            },
+            selection: Binding(
+                get: { shownStatus },
+                set: {
+                    chosenStatus = $0
+                    composingStatus = nil
+                }
+            )
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Status")
+    }
+
+    private var shownStatus: ProjectTaskStatus {
+        composingStatus
+            ?? chosenStatus
+            ?? project.columns.first { $0.status == .inProgress && !$0.tasks.isEmpty }?.status
+            ?? project.columns.first { !$0.tasks.isEmpty }?.status
+            ?? .backlog
+    }
+
+    private var visibleColumns: [ProjectBoardColumn] {
+        widthClass == .compact ? project.columns.filter { $0.status == shownStatus } : project.columns
+    }
+
+    private func columnWidth(available: CGFloat) -> CGFloat {
+        let count = CGFloat(max(visibleColumns.count, 1))
+        let share = (available - Self.columnSpacing * (count - 1)) / count
+        return max(Self.columnMinWidth, share.rounded(.down))
+    }
+
+    private func columnView(_ column: ProjectBoardColumn) -> some View {
+        BoardColumnView(
+            column: column,
+            showsHeader: widthClass != .compact,
+            addIdentifier: column.status == visibleColumns.first?.status
+                ? "project-board-add-task"
+                : "project-board-add-task-\(column.status.rawValue)",
+            isComposing: composingStatus == column.status,
+            selectedTaskID: viewModel.selectedTaskID,
+            onStartComposing: { composingStatus = column.status },
+            onCancelComposing: { composingStatus = nil },
+            onCreateTask: { title, detail, priority, dueAt in
+                viewModel.createTask(
+                    title: title,
+                    detail: detail,
+                    projectID: project.id,
+                    status: column.status,
+                    priority: priority,
+                    dueAt: dueAt
+                )
+                chosenStatus = column.status
+                composingStatus = nil
+            },
+            onOpenTaskDetails: onOpenTaskInspector,
+            onToggleCompletion: { viewModel.toggleTaskCompletion(id: $0) },
+            onMoveTask: { taskID, status in
+                viewModel.moveTask(id: taskID, to: status)
+            },
+            onMoveDroppedTasks: { rawIDs, status in
+                viewModel.moveDroppedTasks(ids: rawIDs, to: status)
+            }
+        )
     }
 
     private var orderedTaskIDs: [Int64] {
@@ -1762,47 +1534,35 @@ private struct ProjectKanbanBoard: View {
 
 private struct BoardColumnView: View {
     let column: ProjectBoardColumn
+    let showsHeader: Bool
+    let addIdentifier: String
     let isComposing: Bool
     let selectedTaskID: Int64?
     let onStartComposing: () -> Void
     let onCancelComposing: () -> Void
     let onCreateTask: (String, String, ProjectTaskPriority, String?) -> Void
     let onOpenTaskDetails: (Int64) -> Void
+    let onToggleCompletion: (Int64) -> Void
     let onMoveTask: (Int64, ProjectTaskStatus) -> Void
     let onMoveDroppedTasks: ([String], ProjectTaskStatus) -> Bool
 
     @State private var isDropTargeted = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Label {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+            if showsHeader {
+                HStack(spacing: SuisuiSpacing.sm) {
                     Text(LocalizedStringKey(column.title))
-                } icon: {
-                    Image(systemName: column.status.systemImage)
+                        .font(SuisuiTypography.body.weight(.semibold))
+                    Text("\(column.tasks.count)")
+                        .font(SuisuiTypography.body.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(localizedCount(column.tasks.count, one: "%d task", other: "%d tasks"))
                 }
-                    .font(.headline)
-                    .foregroundStyle(column.status.tint)
-                Spacer()
-                StatusCountBadge(count: column.tasks.count, tint: column.status.tint)
-                Button(action: onStartComposing) {
-                    Label("Add", systemImage: "plus")
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help("Add task to \(localizedDisplay(column.title))")
-                .accessibilityLabel("Add task to \(localizedDisplay(column.title))")
-            }
-
-            if isDropTargeted {
-                Label("Drop to move to \(column.title)", systemImage: "arrow.down.doc")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(column.status.tint)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background(column.status.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                .lineLimit(1)
+                .padding(.horizontal, SuisuiSpacing.sm)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
             }
 
             if isComposing {
@@ -1811,42 +1571,45 @@ private struct BoardColumnView: View {
                     onCancel: onCancelComposing,
                     onCreate: onCreateTask
                 )
-            }
-
-            if column.tasks.isEmpty && !isComposing {
+            } else {
                 Button(action: onStartComposing) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Image(systemName: "plus.circle")
-                            .foregroundStyle(column.status.tint)
-                        Text("No tasks")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: ProjectBoardLayoutMetrics.emptyColumnMinHeight, alignment: .topLeading)
-                    .padding(10)
-                    .background(column.status.tint.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(column.status.tint.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                    }
+                    Label("Add Task", systemImage: "plus")
+                        .font(SuisuiTypography.metadata.weight(.medium))
+                        .foregroundStyle(SuisuiBrand.soloBlue)
+                        .padding(.horizontal, SuisuiSpacing.sm)
+                        .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Add task to \(localizedDisplay(column.title))")
-                .accessibilityLabel("Add task to empty \(localizedDisplay(column.title)) column")
-            } else {
-                ForEach(column.tasks) { task in
-                    taskRow(task)
-                }
+                .accessibilityLabel("Add task to \(localizedDisplay(column.title))")
+                .accessibilityIdentifier(addIdentifier)
+            }
+
+            if isDropTargeted {
+                Label("Drop to move to \(localizedDisplay(column.title))", systemImage: "arrow.down.doc")
+                    .font(SuisuiTypography.metadata.weight(.medium))
+                    .foregroundStyle(SuisuiBrand.soloBlue)
+                    .lineLimit(2)
+                    .padding(.horizontal, SuisuiSpacing.sm)
+            }
+
+            if column.tasks.isEmpty && !isComposing {
+                Text("No tasks")
+                    .font(SuisuiTypography.metadata)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, SuisuiSpacing.sm)
+            }
+            ForEach(column.tasks) { task in
+                taskRow(task)
             }
         }
-        .frame(width: ProjectBoardLayoutMetrics.boardColumnWidth, alignment: .topLeading)
-        .padding(10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(isDropTargeted ? column.status.tint.opacity(0.72) : Color.secondary.opacity(0.14), lineWidth: isDropTargeted ? 1.5 : 1)
-        }
-        .shadow(color: Color.black.opacity(0.04), radius: 8, x: 0, y: 2)
+        .frame(maxWidth: .infinity, minHeight: 240, alignment: .topLeading)
+        // A column is only a place until something is dragged over it.
+        .background(
+            isDropTargeted ? SuisuiBrand.soloBlue.opacity(0.10) : Color.clear,
+            in: RoundedRectangle(cornerRadius: SuisuiRadius.card, style: .continuous)
+        )
         .contentShape(Rectangle())
         .dropDestination(for: String.self) { rawIDs, _ in
             onMoveDroppedTasks(rawIDs, column.status)
@@ -1856,29 +1619,13 @@ private struct BoardColumnView: View {
     }
 
     private func taskRow(_ task: ProjectBoardTask) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if selectedTaskID == task.id {
-                Label("Selected", systemImage: "checkmark.circle.fill")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundColor(Color(nsColor: .labelColor))
-                    .accessibilityLabel("Selected task: \(task.title)")
-                    .accessibilityIdentifier("selected-task-indicator-\(task.id)")
-            }
-
-            BoardTaskCard(
-                task: task,
-                showsSupplementaryContent: selectedTaskID != task.id,
-                onOpenDetails: { onOpenTaskDetails(task.id) },
-                onMoveStatus: { status in onMoveTask(task.id, status) }
-            )
-
-            if selectedTaskID == task.id {
-                SelectedTaskContextPanel(
-                    task: task,
-                    onMoveStatus: { status in onMoveTask(task.id, status) }
-                )
-            }
-        }
+        BoardTaskCard(
+            task: task,
+            isSelected: selectedTaskID == task.id,
+            onToggleCompletion: { onToggleCompletion(task.id) },
+            onOpenDetails: { onOpenTaskDetails(task.id) },
+            onMoveStatus: { status in onMoveTask(task.id, status) }
+        )
         .draggable(String(task.id)) {
             BoardTaskDragPreview(task: task)
         }
@@ -1916,22 +1663,6 @@ private struct BoardColumnView: View {
     }
 }
 
-private struct StatusCountBadge: View {
-    let count: Int
-    let tint: Color
-
-    var body: some View {
-        Text("\(count)")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(tint)
-            .monospacedDigit()
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(tint.opacity(0.12), in: Capsule())
-            .accessibilityLabel(localizedCount(count, one: "%d task", other: "%d tasks"))
-    }
-}
-
 private struct InlineTaskComposer: View {
     let status: ProjectTaskStatus
     let onCancel: () -> Void
@@ -1944,7 +1675,7 @@ private struct InlineTaskComposer: View {
     @FocusState private var isTitleFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
             TextField("Task title", text: $title)
                 .textFieldStyle(.roundedBorder)
                 .focused($isTitleFocused)
@@ -1958,50 +1689,40 @@ private struct InlineTaskComposer: View {
                 .accessibilityIdentifier("inline-task-detail")
                 .accessibilityHint("Optionally describe the task context.")
 
-            HStack {
-                Picker("Priority", selection: $priority) {
-                    ForEach(ProjectTaskPriority.allCases) { priority in
-                        Text(LocalizedStringKey(priority.label)).tag(priority)
-                    }
+            Picker("Priority", selection: $priority) {
+                ForEach(ProjectTaskPriority.allCases) { priority in
+                    Text(LocalizedStringKey(priority.label)).tag(priority)
                 }
-                .labelsHidden()
-                .frame(width: ProjectBoardLayoutMetrics.inlinePriorityPickerWidth)
-                .accessibilityIdentifier("inline-task-priority")
-                .accessibilityHint("Sets the initial task priority.")
-
-                TextField("Due", text: $dueAt)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityIdentifier("inline-task-due")
-                    .accessibilityHint("Optionally enter a due date for the new local task.")
             }
+            .accessibilityIdentifier("inline-task-priority")
+            .accessibilityHint("Sets the initial task priority.")
 
-            HStack {
-                Button(action: submit) {
-                    Label("Add", systemImage: "checkmark")
-                }
-                .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .keyboardShortcut(.return, modifiers: [.command])
-                .help("Creates the task in the local Suisui database")
-                .accessibilityIdentifier("inline-task-create")
-                .accessibilityHint("Creates the task in the local Suisui database.")
+            OptionalDayPicker(
+                title: "Due",
+                day: $dueAt,
+                identifier: "inline-task-due",
+                hint: "Optionally enter a due date for the new local task."
+            )
 
-                Button(action: onCancel) {
-                    Label("Cancel", systemImage: "xmark")
-                }
-                .keyboardShortcut(.escape, modifiers: [])
-                .help("Cancels task creation and returns focus to the board column")
-                .accessibilityIdentifier("inline-task-cancel")
-                .accessibilityHint("Cancels task creation and returns focus to the board column.")
+            HStack(spacing: SuisuiSpacing.sm) {
+                Button("Add", action: submit)
+                    .buttonStyle(.suisuiPrimary)
+                    .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .keyboardShortcut(.return, modifiers: [.command])
+                    .help("Creates the task in the local Suisui database")
+                    .accessibilityIdentifier("inline-task-create")
+                    .accessibilityHint("Creates the task in the local Suisui database.")
+
+                Button("Cancel", action: onCancel)
+                    .buttonStyle(.suisuiSecondary)
+                    .keyboardShortcut(.escape, modifiers: [])
+                    .help("Cancels task creation and returns focus to the board column")
+                    .accessibilityIdentifier("inline-task-cancel")
+                    .accessibilityHint("Cancels task creation and returns focus to the board column.")
             }
-            .font(.caption)
+            .controlSize(.small)
         }
-        .padding(10)
-        .background(.thinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(.quaternary)
-        }
+        .soloCard()
         .onAppear {
             isTitleFocused = true
         }
@@ -2024,193 +1745,103 @@ private struct InlineTaskComposer: View {
 private struct BoardTaskCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let task: ProjectBoardTask
-    let showsSupplementaryContent: Bool
+    let isSelected: Bool
+    let onToggleCompletion: () -> Void
     let onOpenDetails: () -> Void
     let onMoveStatus: (ProjectTaskStatus) -> Void
     @State private var isPointerHovered = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button(action: onOpenDetails) {
-                TaskCardSelectableSummary(
-                    task: task,
-                    isPointerHovered: isPointerHovered,
-                    showsSupplementaryContent: showsSupplementaryContent
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+            HStack(alignment: .top, spacing: SuisuiSpacing.xs) {
+                TaskCompletionButton(
+                    isDone: task.status == .done,
+                    taskTitle: task.title,
+                    identifier: "project-task-completion-\(task.id)",
+                    action: onToggleCompletion
                 )
+                Button(action: onOpenDetails) {
+                    summary
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Open task \(task.title)")
+                .accessibilityValue(task.suisuiAccessibilityMetadataValue)
+                .accessibilityHint("Opens task details in the inspector. Task inspector fields can then be edited without dragging.")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityIdentifier("task-card-open-details-\(task.id)")
+                .accessibilitySortPriority(2)
             }
-            .buttonStyle(.plain)
-            .contentShape(RoundedRectangle(cornerRadius: 6))
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Open task \(task.title)")
-            .accessibilityValue(accessibilityValueText)
-            .accessibilityHint("Opens task details in the inspector. Task inspector fields can then be edited without dragging.")
-            .accessibilityIdentifier("task-card-open-details-\(task.id)")
-            .accessibilitySortPriority(2)
 
-            if showsSupplementaryContent {
-                TaskStatusMoveControls(task: task, onMove: onMoveStatus)
-                    .accessibilityIdentifier("task-status-move-controls")
-                    .accessibilitySortPriority(1)
+            // A sibling of the button above, never inside it: nested buttons
+            // are unreachable for VoiceOver.
+            if isSelected {
+                SelectedTaskContextPanel(task: task, onMoveStatus: onMoveStatus)
             }
         }
-        .padding(10)
+        .padding(SuisuiSpacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
+            let shape = RoundedRectangle(cornerRadius: SuisuiRadius.control, style: .continuous)
             ZStack {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(Color(nsColor: .controlBackgroundColor))
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(task.status.tint.opacity(0.05))
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(isPointerHovered ? task.status.tint.opacity(0.7) : Color.secondary.opacity(0.16))
+                shape.fill(SuisuiSurface.groupedContent)
+                if isSelected {
+                    shape.stroke(SuisuiBorder.selected, lineWidth: 2)
+                } else if isPointerHovered {
+                    shape.stroke(SuisuiBorder.subtle)
+                }
             }
         }
-        // Keep every selection decoration behind the card content. Some hosted
-        // SwiftUI renderers clear label sublayers beneath a transparent overlay;
-        // the background stroke preserves the same non-color selection cue.
-        .shadow(color: Color.black.opacity(isPointerHovered ? 0.10 : 0.04), radius: isPointerHovered ? 12 : 8, x: 0, y: isPointerHovered ? 4 : 2)
-        .contentShape(RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
         .onHover { isPointerHovered = $0 }
         .animation(reduceMotion ? nil : .snappy(duration: 0.16), value: isPointerHovered)
         .accessibilityElement(children: .contain)
     }
 
-    private var accessibilityValueText: String {
-        accessibilityMetadataValue
-    }
-
-    private var accessibilityMetadataValue: String {
-        ([localizedStatusValue, localizedPriorityValue, localizedDueValue] + (recurrenceValue.map { [$0] } ?? []))
-            .joined(separator: ", ")
-    }
-
-    private var localizedStatusValue: String {
-        localizedDisplay(task.status.title)
-    }
-
-    private var localizedPriorityValue: String {
-        localizedDisplay(task.priority.label)
-    }
-
-    private var localizedDueValue: String {
-        localizedTaskDueLabel(task) ?? localizedDisplay("No due date")
-    }
-
-    private var recurrenceValue: String? {
-        switch task.recurrence {
-        case "daily": localizedDisplay("Daily")
-        case "weekly": localizedDisplay("Weekly")
-        case "monthly": localizedDisplay("Monthly")
-        default: nil
-        }
-    }
-}
-
-private struct TaskCardSelectableSummary: View {
-    let task: ProjectBoardTask
-    let isPointerHovered: Bool
-    let showsSupplementaryContent: Bool
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            TaskStatusAccentRail(tint: task.status.tint)
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top, spacing: 8) {
-                    // The title is the card. It previously shared a hard
-                    // two-line budget with a fixed drag affordance and lost,
-                    // truncating mid-word on one line while the description
-                    // below it wrapped to three — the hierarchy read inverted.
-                    Text(task.title)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(3)
-                        .truncationMode(.tail)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .layoutPriority(1)
-                        .help(task.title)
-
-                    Spacer(minLength: 6)
-
-                    TaskDragAffordance(tint: task.status.tint, isPointerHovered: isPointerHovered)
-                }
-
-                if showsSupplementaryContent {
-                    if !task.detail.isEmpty {
-                        Text(task.detail)
-                            .font(.caption)
-                            .lineLimit(2)
-                            .truncationMode(.tail)
-                            .help(task.detail)
-                    }
-
-                    TaskCardMetadataStrip(task: task)
-                }
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(task.title)
+                .font(SuisuiTypography.body.weight(.medium))
+                .strikethrough(task.status == .done)
+                .lineLimit(3)
+                .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(task.title)
+            if let supportingLine = task.suisuiSupportingLine {
+                Text(verbatim: supportingLine)
+                    .font(SuisuiTypography.metadata)
+                    .foregroundStyle(task.suisuiSupportingColor)
+                    .lineLimit(2)
+                    .accessibilityIdentifier("task-card-metadata-strip-\(task.id)")
             }
         }
+        .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 
+/// What only the chosen card shows: its description and where it can go next.
 private struct SelectedTaskContextPanel: View {
     let task: ProjectBoardTask
     let onMoveStatus: (ProjectTaskStatus) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
             if !task.detail.isEmpty {
                 Text(task.detail)
-                    .font(.caption)
+                    .font(SuisuiTypography.metadata)
+                    .foregroundStyle(.secondary)
                     .lineLimit(3)
                     .truncationMode(.tail)
                     .help(task.detail)
             }
 
-            TaskCardMetadataStrip(task: task)
-
             TaskStatusMoveControls(task: task, onMove: onMoveStatus)
                 .accessibilityIdentifier("task-status-move-controls")
         }
-        .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(Color(nsColor: .controlBackgroundColor))
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(task.status.tint.opacity(0.08))
-            }
-        }
-        // Keep selected details in a sibling render subtree. Hosted macOS 14
-        // can omit subordinate labels from the selected interactive card even
-        // though the same labels and their AX values render elsewhere.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("selected-task-context-\(task.id)")
-    }
-}
-
-private struct TaskDragAffordance: View {
-    let tint: Color
-    let isPointerHovered: Bool
-
-    var body: some View {
-        Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
-            .font(.caption)
-            .foregroundStyle(tint)
-            .frame(width: 24, height: 24)
-            .background(tint.opacity(isPointerHovered ? 0.18 : 0.10), in: Circle())
-            .help("Drag to another status column")
-            .accessibilityHidden(true)
-    }
-}
-
-private struct TaskStatusAccentRail: View {
-    let tint: Color
-
-    var body: some View {
-        Capsule()
-            .fill(tint.opacity(0.92))
-            .frame(width: ProjectBoardLayoutMetrics.taskStatusRailWidth)
-            .frame(height: ProjectBoardLayoutMetrics.taskStatusRailHeight)
-            .accessibilityHidden(true)
     }
 }
 
@@ -2218,191 +1849,58 @@ private struct BoardTaskDragPreview: View {
     let task: ProjectBoardTask
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 7) {
-                Image(systemName: task.status.systemImage)
-                    .foregroundStyle(task.status.tint)
-
-                Text(task.title)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-            }
-
-            HStack(spacing: 8) {
-                Label {
-                    Text(LocalizedStringKey(task.status.title))
-                } icon: {
-                    Image(systemName: "arrow.right.arrow.left")
-                }
-                    .foregroundStyle(task.status.tint)
-                Label {
-                    Text(LocalizedStringKey(task.priority.label))
-                } icon: {
-                    Image(systemName: "flag")
-                }
-                    .foregroundStyle(task.priority.color)
-            }
-            .font(.caption)
-            .lineLimit(1)
-        }
-        .padding(10)
-        .frame(width: 220, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(task.status.tint.opacity(0.36))
-        }
-        .shadow(color: Color.black.opacity(0.10), radius: 12, x: 0, y: 4)
+        Text(task.title)
+            .font(SuisuiTypography.body.weight(.medium))
+            .lineLimit(2)
+            .truncationMode(.tail)
+            .padding(SuisuiSpacing.md)
+            .frame(width: 220, alignment: .leading)
+            .background(
+                SuisuiSurface.groupedContent,
+                in: RoundedRectangle(cornerRadius: SuisuiRadius.control, style: .continuous)
+            )
     }
 }
 
+/// Names the column a task goes to, so nobody has to know the order of states.
 private struct TaskStatusMoveControls: View {
     let task: ProjectBoardTask
     let onMove: (ProjectTaskStatus) -> Void
 
     var body: some View {
-        HStack(spacing: 6) {
-            statusMoveButton(
-                title: "Move to previous status",
-                systemImage: "chevron.left",
-                targetStatus: task.status.previousStatus
-            )
-
-            Text(LocalizedStringKey(task.status.title))
-                .font(.caption2.weight(.semibold))
-                // The surrounding capsule carries hierarchy without an
-                // explicit foreground color that can disappear on macOS 14.
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(minWidth: 76)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(.quaternary, in: Capsule())
-                .help(LocalizedStringKey(task.status.title))
-                .accessibilityLabel("Current status: \(localizedDisplay(task.status.title))")
-
-            statusMoveButton(
-                title: "Move to next status",
-                systemImage: "chevron.right",
-                targetStatus: task.status.nextStatus
-            )
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: SuisuiSpacing.sm) { buttons }
+            VStack(alignment: .leading, spacing: SuisuiSpacing.sm) { buttons }
         }
-        .buttonStyle(.borderless)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Status controls for \(task.title)")
         .accessibilityHint("Moves the task between board columns.")
     }
 
-    private func statusMoveButton(title: String, systemImage: String, targetStatus: ProjectTaskStatus?) -> some View {
+    @ViewBuilder
+    private var buttons: some View {
+        if let previous = task.status.previousStatus {
+            moveButton(to: previous, systemImage: "chevron.left")
+        }
+        if let next = task.status.nextStatus {
+            moveButton(to: next, systemImage: "chevron.right")
+        }
+    }
+
+    private func moveButton(to target: ProjectTaskStatus, systemImage: String) -> some View {
         Button {
-            guard let targetStatus else {
-                return
-            }
-            onMove(targetStatus)
+            onMove(target)
         } label: {
-            Label(localizedDisplay(title), systemImage: systemImage)
-                .labelStyle(.iconOnly)
+            Label(localizedDisplay(target.title), systemImage: systemImage)
+                .lineLimit(1)
         }
+        .buttonStyle(.suisuiSecondary)
         .controlSize(.small)
-        .disabled(targetStatus == nil)
-        .help(targetStatus.map { "\(localizedDisplay(title)): \(localizedDisplay($0.title))" } ?? localizedDisplay(title))
-        .accessibilityIdentifier(targetStatus.map { "task-status-move-\($0.rawValue)-\(task.id)" } ?? "task-status-move-disabled-\(task.id)")
-        .accessibilityLabel(targetStatus.map { localizedDisplay("Move to %@", localizedDisplay($0.title)) } ?? localizedDisplay(title))
+        .fixedSize()
+        .help(localizedDisplay("Move to %@", localizedDisplay(target.title)))
+        .accessibilityIdentifier("task-status-move-\(target.rawValue)-\(task.id)")
+        .accessibilityLabel(localizedDisplay("Move to %@", localizedDisplay(target.title)))
         .accessibilityHint("Changes \(task.title) status.")
-    }
-}
-
-private struct TaskCardMetadataStrip: View {
-    let task: ProjectBoardTask
-
-    var body: some View {
-        // This two-row structure is retained because it is the card metadata
-        // layout proven to render on the hosted visual runner. Each
-        // semantic row owns one Text node, avoiding icon-only chip failures.
-        VStack(alignment: .leading, spacing: 6) {
-            TaskMetadataLine(value: identityLineValue, tint: task.status.tint)
-
-            if let scheduleLineValue {
-                TaskMetadataLine(value: scheduleLineValue, tint: .blue)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .font(.caption2)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Task metadata")
-        .accessibilityValue(accessibilityMetadataValue)
-        .accessibilityIdentifier("task-card-metadata-strip-\(task.id)")
-    }
-
-    private var identityLineValue: String {
-        "\(localizedStatusValue) · \(localizedPriorityValue)"
-    }
-
-    private var scheduleLineValue: String? {
-        var components: [String] = []
-        if let dueLabel = localizedTaskDueLabel(task) {
-            components.append(dueLabel)
-        }
-        if let recurrenceValue {
-            components.append(recurrenceValue)
-        }
-        return components.isEmpty ? nil : components.joined(separator: " · ")
-    }
-
-    private var accessibilityMetadataValue: String {
-        ([localizedStatusValue, localizedPriorityValue, localizedDueValue] + (recurrenceValue.map { [$0] } ?? []))
-            .joined(separator: ", ")
-    }
-
-    private var localizedStatusValue: String {
-        localizedDisplay(task.status.title)
-    }
-
-    private var localizedPriorityValue: String {
-        localizedDisplay(task.priority.label)
-    }
-
-    private var localizedDueValue: String {
-        localizedTaskDueLabel(task) ?? localizedDisplay("No due date")
-    }
-
-    private var recurrenceValue: String? {
-        switch task.recurrence {
-        case "daily":
-            localizedDisplay("Daily")
-        case "weekly":
-            localizedDisplay("Weekly")
-        case "monthly":
-            localizedDisplay("Monthly")
-        default:
-            nil
-        }
-    }
-}
-
-private struct TaskMetadataLine: View {
-    let value: String
-    let tint: Color
-
-    var body: some View {
-        Text(verbatim: value)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .minimumScaleFactor(0.82)
-            .layoutPriority(1)
-            // The tinted chip background preserves status meaning while the
-            // label follows the host-stable inherited primary text path.
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .frame(
-                minWidth: ProjectBoardLayoutMetrics.taskMetadataChipMinWidth,
-                maxWidth: .infinity,
-                minHeight: ProjectBoardLayoutMetrics.taskMetadataChipMinHeight,
-                alignment: .leading
-            )
-            .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .help(value)
     }
 }
 
@@ -2411,64 +1909,83 @@ private struct ProjectTaskList: View {
     @ObservedObject var viewModel: ProjectBoardViewModel
     let onOpenTaskInspector: (Int64) -> Void
 
+    @Environment(\.suisuiWidthClass) private var widthClass
+
     var body: some View {
+        Group {
+            if widthClass == .compact {
+                // Four columns cannot be read side by side here.
+                ScrollView(.vertical) {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(project.tasks) { task in
+                            ProjectBoardTaskRow(
+                                task: task,
+                                note: localizedDisplay(task.status.title),
+                                isSelected: viewModel.selectedTaskID == task.id,
+                                openIdentifier: "task-list-open-details-\(task.id)",
+                                onToggleCompletion: { viewModel.toggleTaskCompletion(id: task.id) },
+                                onOpen: { onOpenTaskInspector(task.id) }
+                            )
+                        }
+                    }
+                    .soloCard()
+                    .padding(.bottom, SuisuiSpacing.xl)
+                }
+            } else {
+                table
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("project-task-list")
+        .accessibilityLabel("Project task list")
+        .accessibilityHint("Lists the selected project's current tasks before creating, editing, executing, or deleting task content.")
+    }
+
+    private var table: some View {
         Table(project.tasks, selection: $viewModel.selectedTaskID) {
             TableColumn("Task") { task in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(task.title)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .help(task.title)
-                    if !task.detail.isEmpty {
-                        Text(task.detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                HStack(spacing: SuisuiSpacing.xs) {
+                    TaskCompletionButton(
+                        isDone: task.status == .done,
+                        taskTitle: task.title,
+                        identifier: "project-task-completion-\(task.id)"
+                    ) {
+                        viewModel.toggleTaskCompletion(id: task.id)
+                    }
+                    Button {
+                        onOpenTaskInspector(task.id)
+                    } label: {
+                        Text(task.title)
+                            .font(SuisuiTypography.body)
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .help(task.detail)
+                            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .help(task.title)
+                    .accessibilityIdentifier("task-list-open-details-\(task.id)")
+                    .accessibilityLabel("Open details for \(task.title)")
+                    .accessibilityHint("Opens the selected task in the inspector.")
                 }
             }
+            .width(min: 240, ideal: 420)
 
             TableColumn("Status") { task in
-                Label {
-                    Text(LocalizedStringKey(task.status.title))
-                } icon: {
-                    Image(systemName: task.status.systemImage)
-                }
+                Text(LocalizedStringKey(task.status.title))
             }
 
             TableColumn("Priority") { task in
-                Label {
-                    Text(LocalizedStringKey(task.priority.label))
-                } icon: {
-                    Image(systemName: "flag")
-                }
+                Text(LocalizedStringKey(task.priority.label))
                     .foregroundStyle(task.priority.color)
             }
 
             TableColumn("Due") { task in
                 Text(localizedTaskDueLabel(task) ?? "")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(task.suisuiSupportingColor)
             }
-
-            TableColumn("Details") { task in
-                Button {
-                    onOpenTaskInspector(task.id)
-                } label: {
-                    Label("Open Details", systemImage: "info.circle")
-                        .labelStyle(.iconOnly)
-                }
-                .buttonStyle(.borderless)
-                .help("Open task details")
-                .accessibilityIdentifier("task-list-open-details-\(task.id)")
-                .accessibilityLabel("Open details for \(task.title)")
-                .accessibilityHint("Opens the selected task in the inspector.")
-            }
-            .width(54)
         }
-        .accessibilityIdentifier("project-task-list")
-        .accessibilityLabel("Project task list")
-        .accessibilityHint("Lists the selected project's current tasks before creating, editing, executing, or deleting task content.")
+        .alternatingRowBackgrounds(.disabled)
+        .scrollContentBackground(.hidden)
     }
 }

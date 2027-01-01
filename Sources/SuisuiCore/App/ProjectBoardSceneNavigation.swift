@@ -45,7 +45,13 @@ public enum ProjectBoardScenePersistence {
     public static func shouldUpdateInitialRoute(
         for request: ProjectBoardOpenRequest
     ) -> Bool {
-        request.targetSceneID == nil
+        request.targetSceneID == nil && seedsNewWindows(request.route)
+    }
+
+    /// A new window starts where work happens. Somebody who closed the app
+    /// after changing a setting must not be met by Settings again.
+    public static func seedsNewWindows(_ route: BoardRoute) -> Bool {
+        ProjectBoardPlace.containing(route) != nil
     }
 }
 

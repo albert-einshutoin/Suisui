@@ -59,7 +59,7 @@ struct SettingsOverviewFeatureView: View {
                     .accessibilityHint("Reveals the MCP and Sync tabs and advanced AI options.")
 
                 Text("Reveals MCP, Sync, and managed billing controls.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
 
@@ -115,10 +115,10 @@ struct ProValueOverviewRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Pro unlocks sync and advanced MCP execution", systemImage: "sparkles")
-                .font(.subheadline.weight(.semibold))
+                .font(.body.weight(.semibold))
 
             Text("Local Project and Task CRUD stays free. Paid paths fail closed before upload or tools/call when entitlement, backend, policy, or approval is missing.")
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -189,22 +189,22 @@ struct ProValueOverviewItem: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(localizedDisplay(title))
-                    .font(.caption.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .lineLimit(1)
 
                 Text(localizedSettingsDisplay(statusLabel))
-                    .font(.caption2.weight(.semibold))
+                    .font(.callout.weight(.semibold))
                     .foregroundStyle(tone.color)
                     .lineLimit(1)
 
                 Text(localizedSettingsDisplay(valueLabel))
-                    .font(.caption2)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Label(localizedSettingsDisplay(boundaryLabel), systemImage: "lock.shield")
-                    .font(.caption2)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -237,8 +237,8 @@ struct LocalizedValueLabeledContent: View {
     }
 }
 
-/// Result of the last settings change, below every tab. Keys are saved from the
-/// AI, MCP and Sync tabs, so a message inside one tab leaves the others silent.
+/// Save state and the result of the last change, below every category. Edits are
+/// kept only after saving, so the one Save button stays in view until then.
 struct SettingsNoticeBar: View {
     @ObservedObject var settingsViewModel: AppSettingsViewModel
     @State private var successNotice: String?
@@ -247,10 +247,30 @@ struct SettingsNoticeBar: View {
     var body: some View {
         // A real container: modifiers on an empty Group never subscribe.
         VStack(spacing: 0) {
-            if let errorMessage = settingsViewModel.errorMessage {
-                notice(errorMessage, tone: .danger)
-            } else if let successNotice {
-                notice(successNotice, tone: .ready)
+            if showsContent {
+                VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                    if let errorMessage = settingsViewModel.errorMessage {
+                        notice(errorMessage, tone: .danger)
+                    } else if let successNotice, !settingsViewModel.hasUnsavedChanges {
+                        notice(successNotice, tone: .ready)
+                    }
+                    if settingsViewModel.hasUnsavedChanges {
+                        HStack(spacing: SuisuiSpacing.md) {
+                            Text("Your changes aren't saved yet.")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Save Settings") {
+                                settingsViewModel.saveSettings()
+                            }
+                            .buttonStyle(.suisuiPrimary)
+                            .keyboardShortcut("s")
+                            .accessibilityIdentifier("settings-save-button")
+                            .accessibilityHint("Persists non-secret settings to local UserDefaults.")
+                        }
+                    }
+                }
+                .padding(.vertical, SuisuiSpacing.md)
+                .suisuiPageColumn()
+                .background(SuisuiSurface.canvas)
             }
         }
         .onReceive(settingsViewModel.$successMessage.dropFirst()) { message in
@@ -266,6 +286,10 @@ struct SettingsNoticeBar: View {
         }
     }
 
+    private var showsContent: Bool {
+        settingsViewModel.hasUnsavedChanges || settingsViewModel.errorMessage != nil || successNotice != nil
+    }
+
     private func announce(_ message: String?) {
         guard let message else { return }
         AccessibilityNotification.Announcement(localizedSettingsDisplay(message)).post()
@@ -273,10 +297,9 @@ struct SettingsNoticeBar: View {
 
     private func notice(_ message: String, tone: SettingsStatusTone) -> some View {
         Label(localizedSettingsDisplay(message), systemImage: tone.systemImage)
-            .font(.caption)
+            .font(.body)
             .foregroundStyle(tone.color)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, SuisuiSpacing.sm)
             .accessibilityIdentifier("settings-notice")
     }
 }
@@ -290,13 +313,13 @@ enum SettingsStatusTone {
     var color: Color {
         switch self {
         case .ready:
-            .green
+            SuisuiTone.positive.color
         case .warning:
-            .orange
+            SuisuiTone.caution.color
         case .danger:
-            .red
+            SuisuiTone.danger.color
         case .neutral:
-            .secondary
+            SuisuiTone.neutral.color
         }
     }
 

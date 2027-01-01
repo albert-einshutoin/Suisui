@@ -12,7 +12,7 @@ final class ProjectBoardSelectionPersistenceTests: XCTestCase {
     func testRawValuesRemainStableForSavedProjectBoardSelection() {
         XCTAssertEqual(ProjectBoardSelectionPersistence.storageKey, "suisui.projectBoard.selectedDestination")
         XCTAssertEqual(ProjectBoardSelectionPersistence.environmentOverrideKey, "SUISUI_PROJECT_BOARD_SELECTED_DESTINATION")
-        XCTAssertEqual(ProjectBoardSelectionPersistence.defaultRawValue, "secretary")
+        XCTAssertEqual(ProjectBoardSelectionPersistence.defaultRawValue, "today")
         XCTAssertEqual(ProjectBoardSelectionPersistence.rawValue(for: .inbox), "inbox")
         XCTAssertEqual(ProjectBoardSelectionPersistence.rawValue(for: .assistantQueue), "assistant-queue")
         XCTAssertEqual(ProjectBoardSelectionPersistence.rawValue(for: .today), "today")

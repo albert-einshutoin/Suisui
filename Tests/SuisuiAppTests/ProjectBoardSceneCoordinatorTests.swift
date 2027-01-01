@@ -40,23 +40,50 @@ final class ProjectBoardSceneCoordinatorTests: XCTestCase {
             queue: nil
         ) { notification in
             guard let request = notification.object as? ProjectBoardShortcutRequest,
-                  case .toggleSidebar = request.action else {
+                  case .toggleConversation = request.action else {
                 return
             }
             MainActor.assumeIsolated { deliveredSceneIDs.append(request.sceneID) }
         }
         defer { NotificationCenter.default.removeObserver(observer) }
 
-        coordinator.requestShortcutOrOpenWindow(.toggleSidebar) { openedWindowCount += 1 }
+        coordinator.requestShortcutOrOpenWindow(.toggleConversation) { openedWindowCount += 1 }
         XCTAssertEqual(openedWindowCount, 1)
         XCTAssertEqual(deliveredSceneIDs, [])
 
         coordinator.register(sceneID: UUID())
         coordinator.register(sceneID: sceneID)
         coordinator.markActive(sceneID: sceneID)
-        coordinator.requestShortcutOrOpenWindow(.toggleSidebar) { openedWindowCount += 1 }
+        coordinator.requestShortcutOrOpenWindow(.toggleConversation) { openedWindowCount += 1 }
         XCTAssertEqual(openedWindowCount, 1)
         XCTAssertEqual(deliveredSceneIDs, [sceneID])
+    }
+
+    func testNewTaskShortcutGoesOnlyToTheActiveBoard() {
+        let coordinator = ProjectBoardSceneCoordinator()
+        let activeSceneID = UUID()
+        var deliveredSceneIDs: [UUID] = []
+        let observer = NotificationCenter.default.addObserver(
+            forName: .suisuiProjectBoardShortcutRequested,
+            object: nil,
+            queue: nil
+        ) { notification in
+            guard let request = notification.object as? ProjectBoardShortcutRequest,
+                  case .createTask = request.action else {
+                return
+            }
+            MainActor.assumeIsolated { deliveredSceneIDs.append(request.sceneID) }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        coordinator.register(sceneID: UUID())
+        coordinator.register(sceneID: activeSceneID)
+        coordinator.markActive(sceneID: activeSceneID)
+
+        coordinator.requestShortcutOrOpenWindow(.createTask) {
+            XCTFail("an open board must take the request itself")
+        }
+
+        XCTAssertEqual(deliveredSceneIDs, [activeSceneID])
     }
 
     func testRouteShortcutTargetsActiveBoardWithoutOpeningAnotherWindow() {

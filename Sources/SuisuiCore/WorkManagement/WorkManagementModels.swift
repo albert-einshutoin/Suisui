@@ -370,7 +370,6 @@ public struct TodayWorkflowPlan: Equatable, Sendable {
 
 public enum TodayAssistantRailSource: String, Codable, Equatable, Sendable {
     case focused
-    case selected
     case recommended
     case empty
 }
@@ -683,6 +682,14 @@ public enum DoneAnalyticsTimeOfDay: String, Equatable, Sendable {
     case afternoon
     case evening
     case night
+}
+
+/// What can be decided about an Inbox item without opening it.
+public enum InboxAnswer: Equatable, Sendable {
+    case today
+    case later
+    case keepAsTask
+    case move(projectID: Int64)
 }
 
 public struct InboxClassificationFeedback: Equatable, Sendable {

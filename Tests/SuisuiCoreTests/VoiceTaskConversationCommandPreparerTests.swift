@@ -3,9 +3,10 @@ import XCTest
 
 final class VoiceTaskConversationCommandPreparerTests: XCTestCase {
     func testCreationGrammarMatchesTriageAndPreservesTitle() throws {
-        for (input, title) in [("new task", ""), ("create the task", ""), ("リリースメモのタスクを作成して", "リリースメモ")] {
+        for (input, title) in [("new task", ""), ("create the task", ""), ("リリースメモのタスクを作成して", "リリースメモ"), ("歯医者に行くタスクを作って", "歯医者に行く"), ("Add a task to call the dentist", "call the dentist")] {
             let prepared = try XCTUnwrap(VoiceTaskConversationPreparedBegin.taskCreation(
-                transcript: input, triage: triage(input), selectedProjectID: nil
+                transcript: input, triage: triage(input), selectedProjectID: nil,
+                at: now, timeZoneIdentifier: "Asia/Tokyo"
             ))
             XCTAssertEqual(prepared.requiredSlots, title.isEmpty ? [.taskTitle] : [])
             XCTAssertEqual(prepared.intents.first?.arguments["title"], title.isEmpty ? nil : .string(title))
@@ -580,5 +581,47 @@ final class VoiceTaskConversationCommandPreparerTests: XCTestCase {
             ),
             sessionID: sessionID
         )
+    }
+
+    /// Whatever is numbered on screen has to be what "the second one" means, so
+    /// the overdue list is counted by itself and not as part of all tasks.
+    func testSecondOneAfterAnOverdueListMeansTheSecondOverdueTask() throws {
+        let fixture = try makeFixture()
+        try fixture.connection.execute(
+            """
+            INSERT INTO tasks (id, project_id, title, status, due_at)
+            VALUES
+                (31, 7, 'Later', 'planned', '2040-01-01T00:00:00Z'),
+                (32, 7, 'Late', 'planned', '2031-02-02T00:00:00Z'),
+                (33, 7, 'Latest', 'planned', '2031-01-01T00:00:00Z');
+            """
+        )
+
+        let listed = try XCTUnwrap(prepareAndPublish(
+            fixture, transcript: "Show me what is overdue", triage: triage("Show me what is overdue"),
+            explicitTaskID: nil, sessionID: fixture.sessionID, sourceTurnID: UUID(),
+            selectedProjectID: nil, selectedTaskID: nil, at: now
+        ))
+        XCTAssertEqual(listed.localAnswerItems.map(\.taskID), [33, 32])
+
+        let all = try XCTUnwrap(fixture.preparer.prepare(
+            transcript: "List tasks", triage: triage("List tasks"),
+            explicitTaskID: nil, sessionID: fixture.sessionID, sourceTurnID: UUID(),
+            selectedProjectID: nil, selectedTaskID: nil, at: now
+        ))
+        XCTAssertEqual(all.localAnswerItems.map(\.taskID), [33, 32, 31, 11, 22])
+    }
+
+    func testACreatedTaskCarriesTheDateThatWasSaid() throws {
+        let transcript = "Add a task to see the dentist tomorrow at 3 PM"
+        let prepared = try XCTUnwrap(VoiceTaskConversationPreparedBegin.taskCreation(
+            transcript: transcript, triage: triage(transcript), selectedProjectID: 7, at: now, timeZoneIdentifier: "UTC"
+        ))
+        let arguments = try XCTUnwrap(prepared.intents.first?.arguments)
+
+        XCTAssertEqual(arguments["title"], .string("see the dentist"))
+        // 2031-02-27 is the day `now` falls on in UTC.
+        XCTAssertEqual(arguments["dueAt"], .string("2031-02-28T15:00:00Z"))
+        XCTAssertEqual(arguments["projectId"], .number(7))
     }
 }

@@ -136,7 +136,8 @@ final class TodayFeatureViewModelTests: XCTestCase {
 
         XCTAssertEqual(publicationCount, 1)
         XCTAssertEqual(feature.selectedTaskID, second.id)
-        XCTAssertEqual(feature.snapshot.assistantContext.task?.id, second.id)
+        // Looking at another task must not change what Today suggests doing now.
+        XCTAssertEqual(feature.snapshot.assistantContext.task?.id, first.id)
         withExtendedLifetime(observation) {}
     }
 
@@ -525,5 +526,51 @@ private final class TestFocusSessionPersistence: FocusSessionPersistence {
 
     func save(_ record: FocusSessionRecord?) {
         self.record = record
+    }
+
+    /// Answering a card in Today must not open or replace what is being read.
+    @MainActor
+    func testAnsweringAnInboxCardKeepsTheSelectionAndCanBeTakenBack() throws {
+        let board = ProjectBoardViewModel(store: InMemoryProjectBoardStore())
+        board.load()
+        let project = try XCTUnwrap(board.createProject(title: "Launch"))
+        let reading = try XCTUnwrap(board.createTask(
+            title: "Reading", projectID: project.id, status: .planned, priority: .medium
+        ))
+        let now = Date(timeIntervalSince1970: 1_783_418_400)
+        let answers: [InboxAnswer] = [.today, .later, .keepAsTask, .move(projectID: project.id)]
+        for answer in answers {
+            _ = board.createInboxTask(title: "Note \(answer)")
+            let note = try XCTUnwrap(board.inboxTasks.first { $0.title == "Note \(answer)" })
+            board.selectedTaskID = reading.id
+            XCTAssertTrue(board.inboxReferenceTasks(for: .all, unprocessedOnly: true).contains { $0.id == note.id })
+
+            board.answerInboxTask(id: note.id, with: answer, referenceDate: now)
+
+            XCTAssertEqual(board.selectedTaskID, reading.id, "\(answer)")
+            XCTAssertFalse(
+                board.inboxReferenceTasks(for: .all, unprocessedOnly: true).contains { $0.id == note.id }, "\(answer)"
+            )
+            XCTAssertEqual(board.inboxClassificationFeedback?.canUndo, true, "\(answer)")
+
+            board.undoInboxAnswer()
+
+            XCTAssertEqual(board.selectedTaskID, reading.id, "\(answer)")
+            XCTAssertTrue(
+                board.inboxReferenceTasks(for: .all, unprocessedOnly: true).contains { $0.id == note.id }, "\(answer)"
+            )
+        }
+    }
+
+    @MainActor
+    func testAnsweringAnItemThatIsGoneSaysSoAndChangesNothing() {
+        let board = ProjectBoardViewModel(store: InMemoryProjectBoardStore())
+        board.load()
+        let before = board.snapshot
+
+        board.answerInboxTask(id: 999, with: .today)
+
+        XCTAssertNotNil(board.errorMessage)
+        XCTAssertEqual(board.snapshot, before)
     }
 }

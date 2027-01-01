@@ -10,6 +10,11 @@ public struct VoiceTaskConversationAnswerItem: Codable, Equatable, Sendable {
         self.id = id
         self.label = label
     }
+
+    /// The task this line stands for, when it is one.
+    public var taskID: Int64? {
+        id.hasPrefix("task:") ? Int64(id.dropFirst("task:".count)) : nil
+    }
 }
 
 public enum VoiceTaskConversationAnswerSource: String, Codable, Equatable, Sendable {

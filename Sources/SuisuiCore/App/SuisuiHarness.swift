@@ -45,9 +45,9 @@ public enum SuisuiHarnessTaskLifecycleOperation: String, Codable, CaseIterable, 
             ]
         case .create:
             [
-                "project-board-sidebar",
+                "project-board-places",
                 "project-board-detail",
-                "project-header-add-task",
+                "project-board-add-task",
                 "inline-task-title",
                 "inline-task-detail",
                 "inline-task-create"
@@ -111,7 +111,7 @@ public enum SuisuiHarnessTodayCockpitOperation: String, Codable, CaseIterable, E
         switch self {
         case .openToday:
             [
-                "sidebar-destination-today",
+                "place-today",
                 "today-workflow"
             ]
         case .captureCommand:

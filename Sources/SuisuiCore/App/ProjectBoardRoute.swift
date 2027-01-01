@@ -8,7 +8,7 @@ public enum BoardPrimaryDestination: String, CaseIterable, Hashable, Sendable {
     case review
 
     /// Legacy keyboard ordering for typed route consumers. The current app
-    /// commands follow `ProjectBoardSidebarPresentation.shortcutItems`.
+    /// commands follow `ProjectBoardPlace` and `ProjectBoardDeepScreen`.
     public static let orderedForKeyboardSelection: [BoardPrimaryDestination] = [
         .today, .inbox, .projects, .review
     ]
@@ -18,7 +18,7 @@ public enum BoardPrimaryDestination: String, CaseIterable, Hashable, Sendable {
 public enum ReviewRoute: String, CaseIterable, Hashable, Sendable {
     case schedule
     case completed
-    /// Execution receipts. Opened from Pending Actions; not a sidebar row.
+    /// Execution receipts. Opened from Pending Actions; it never keeps its own count.
     case automationActivity
     /// Canonical Pending Actions surface; raw values retain the queue key.
     case assistantQueue

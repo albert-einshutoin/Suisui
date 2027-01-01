@@ -218,6 +218,55 @@ extension ProjectBoardViewModel {
         )
     }
 
+    /// Answers one Inbox item from wherever it is being asked about.
+    ///
+    /// Triage acts on the selection, which is right inside the Inbox but wrong
+    /// for Today: answering a card must not open or replace whatever the person
+    /// is reading beside it.
+    public func answerInboxTask(
+        id taskID: Int64,
+        with answer: InboxAnswer,
+        referenceDate: Date = Date()
+    ) {
+        guard let task = snapshot.projects.flatMap(\.tasks).first(where: { $0.id == taskID }) else {
+            recordOperationFailure("Task is no longer available.")
+            return
+        }
+        preservingSelection {
+            selectedProjectID = task.projectID
+            selectedTaskID = task.id
+            switch answer {
+            case .today:
+                scheduleSelectedTaskForToday(referenceDate: referenceDate)
+            case .later:
+                deferSelectedTaskForLater(referenceDate: referenceDate)
+            case .keepAsTask:
+                markSelectedTaskAsTask()
+            case .move(let projectID):
+                moveSelectedInboxTask(toProjectID: projectID)
+            }
+        }
+    }
+
+    /// Takes back the last Inbox answer without moving the selection.
+    public func undoInboxAnswer() {
+        preservingSelection { undoLastInboxClassification() }
+    }
+
+    /// Runs a mutation that selects what it touched, then puts the selection back.
+    func preservingSelection<Result>(_ mutation: () -> Result) -> Result {
+        let projectID = selectedProjectID
+        let taskID = selectedTaskID
+        let result = mutation()
+        selectedProjectID = projectID.flatMap { id in
+            snapshot.projects.contains { $0.id == id } ? id : nil
+        }
+        selectedTaskID = taskID.flatMap { id in
+            snapshot.projects.contains { $0.tasks.contains { $0.id == id } } ? id : nil
+        }
+        return result
+    }
+
     public func convertSelectedTaskToProject() {
         guard let selectedTask else {
             return
@@ -295,6 +344,8 @@ extension ProjectBoardViewModel {
         referenceDate: Date = Date()
     ) -> Bool {
         switch command.action {
+        case .open:
+            return true
         case .selectNext:
             return selectNextInboxTaskFromVoiceTriage()
         case .undo:

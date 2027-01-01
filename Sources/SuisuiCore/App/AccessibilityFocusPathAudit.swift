@@ -90,10 +90,10 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
 
     public static let taskLifecycleAndExecution = AccessibilityFocusPathRequirement(
         requiredNodeIDs: [
-            "project-board-sidebar",
+            "project-board-places",
             "project-board-detail",
             "project-task-list",
-            "project-header-add-task",
+            "project-board-add-task",
             "inline-task-title",
             "inline-task-detail",
             "inline-task-create",
@@ -125,7 +125,7 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
     // contract prevents losing the rail actions required when a task is ready.
     public static let todayCockpit = AccessibilityFocusPathRequirement(
         requiredNodeIDs: [
-            "sidebar-destination-today",
+            "place-today",
             "today-workflow",
             "today-briefing-panel",
             "today-plan-summary",
@@ -140,7 +140,7 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
 
     public static let todayEmptyCockpit = AccessibilityFocusPathRequirement(
         requiredNodeIDs: [
-            "sidebar-destination-today",
+            "place-today",
             "today-workflow",
             "today-briefing-panel",
             "today-plan-summary",
@@ -154,7 +154,7 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
     private static let approvalFlowCommonNodeIDs = [
         "inbox-selected-context",
         "inbox-action-grid",
-        "sidebar-destination-pending-actions",
+        "project-board-more-menu",
         "assistant-queue-workflow"
     ]
 
@@ -181,7 +181,7 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
         expectedRolesByNodeID: [
             "inbox-selected-context": .group,
             "inbox-action-grid": .group,
-            "sidebar-destination-pending-actions": .button,
+            "project-board-more-menu": .button,
             "assistant-queue-workflow": .group,
             "assistant-queue-approve": .button,
             "assistant-queue-more": .button,
@@ -191,7 +191,7 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
             "assistant-queue-edit-cancel": .button
         ],
         requiredHelpNodeIDs: [
-            "sidebar-destination-pending-actions",
+            "project-board-more-menu",
             "assistant-queue-approve",
             "assistant-queue-more",
             "assistant-queue-edit",
@@ -221,7 +221,7 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
         expectedRolesByNodeID: [
             "inbox-selected-context": .group,
             "inbox-action-grid": .group,
-            "sidebar-destination-pending-actions": .button,
+            "project-board-more-menu": .button,
             "assistant-queue-workflow": .group,
             "assistant-queue-run": .button,
             "assistant-queue-more": .button,
@@ -231,7 +231,7 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
             "assistant-queue-edit-cancel": .button
         ],
         requiredHelpNodeIDs: [
-            "sidebar-destination-pending-actions",
+            "project-board-more-menu",
             "assistant-queue-run",
             "assistant-queue-more",
             "assistant-queue-edit",
@@ -254,12 +254,12 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
         expectedRolesByNodeID: [
             "inbox-selected-context": .group,
             "inbox-action-grid": .group,
-            "sidebar-destination-pending-actions": .button,
+            "project-board-more-menu": .button,
             "assistant-queue-workflow": .group,
             "assistant-queue-retry": .button
         ],
         requiredHelpNodeIDs: [
-            "sidebar-destination-pending-actions",
+            "project-board-more-menu",
             "assistant-queue-retry"
         ],
         dynamicNodeIDGroupAnchor: "assistant-queue-retry"

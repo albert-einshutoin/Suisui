@@ -81,7 +81,8 @@ public enum ProjectBoardSidebarDestination: Hashable, Sendable {
 public enum ProjectBoardSelectionPersistence {
     public static let storageKey = "suisui.projectBoard.selectedDestination"
     public static let environmentOverrideKey = "SUISUI_PROJECT_BOARD_SELECTED_DESTINATION"
-    public static let defaultRawValue = "secretary"
+    /// A first window shows the day alone. The conversation stays one key away.
+    public static let defaultRawValue = "today"
 
     public static var environmentOverrideRawValue: String? {
         let rawValue = ProcessInfo.processInfo.environment[environmentOverrideKey]?
@@ -135,7 +136,7 @@ public enum ProjectBoardSelectionPersistence {
 
     /// Temporary compatibility decoder paired with the legacy encoder above.
     /// It intentionally preserves `.catchUp`; consolidating it into Today now
-    /// would change production UI behavior before the typed sidebar migration.
+    /// would change production UI behavior before the typed route migration.
     public static func destination(
         from rawValue: String,
         availableProjects: [ProjectBoardProject]

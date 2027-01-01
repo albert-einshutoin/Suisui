@@ -1,14 +1,23 @@
 import SuisuiCore
 import SwiftUI
 
+/// The whole navigation of the app: back, three places, search, details, and
+/// one menu that holds everything else.
 struct ProjectBoardToolbarContent: ToolbarContent {
     let context: ProjectBoardToolbarContext
-    let sidebarToggleHelp: String
+    let route: BoardRoute
+    let backTitle: String?
+    /// Names fit beside the symbols only when the window has room for them.
+    let showsNames: Bool
+    let inboxCount: Int
+    let needsAttentionCount: Int
     let undoFeedback: String?
     let isInspectorPresented: Bool
     let canSyncGoogleCalendar: Bool
     let googleCalendarSyncHelp: String
-    let onToggleSidebar: () -> Void
+    let onBack: () -> Void
+    let onOpen: (BoardRoute) -> Void
+    let onOpenSearch: () -> Void
     let onToggleInspector: () -> Void
     let onExportTasks: () -> Void
     let onImportTasks: () -> Void
@@ -18,13 +27,14 @@ struct ProjectBoardToolbarContent: ToolbarContent {
 
     @ToolbarContentBuilder
     var body: some ToolbarContent {
-        ToolbarItem(id: "project-board-sidebar-toggle", placement: .navigation) {
-            Button(action: onToggleSidebar) {
-                Label("Sidebar", systemImage: "sidebar.left")
+        if let backTitle {
+            // Two items instead of one that changes: a toolbar item keeps the
+            // width it was first given, so a name added later would be cut off.
+            if showsNames {
+                ToolbarItem(placement: .navigation) { backButton(to: backTitle, showsName: true) }
+            } else {
+                ToolbarItem(placement: .navigation) { backButton(to: backTitle, showsName: false) }
             }
-            .help(sidebarToggleHelp)
-            .accessibilityIdentifier("project-board-sidebar-toggle")
-            .accessibilityLabel(sidebarToggleHelp)
         }
 
         if let undoFeedback {
@@ -34,7 +44,7 @@ struct ProjectBoardToolbarContent: ToolbarContent {
                 } icon: {
                     Image(systemName: "arrow.uturn.backward")
                 }
-                .font(.caption.weight(.semibold))
+                .font(.body.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -43,8 +53,21 @@ struct ProjectBoardToolbarContent: ToolbarContent {
             }
         }
 
-        if #available(macOS 26.0, *) {
-            ToolbarSpacer(.flexible, placement: .primaryAction)
+        ToolbarItem(placement: .principal) {
+            ProjectBoardPlaceSwitcher(
+                current: ProjectBoardPlace.containing(route),
+                showsSymbols: showsNames,
+                onOpen: onOpen
+            )
+        }
+
+        ToolbarItem(placement: .primaryAction) {
+            Button(action: onOpenSearch) {
+                Label("Search", systemImage: "magnifyingglass")
+            }
+            .help("Opens the command palette.")
+            .accessibilityHint("Opens the command palette.")
+            .accessibilityIdentifier("project-board-search")
         }
 
         if context.showsInspectorToggle {
@@ -58,7 +81,45 @@ struct ProjectBoardToolbarContent: ToolbarContent {
         }
 
         ToolbarItem(placement: .primaryAction) {
-            Menu {
+            moreMenu
+        }
+    }
+
+    private func backButton(to title: String, showsName: Bool) -> some View {
+        Button(action: onBack) {
+            HStack(spacing: SuisuiSpacing.xs) {
+                Image(systemName: "chevron.backward")
+                    .accessibilityHidden(true)
+                if showsName {
+                    Text(verbatim: title)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: 140)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+        }
+        .help(localizedDisplay("Back to \(title)"))
+        .accessibilityLabel(Text(verbatim: localizedDisplay("Back to \(title)")))
+        .accessibilityIdentifier("project-board-back")
+    }
+
+    /// Everything that is not needed on an ordinary day. Lists come first, then
+    /// the tools, then Settings, in the same order as the menu bar.
+    private var moreMenu: some View {
+        Menu {
+            Section {
+                ForEach(ProjectBoardDeepScreen.allCases) { screen in
+                    Button {
+                        onOpen(screen.route)
+                    } label: {
+                        Label(title(of: screen), systemImage: screen.systemImage)
+                    }
+                    .accessibilityIdentifier("project-board-open-\(screen.rawValue)")
+                }
+            }
+
+            Section {
                 if context.showsIntegrations {
                     Button(action: onExportTasks) {
                         Label("Export Tasks", systemImage: "square.and.arrow.up")
@@ -76,8 +137,6 @@ struct ProjectBoardToolbarContent: ToolbarContent {
                     .disabled(!canSyncGoogleCalendar)
                     .help(googleCalendarSyncHelp)
                     .accessibilityIdentifier("project-board-google-calendar-sync")
-
-                    Divider()
                 }
 
                 if context.showsAutomation {
@@ -95,11 +154,79 @@ struct ProjectBoardToolbarContent: ToolbarContent {
                     }
                     .accessibilityIdentifier("project-board-terminal-toggle")
                 }
-            } label: {
-                Label("Utilities", systemImage: "ellipsis.circle")
             }
-            .help("Utilities")
-            .accessibilityIdentifier("project-board-integrations-menu")
+
+            Section {
+                Button {
+                    onOpen(.settings)
+                } label: {
+                    Label("Settings", systemImage: "gearshape")
+                }
+                .accessibilityIdentifier("project-board-open-settings")
+            }
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
         }
+        .help("More")
+        .accessibilityLabel("More")
+        .accessibilityIdentifier("project-board-more-menu")
+    }
+
+    /// Only work that waits for the person is counted.
+    private func title(of screen: ProjectBoardDeepScreen) -> String {
+        let count = switch screen {
+        case .inbox: inboxCount
+        case .pendingActions: needsAttentionCount
+        case .completed, .automationActivity: 0
+        }
+        let title = localizedDisplay(screen.title)
+        return count > 0 ? "\(title) (\(count))" : title
+    }
+}
+
+/// Three places, always in the same order, always visible. Plain buttons and not
+/// a segmented picker: choosing the place you are already in has to bring you
+/// back from one of its deeper screens, which a picker ignores.
+struct ProjectBoardPlaceSwitcher: View {
+    let current: ProjectBoardPlace?
+    let showsSymbols: Bool
+    let onOpen: (BoardRoute) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(ProjectBoardPlace.allCases) { place in
+                let isCurrent = place == current
+                Button {
+                    onOpen(place.route)
+                } label: {
+                    HStack(spacing: SuisuiSpacing.xs) {
+                        if showsSymbols {
+                            Image(systemName: place.systemImage)
+                                .accessibilityHidden(true)
+                        }
+                        Text(verbatim: localizedDisplay(place.title))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    .font(.body.weight(isCurrent ? .semibold : .regular))
+                    .foregroundStyle(isCurrent ? Color.primary : Color.secondary)
+                    .padding(.horizontal, 14)
+                    .frame(height: 30)
+                    .background {
+                        if isCurrent {
+                            Capsule().fill(Color.primary.opacity(0.1))
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isCurrent ? .isSelected : [])
+                .accessibilityIdentifier("place-\(place.rawValue)")
+            }
+        }
+        .padding(.horizontal, 3)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(LocalizedStringKey("Primary navigation")))
+        .accessibilityIdentifier("project-board-places")
     }
 }

@@ -7828,18 +7828,17 @@ final class ProjectBoardStoreTests: XCTestCase {
             on: try isoDate("2026-06-19T08:37:00Z"),
             calendar: calendar
         ))
-        viewModel.selectedTaskID = selected.id
+        viewModel.startFocus(taskID: selected.id)
 
         let context = viewModel.todayAssistantRailContext(
             on: try isoDate("2026-06-19T08:37:00Z"),
             calendar: calendar
         )
 
-        XCTAssertEqual(context.source, .selected)
+        XCTAssertEqual(context.source, .focused)
         XCTAssertEqual(context.task?.title, "Ship today update")
         XCTAssertEqual(context.projectTitle, "Launch")
-        XCTAssertEqual(context.nextActionTitle, "Review selected task")
-        XCTAssertEqual(context.nextActionReason, "You selected this Today task for review.")
+        XCTAssertEqual(context.nextActionTitle, "Resume focused task")
         XCTAssertEqual(context.nextBlockLabel, "09:30-10:00")
         XCTAssertEqual(context.notes, "Prepare release note")
         XCTAssertEqual(context.subtaskSummary, "2 open Today tasks, 1 done today.")
@@ -8343,7 +8342,8 @@ final class ProjectBoardStoreTests: XCTestCase {
             calendar: calendar
         )
 
-        XCTAssertEqual(context.source, .selected)
+        // Selecting a task opens its details; it never changes what comes next.
+        XCTAssertEqual(context.source, .recommended)
         XCTAssertEqual(context.task?.title, "Selected open item")
     }
 
@@ -8732,7 +8732,7 @@ final class ProjectBoardStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testProjectBoardViewModelTodayCommandCreatesInboxItemAndNotifies() throws {
+    func testProjectBoardViewModelQuickAddCreatesInboxItemAndNotifies() throws {
         var changeCount = 0
         let viewModel = ProjectBoardViewModel(
             store: InMemoryProjectBoardStore(),
@@ -8740,12 +8740,11 @@ final class ProjectBoardStoreTests: XCTestCase {
         )
         viewModel.load()
 
-        let task = try XCTUnwrap(viewModel.submitTodayCommand("Capture handoff checklist"))
+        let task = try XCTUnwrap(viewModel.createInboxTask(InboxTaskDraft(title: "Capture handoff checklist")))
 
         XCTAssertEqual(task.title, "Capture handoff checklist")
         XCTAssertEqual(task.status, .backlog)
         XCTAssertEqual(viewModel.inboxTasks.first?.id, task.id)
-        XCTAssertEqual(viewModel.todayCommandFeedback, "Added \"Capture handoff checklist\" to Inbox.")
         XCTAssertEqual(changeCount, 1)
     }
 

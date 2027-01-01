@@ -579,6 +579,28 @@ final class AppSettingsTests: XCTestCase {
     }
 
     @MainActor
+    func testUnsavedChangesAppearWithAnEditAndClearOnlyOnceSavedOrReverted() throws {
+        let store = InMemoryEditableSettingsStore()
+        let viewModel = AppSettingsViewModel(settingsStore: store, secretStore: InMemorySecretStore())
+        XCTAssertFalse(viewModel.hasUnsavedChanges)
+
+        let original = viewModel.settings.profileDisplayName ?? ""
+        viewModel.setProfileDisplayName("Ada ")
+        XCTAssertTrue(viewModel.hasUnsavedChanges)
+        viewModel.setProfileDisplayName(original)
+        XCTAssertFalse(viewModel.hasUnsavedChanges, "typing the saved value back leaves nothing to save")
+
+        viewModel.setProfileDisplayName("Ada ")
+        store.failsToSave = true
+        viewModel.saveSettings()
+        XCTAssertTrue(viewModel.hasUnsavedChanges, "a failed save must keep offering to save")
+
+        store.failsToSave = false
+        viewModel.saveSettings()
+        XCTAssertFalse(viewModel.hasUnsavedChanges, "normalizing on save must not look like another edit")
+    }
+
+    @MainActor
     func testWeatherLocationKeepsManualDraftUntilSettingsSave() throws {
         let suiteName = "Suisui.AppSettingsWeatherDraft.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -2417,4 +2439,16 @@ private struct ThrowingReadSecretStore: SecretStore {
     }
 
     func delete(_ key: SecretKey) throws {}
+}
+
+private final class InMemoryEditableSettingsStore: AppSettingsStore, @unchecked Sendable {
+    private struct SaveFailure: Error {}
+    var failsToSave = false
+    private var stored = AppSettings()
+
+    func load() throws -> AppSettings { stored }
+    func save(_ settings: AppSettings) throws {
+        if failsToSave { throw SaveFailure() }
+        stored = settings
+    }
 }

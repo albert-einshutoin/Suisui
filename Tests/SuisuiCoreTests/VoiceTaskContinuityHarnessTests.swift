@@ -89,7 +89,8 @@ final class VoiceTaskContinuityHarnessTests: XCTestCase {
         ] {
             XCTAssertTrue(source.contains(fixture), "missing shared fixture: \(fixture)")
         }
-        XCTAssertTrue(source.contains("sidebar-destination-secretary"))
+        XCTAssertEqual(source.components(separatedBy: "  ax_open_conversation || fail").count - 1, 2)
+        XCTAssertFalse(source.contains("sidebar-"))
         XCTAssertTrue(source.contains("active_project_id=$PROJECT_ID"))
         XCTAssertTrue(source.contains("active_task_id=$TASK_TWO_ID"))
         XCTAssertEqual(

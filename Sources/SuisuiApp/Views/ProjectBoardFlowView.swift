@@ -5,30 +5,46 @@ import SwiftUI
 /// Approvals stay in Pending Actions, so this view offers no approve or run action.
 struct ProjectTaskFlow: View {
     let tasks: [ProjectBoardTask]
-    @Binding var selectedTaskID: Int64?
+    let selectedTaskID: Int64?
+    let onToggleCompletion: (Int64) -> Void
     let onOpenTaskInspector: (Int64) -> Void
 
     // Later and Done start collapsed; their counts stay visible in the header.
     @State private var expandedKinds: Set<ProjectBoardFlowSection.Kind> = [.attention, .inProgress, .next]
 
+    /// An empty group has nothing to act on, so only groups with work appear.
+    private var sections: [ProjectBoardFlowSection] {
+        ProjectBoardFlowSection
+            .sections(for: tasks, on: VisualEvidenceRuntimeContext.referenceDate())
+            .filter { !$0.items.isEmpty }
+    }
+
     var body: some View {
-        List(selection: $selectedTaskID) {
-            ForEach(ProjectBoardFlowSection.sections(for: tasks, on: Date())) { section in
-                if section.items.isEmpty {
-                    header(section)
-                } else {
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: SuisuiSpacing.lg) {
+                if sections.isEmpty {
+                    Text("No tasks")
+                        .font(SuisuiTypography.body)
+                        .foregroundStyle(.secondary)
+                        .soloCard()
+                }
+                ForEach(sections) { section in
                     DisclosureGroup(isExpanded: isExpanded(section.kind)) {
-                        ForEach(section.items) { item in
-                            row(item, in: section.kind)
-                                .tag(item.id)
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(section.items) { item in
+                                row(item, in: section.kind)
+                            }
                         }
+                        .padding(.top, SuisuiSpacing.sm)
                     } label: {
                         header(section)
                     }
+                    .soloCard()
                 }
             }
+            .padding(.bottom, SuisuiSpacing.xl)
         }
-        .listStyle(.inset)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("project-task-flow")
         .accessibilityLabel("Project task flow")
         .accessibilityHint("Groups the selected project's tasks by what needs attention first.")
@@ -36,61 +52,26 @@ struct ProjectTaskFlow: View {
 
     private func header(_ section: ProjectBoardFlowSection) -> some View {
         HStack(spacing: SuisuiSpacing.sm) {
-            Label(section.kind.title, systemImage: section.kind.systemImage)
-                .font(.headline)
+            Text(section.kind.title)
+                .font(SuisuiTypography.sectionTitle)
             Text(verbatim: "\(section.items.count)")
-                .font(.subheadline)
-                .monospacedDigit()
+                .font(SuisuiTypography.metadata.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .accessibilityLabel(localizedTaskCount(section.items.count))
         }
-        .foregroundStyle(section.items.isEmpty ? .secondary : .primary)
-        .padding(.vertical, SuisuiSpacing.xs)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("project-task-flow-section-\(section.kind.rawValue)")
     }
 
     private func row(_ item: ProjectBoardFlowSection.Item, in kind: ProjectBoardFlowSection.Kind) -> some View {
-        HStack(spacing: SuisuiSpacing.sm) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: item.task.title)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .help(item.task.title)
-                HStack(spacing: SuisuiSpacing.sm) {
-                    ForEach(item.reasons, id: \.self) { reason in
-                        Label(reason.title, systemImage: reason.systemImage)
-                            .foregroundStyle(.orange)
-                    }
-                    // An overdue task leaves its own section, so name the status it came from.
-                    if kind == .attention, item.task.status != .blocked {
-                        Text(LocalizedStringKey(item.task.status.title))
-                    }
-                    if let due = localizedTaskDueLabel(item.task) {
-                        Label(due, systemImage: "calendar")
-                    }
-                    if item.task.priority == .high {
-                        Label(LocalizedStringKey(item.task.priority.label), systemImage: "flag")
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            }
-            Spacer(minLength: SuisuiSpacing.sm)
-            Button {
-                onOpenTaskInspector(item.id)
-            } label: {
-                Label("Open Details", systemImage: "info.circle")
-                    .labelStyle(.iconOnly)
-            }
-            .buttonStyle(.borderless)
-            .help("Open task details")
-            .accessibilityIdentifier("task-flow-open-details-\(item.id)")
-            .accessibilityLabel("Open details for \(item.task.title)")
-            .accessibilityHint("Opens the selected task in the inspector.")
-        }
-        .padding(.vertical, 2)
+        ProjectBoardTaskRow(
+            task: item.task,
+            note: kind == .attention ? item.reasons.map(\.title).joined(separator: " · ") : nil,
+            isSelected: selectedTaskID == item.id,
+            openIdentifier: "task-flow-open-details-\(item.id)",
+            onToggleCompletion: { onToggleCompletion(item.id) },
+            onOpen: { onOpenTaskInspector(item.id) }
+        )
     }
 
     private func isExpanded(_ kind: ProjectBoardFlowSection.Kind) -> Binding<Bool> {
@@ -117,30 +98,13 @@ private extension ProjectBoardFlowSection.Kind {
         case .done: "Done"
         }
     }
-
-    var systemImage: String {
-        switch self {
-        case .attention: "exclamationmark.circle"
-        case .inProgress: ProjectTaskStatus.inProgress.systemImage
-        case .next: ProjectTaskStatus.planned.systemImage
-        case .later: ProjectTaskStatus.backlog.systemImage
-        case .done: ProjectTaskStatus.done.systemImage
-        }
-    }
 }
 
 private extension ProjectBoardFlowSection.AttentionReason {
-    var title: LocalizedStringKey {
+    var title: String {
         switch self {
-        case .blocked: "Blocked"
-        case .overdue: "Overdue"
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .blocked: ProjectTaskStatus.blocked.systemImage
-        case .overdue: "clock.badge.exclamationmark"
+        case .blocked: localizedDisplay("Blocked")
+        case .overdue: localizedDisplay("Overdue")
         }
     }
 }

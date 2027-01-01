@@ -38,4 +38,16 @@ final class InboxVoiceTriageCommandTests: XCTestCase {
         XCTAssertNil(parser.parse("delete this task"))
         XCTAssertNil(parser.parse("いい感じにして"))
     }
+
+    /// Said on its own, this asks for the Inbox itself, not for one item in it.
+    func testTidyingTheInboxOpensIt() {
+        let parser = InboxVoiceTriageCommandParser()
+        for input in [
+            "受信箱を整理して", "受信箱を整理したい", "受信箱を片付けて", "受信箱を仕分けて", "受信箱を開いて", "受信箱を見せて",
+            "tidy my inbox", "sort out the inbox", "open my inbox", "show me my inbox",
+        ] {
+            XCTAssertEqual(parser.parseVoiceCommand(input)?.action, .open, input)
+        }
+        XCTAssertNil(parser.parseVoiceCommand("受信箱を全部削除して"))
+    }
 }

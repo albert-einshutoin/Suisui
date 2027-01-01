@@ -4,7 +4,7 @@ import XCTest
 final class VoiceTaskConversationWorkspacePresentationTests: XCTestCase {
     private typealias Presentation = VoiceTaskConversationWorkspacePresentation
 
-    func testFreshSecretaryHasNoSidePanelNoCountsAndNoAttachedScope() {
+    func testAFreshConversationHasNoNotesNoCountsAndNoAttachedScope() {
         let fresh = Presentation()
 
         XCTAssertFalse(fresh.hasUnderstanding)
@@ -12,18 +12,14 @@ final class VoiceTaskConversationWorkspacePresentationTests: XCTestCase {
         XCTAssertTrue(fresh.scope.isGeneral)
     }
 
-    /// A proposal or a queue handoff is what the user must review, so either
-    /// one alone has to bring the panel back.
-    func testAnythingToReviewBringsThePanelBack() {
+    /// What was taken as the target, or kept as a fact, is a guess the user has
+    /// to be able to check, so either one alone brings the note back.
+    func testAnyGuessAboutTheRequestIsShown() {
         let target = Presentation.ResolvedTarget(title: "Ship alpha", reason: "Named")
-        let proposal = Presentation.Proposal(summary: "Move", actionTitles: [], requiresApproval: true)
         let fact = Presentation.FactCandidate(preview: "Prefers mornings", stateLabel: "New", sourceLabel: "Voice")
-        let handoff = Presentation.QueueHandoff(itemID: "1", stateLabel: "Waiting", summary: "Move")
 
         XCTAssertTrue(Presentation(resolvedTarget: target).hasUnderstanding)
-        XCTAssertTrue(Presentation(proposal: proposal).hasUnderstanding)
         XCTAssertTrue(Presentation(factCandidates: [fact]).hasUnderstanding)
-        XCTAssertTrue(Presentation(queueHandoff: handoff).hasUnderstanding)
     }
 
     func testAnySingleCountKeepsTheCloseoutVisible() {

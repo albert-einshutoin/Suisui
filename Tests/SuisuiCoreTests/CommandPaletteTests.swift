@@ -23,11 +23,11 @@ final class CommandPaletteTests: XCTestCase {
             [
                 "window-voice-command",
                 "destination-today",
-                "destination-inbox",
                 "destination-schedule",
+                "destination-projects",
+                "destination-inbox",
                 "destination-assistant-queue",
                 "destination-done",
-                "destination-projects",
                 "destination-catch-up",
                 "window-settings",
                 "project-1",

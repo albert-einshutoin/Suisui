@@ -12,7 +12,6 @@ final class TodayDashboardSnapshotTests: XCTestCase {
         let snapshot = TodayDashboardSnapshotBuilder.make(
             today: today,
             schedule: .empty,
-            projectTitlesByTaskID: [1: "Suisui", 2: "Launch"],
             displayName: "Shuto",
             dailyCapacityMinutes: 360,
             now: now,
@@ -24,10 +23,11 @@ final class TodayDashboardSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.header.greeting, "Good morning, Shuto")
         XCTAssertEqual(snapshot.header.taskCount, 2)
         XCTAssertEqual(snapshot.header.scheduledTaskCount, 0)
-        XCTAssertEqual(snapshot.tasks.map(\.projectTitle), ["Suisui", "Launch"])
-        XCTAssertEqual(snapshot.tasks.map(\.priorityLabel), ["High", "Medium"])
-        XCTAssertTrue(snapshot.tasks[0].timeLabel?.hasPrefix("Overdue ") == true)
-        XCTAssertEqual(snapshot.tasks[1].timeLabel, "Today 14:00")
+        let english = Locale(identifier: "en_US")
+        XCTAssertTrue(
+            blocker.todayDueDisplayLabel(on: now, calendar: calendar, locale: english)?.hasPrefix("Overdue ") == true
+        )
+        XCTAssertEqual(focus.todayDueDisplayLabel(on: now, calendar: calendar, locale: english), "Today 14:00")
         XCTAssertEqual(snapshot.workload.plannedTaskCount, 2)
         XCTAssertEqual(snapshot.workload.dailyCapacityMinutes, 360)
     }
@@ -37,7 +37,6 @@ final class TodayDashboardSnapshotTests: XCTestCase {
         let snapshot = TodayDashboardSnapshotBuilder.make(
             today: workflowSnapshot(tasks: []),
             schedule: .empty,
-            projectTitlesByTaskID: [:],
             displayName: "",
             dailyCapacityMinutes: 480,
             now: now,
@@ -61,34 +60,22 @@ final class TodayDashboardSnapshotTests: XCTestCase {
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-08-09T15:30:00Z"))
         let due = task(id: 1, title: "Due", priority: .medium, dueAt: "2026-08-08")
 
-        let english = TodayDashboardSnapshotBuilder.make(today: workflowSnapshot(tasks: [due]), schedule: .empty, projectTitlesByTaskID: [:], displayName: "Suisui", dailyCapacityMinutes: 480, now: now, calendar: utc, locale: Locale(identifier: "en_US"))
-        let japanese = TodayDashboardSnapshotBuilder.make(today: workflowSnapshot(tasks: [due]), schedule: .empty, projectTitlesByTaskID: [:], displayName: "Suisui", dailyCapacityMinutes: 480, now: now, calendar: tokyo, locale: Locale(identifier: "ja_JP"))
-        let noon = TodayDashboardSnapshotBuilder.make(today: workflowSnapshot(tasks: []), schedule: .empty, projectTitlesByTaskID: [:], displayName: "", dailyCapacityMinutes: 480, now: try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-08-09T12:00:00Z")), calendar: utc, locale: Locale(identifier: "en_US"))
-        let evening = TodayDashboardSnapshotBuilder.make(today: workflowSnapshot(tasks: []), schedule: .empty, projectTitlesByTaskID: [:], displayName: "", dailyCapacityMinutes: 480, now: try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-08-09T18:00:00Z")), calendar: utc, locale: Locale(identifier: "en_US"))
+        let english = TodayDashboardSnapshotBuilder.make(today: workflowSnapshot(tasks: [due]), schedule: .empty, displayName: "Suisui", dailyCapacityMinutes: 480, now: now, calendar: utc, locale: Locale(identifier: "en_US"))
+        let japanese = TodayDashboardSnapshotBuilder.make(today: workflowSnapshot(tasks: [due]), schedule: .empty, displayName: "Suisui", dailyCapacityMinutes: 480, now: now, calendar: tokyo, locale: Locale(identifier: "ja_JP"))
+        let noon = TodayDashboardSnapshotBuilder.make(today: workflowSnapshot(tasks: []), schedule: .empty, displayName: "", dailyCapacityMinutes: 480, now: try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-08-09T12:00:00Z")), calendar: utc, locale: Locale(identifier: "en_US"))
+        let evening = TodayDashboardSnapshotBuilder.make(today: workflowSnapshot(tasks: []), schedule: .empty, displayName: "", dailyCapacityMinutes: 480, now: try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-08-09T18:00:00Z")), calendar: utc, locale: Locale(identifier: "en_US"))
 
         XCTAssertEqual(english.header.title, "Sunday, Aug 9")
         XCTAssertEqual(japanese.header.title, "8月10日 月曜日")
-        XCTAssertTrue(japanese.tasks[0].timeLabel?.contains("8月") == true)
+        XCTAssertTrue(
+            due.todayDueDisplayLabel(on: now, calendar: tokyo, locale: Locale(identifier: "ja_JP"))?.contains("8月") == true
+        )
         XCTAssertEqual(noon.header.greeting, "Good afternoon")
         XCTAssertEqual(evening.header.greeting, "Good evening")
         XCTAssertTrue(japanese.header.greeting.contains("Suisui"))
     }
 
-    func testWeeklyScheduleCountsUniqueTasksAcrossBlocksAndUnscheduledWork() throws {
-        let calendar = fixedCalendar()
-        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-08-09T09:30:00Z"))
-        let repeated = task(id: 1, title: "Repeated", priority: .medium, dueAt: nil)
-        let second = task(id: 2, title: "Second", priority: .medium, dueAt: nil)
-        let schedule = schedule(blocks: [repeated, repeated, second], unscheduled: [repeated])
-
-        let snapshot = TodayDashboardSnapshotBuilder.make(today: workflowSnapshot(tasks: []), schedule: schedule, projectTitlesByTaskID: [:], displayName: "", dailyCapacityMinutes: 480, now: now, calendar: calendar)
-
-        XCTAssertEqual(snapshot.weeklySchedule.scheduledTaskCount, 2)
-        XCTAssertEqual(snapshot.weeklySchedule.unscheduledTaskCount, 1)
-        XCTAssertEqual(snapshot.weeklySchedule.dayCount, 2)
-    }
-
-    func testWeeklyScheduleRowsExposeScheduledAgendaAndHeaderCountsOnlyToday() throws {
+    func testHeaderCountsOnlyTodaysScheduledWork() throws {
         let calendar = fixedCalendar()
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-08-09T09:30:00Z"))
         let todayTask = task(id: 1, title: "Design review", priority: .high, dueAt: nil)
@@ -106,37 +93,9 @@ final class TodayDashboardSnapshotTests: XCTestCase {
             unscheduledTasks: []
         )
 
-        let snapshot = TodayDashboardSnapshotBuilder.make(today: workflowSnapshot(tasks: [todayTask]), schedule: schedule, projectTitlesByTaskID: [:], displayName: "", dailyCapacityMinutes: 480, now: now, calendar: calendar, locale: Locale(identifier: "en_US"))
+        let snapshot = TodayDashboardSnapshotBuilder.make(today: workflowSnapshot(tasks: [todayTask]), schedule: schedule, displayName: "", dailyCapacityMinutes: 480, now: now, calendar: calendar, locale: Locale(identifier: "en_US"))
 
         XCTAssertEqual(snapshot.header.scheduledTaskCount, 1)
-        XCTAssertEqual(snapshot.weeklySchedule.scheduledTaskCount, 2)
-        XCTAssertEqual(snapshot.weeklySchedule.rows.map(\.taskID), [todayTask.id, tomorrowTask.id])
-        XCTAssertEqual(snapshot.weeklySchedule.rows.map(\.title), ["Design review", "Ship notes"])
-        XCTAssertEqual(snapshot.weeklySchedule.rows.map(\.timeLabel), ["10:00–10:45", "10:00–10:30"])
-        XCTAssertEqual(snapshot.weeklySchedule.rows.map(\.durationMinutes), [45, 30])
-        XCTAssertEqual(snapshot.weeklySchedule.rows.first?.dateLabel, "Sun, Aug 9")
-    }
-
-    func testWeeklyScheduleRowsLocalizeDateOnlyWork() throws {
-        let calendar = fixedCalendar()
-        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-08-09T09:30:00Z"))
-        let dueTask = task(id: 1, title: "Send report", priority: .medium, dueAt: "2026-08-09")
-        let workload = DailyWorkloadDay(date: now, dateKey: "2026-08-09", totalTaskCount: 1, openTaskCount: 1, inProgressTaskCount: 0, blockedTaskCount: 0, doneTaskCount: 0, overdueTaskCount: 0, progress: 0, projectContributions: [])
-        let block = WeeklyScheduleBlock(id: "due", dayKey: "2026-08-09", task: dueTask, projectTitle: "Suisui", source: .dueTask, startAt: nil, endAt: nil, timeLabel: "All day")
-        let day = WeeklyScheduleDay(date: now, dateKey: "2026-08-09", workload: workload, blocks: [block], reminderProposalCount: 0, loadLevel: .open)
-        let schedule = ProjectBoardScheduleReadModel(
-            workloadOverview: DailyWorkloadOverview(days: [workload], unscheduledTasks: [], inboxUntriagedCount: 0),
-            weeklyCockpit: WeeklyScheduleCockpit(days: [day], unscheduledTasks: [], agendaDay: day, focusForecast: WeeklyScheduleFocusForecast(state: .open, overloadedDayKeys: [], heavyDayKeys: [], reminderProposalCount: 0)),
-            unscheduledTasks: []
-        )
-
-        func timeLabels(_ identifier: String) -> [String] {
-            TodayDashboardSnapshotBuilder.make(today: workflowSnapshot(tasks: [dueTask]), schedule: schedule, projectTitlesByTaskID: [:], displayName: "", dailyCapacityMinutes: 480, now: now, calendar: calendar, locale: Locale(identifier: identifier))
-                .weeklySchedule.rows.map(\.timeLabel)
-        }
-
-        XCTAssertEqual(timeLabels("ja_JP"), ["終日"])
-        XCTAssertEqual(timeLabels("en_US"), ["All day"])
     }
 
     func testJapaneseLocalizesGreetingPriorityAndOverdueLabel() throws {
@@ -144,11 +103,11 @@ final class TodayDashboardSnapshotTests: XCTestCase {
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-08-09T09:30:00Z"))
         let highTask = task(id: 1, title: "Suisui", priority: .high, dueAt: nil)
         let overdue = task(id: 2, title: "期限", priority: .low, dueAt: "2026-08-08")
-        let empty = TodayDashboardSnapshotBuilder.make(today: workflowSnapshot(tasks: []), schedule: .empty, projectTitlesByTaskID: [:], displayName: "Suisui", dailyCapacityMinutes: 480, now: now, calendar: calendar, locale: Locale(identifier: "ja_JP"))
-        let fallback = TodayDashboardSnapshotBuilder.make(today: workflowSnapshot(tasks: [highTask]), schedule: .empty, projectTitlesByTaskID: [:], displayName: "", dailyCapacityMinutes: 480, now: now, calendar: calendar, locale: Locale(identifier: "ja_JP"))
+        let empty = TodayDashboardSnapshotBuilder.make(today: workflowSnapshot(tasks: []), schedule: .empty, displayName: "Suisui", dailyCapacityMinutes: 480, now: now, calendar: calendar, locale: Locale(identifier: "ja_JP"))
+        let fallback = TodayDashboardSnapshotBuilder.make(today: workflowSnapshot(tasks: [highTask]), schedule: .empty, displayName: "", dailyCapacityMinutes: 480, now: now, calendar: calendar, locale: Locale(identifier: "ja_JP"))
 
         XCTAssertEqual(empty.header.greeting, "Suisui、おはようございます")
-        XCTAssertEqual(fallback.tasks[0].priorityLabel, "高")
+        XCTAssertEqual(fallback.header.taskCount, 1)
         XCTAssertEqual(overdue.todayDueDisplayLabel(on: now, calendar: calendar, locale: Locale(identifier: "ja_JP")), "期限超過 8月8日")
     }
 
@@ -159,7 +118,6 @@ final class TodayDashboardSnapshotTests: XCTestCase {
         let snapshot = TodayDashboardSnapshotBuilder.make(
             today: workflowSnapshot(tasks: []),
             schedule: .empty,
-            projectTitlesByTaskID: [:],
             displayName: "   ",
             dailyCapacityMinutes: 0,
             now: now,
@@ -168,7 +126,7 @@ final class TodayDashboardSnapshotTests: XCTestCase {
         )
 
         XCTAssertEqual(snapshot.header.greeting, "Good morning")
-        XCTAssertEqual(snapshot.tasks, [])
+        XCTAssertEqual(snapshot.header.taskCount, 0)
         XCTAssertEqual(snapshot.workload.plannedTaskCount, 0)
         XCTAssertEqual(snapshot.workload.dailyCapacityMinutes, 480)
     }
@@ -181,7 +139,6 @@ final class TodayDashboardSnapshotTests: XCTestCase {
         let snapshot = TodayDashboardSnapshotBuilder.make(
             today: workflowSnapshot(tasks: []),
             schedule: .empty,
-            projectTitlesByTaskID: [:],
             displayName: "",
             dailyCapacityMinutes: 480,
             now: now,
@@ -234,18 +191,5 @@ final class TodayDashboardSnapshotTests: XCTestCase {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         return calendar
-    }
-
-    private func schedule(blocks: [ProjectBoardTask], unscheduled: [ProjectBoardTask]) -> ProjectBoardScheduleReadModel {
-        let date = Date(timeIntervalSince1970: 0)
-        let workload = DailyWorkloadDay(date: date, dateKey: "1970-01-01", totalTaskCount: 0, openTaskCount: 0, inProgressTaskCount: 0, blockedTaskCount: 0, doneTaskCount: 0, overdueTaskCount: 0, progress: 0, projectContributions: [])
-        let day = WeeklyScheduleDay(date: date, dateKey: "1970-01-01", workload: workload, blocks: blocks.enumerated().map { index, task in
-            WeeklyScheduleBlock(id: "\(task.id)-\(index)", dayKey: "1970-01-01", task: task, projectTitle: "Suisui", source: .scheduleDraft, startAt: nil, endAt: nil, timeLabel: "09:00")
-        }, reminderProposalCount: 0, loadLevel: .open)
-        let nextDate = date.addingTimeInterval(86_400)
-        let nextDay = WeeklyScheduleDay(date: nextDate, dateKey: "1970-01-02", workload: workload, blocks: blocks.prefix(1).enumerated().map { index, task in
-            WeeklyScheduleBlock(id: "next-\(task.id)-\(index)", dayKey: "1970-01-02", task: task, projectTitle: "Suisui", source: .scheduleDraft, startAt: nil, endAt: nil, timeLabel: "09:00")
-        }, reminderProposalCount: 0, loadLevel: .open)
-        return ProjectBoardScheduleReadModel(workloadOverview: DailyWorkloadOverview(days: [workload], unscheduledTasks: unscheduled, inboxUntriagedCount: 0), weeklyCockpit: WeeklyScheduleCockpit(days: [day, nextDay], unscheduledTasks: unscheduled, agendaDay: day, focusForecast: WeeklyScheduleFocusForecast(state: .open, overloadedDayKeys: [], heavyDayKeys: [], reminderProposalCount: 0)), unscheduledTasks: unscheduled)
     }
 }

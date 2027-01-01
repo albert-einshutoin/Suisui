@@ -25,15 +25,23 @@ public struct VoiceTaskConversationPreparedBegin: Sendable {
     }
 
     static func taskCreation(
-        transcript: String, triage: LocalTriageDecision, selectedProjectID: Int64?
+        transcript: String, triage: LocalTriageDecision, selectedProjectID: Int64?,
+        at date: Date, timeZoneIdentifier: String
     ) -> Self? {
         guard triage.operation == .taskCreate,
               triage.route == .deterministic || triage.route == .clarification,
               !triage.reasons.contains(.capabilityUnavailable),
               !triage.reasons.contains(.manualOnly)
         else { return nil }
-        guard let title = LocalTriageRouter.taskCreationTitle(in: transcript) else { return nil }
+        guard let wording = LocalTriageRouter.taskCreationTitle(in: transcript) else { return nil }
         var arguments: [String: JSONValue] = [:]
+        // The same reading of "Friday at 3 PM" as the quick-add field, so the
+        // two ways of adding a task agree. The date is part of the proposal.
+        let parsed = QuickAddDueDateParser.parse(
+            wording, now: date, timeZone: TimeZone(identifier: timeZoneIdentifier) ?? .current
+        )
+        let title = parsed.title
+        if let dueAt = parsed.dueAt { arguments["dueAt"] = .string(DeadlineDateParser.string(from: dueAt)) }
         if !title.isEmpty { arguments["title"] = .string(title) }
         if let selectedProjectID { arguments["projectId"] = .number(Double(selectedProjectID)) }
         return VoiceTaskConversationPreparedBegin(
@@ -108,7 +116,7 @@ public final class SQLiteVoiceTaskConversationCommandPreparer:
         else { return nil }
 
         guard triage.operation == .read || triage.operation == .taskDueDate else { return nil }
-        if triage.operation == .read && !Self.isTaskListRequest(normalized) { return nil }
+        if triage.operation == .read && LocalTriageRouter.taskListScope(in: normalized) == nil { return nil }
         let references = triage.operation == .taskDueDate
             ? try conversationStore.listReferences(sessionID: sessionID, limit: 500) : []
         let latestSourceTurnID = references.first?.sourceTurnID
@@ -140,18 +148,48 @@ public final class SQLiteVoiceTaskConversationCommandPreparer:
         let visibleProjectIDs = Set(try Set(tasks.compactMap(\.projectID)).filter {
             try projectStore.get(id: $0).status != "archived"
         })
-        let visibleTasks = tasks.filter {
+        let listScope = LocalTriageRouter.taskListScope(in: normalized)
+        var calendar = Calendar(identifier: .gregorian)
+        guard let timeZone = TimeZone(identifier: timeZoneIdentifier) else {
+            throw VoiceTaskConversationCommandPreparerError.invalidTimeZoneIdentifier
+        }
+        calendar.timeZone = timeZone
+        let dayStart = calendar.startOfDay(for: date)
+        // Overdue means before today began, as it does everywhere on the board.
+        func isOverdue(_ task: TaskRecord) -> Bool {
+            task.dueAt.flatMap { SuisuiTimestampDisplay.parse($0, calendar: calendar) }
+                .map { $0.date < dayStart } ?? false
+        }
+        func dueDate(of task: TaskRecord) -> Date {
+            task.dueAt.flatMap { SuisuiTimestampDisplay.parse($0, calendar: calendar) }?.date ?? .distantFuture
+        }
+        func candidates(for tasks: [TaskRecord]) -> [ConversationReferenceCandidate] {
+            tasks.map {
+                ConversationReferenceCandidate(
+                    target: .task(id: $0.id, projectID: $0.projectID),
+                    title: $0.title,
+                    stableSortKey: String(format: "%020lld", $0.id)
+                )
+            }
+        }
+        // The soonest comes first, so a long list begins with what matters.
+        // "The second one" counts in this same order.
+        var visibleTasks = tasks.filter {
             $0.status != "completed" && ($0.projectID.map(visibleProjectIDs.contains) ?? true)
+                && (listScope != .overdue || isOverdue($0))
+        }.sorted {
+            (dueDate(of: $0), $0.id) < (dueDate(of: $1), $1.id)
         }
-        let candidates = visibleTasks.map {
-            ConversationReferenceCandidate(
-                target: .task(id: $0.id, projectID: $0.projectID),
-                title: $0.title,
-                stableSortKey: String(format: "%020lld", $0.id)
-            )
+        if let shown = latestReferences.first?.orderingFingerprint, requestedOrdinal != nil {
+            // The last list may have held only what was overdue.
+            let overdue = visibleTasks.filter(isOverdue)
+            if VoiceTaskReferenceResolver.orderingFingerprint(for: candidates(for: overdue)) == shown {
+                visibleTasks = overdue
+            }
         }
+        let candidates = candidates(for: visibleTasks)
 
-        if Self.isTaskListRequest(normalized) {
+        if listScope != nil {
             let (turn, references) = try makeListReferenceSet(
                 transcript: transcript,
                 sessionID: sessionID,
@@ -300,20 +338,11 @@ public final class SQLiteVoiceTaskConversationCommandPreparer:
         hasSelectedTask: Bool = false
     ) -> Set<LocalTriageOperation> {
         var operations: Set<LocalTriageOperation> = [.taskCreate, .frontier, .externalWrite]
-        if isTaskListRequest(text) { operations.insert(.read) }
+        if LocalTriageRouter.taskListScope(in: text) != nil { operations.insert(.read) }
         if requestsDueDateChange(text) && (hasSelectedTask || refersToTask(text)) {
             operations.insert(.taskDueDate)
         }
         return operations
-    }
-
-    private static func isTaskListRequest(_ text: String) -> Bool {
-        text.contains("task list")
-            || text.contains("list tasks")
-            || text.contains("show tasks")
-            || text.contains("タスク一覧")
-            || text.contains("タスクを一覧")
-            || text.contains("タスクを見せ")
     }
 
     private static func requestsDueDateChange(_ text: String) -> Bool {

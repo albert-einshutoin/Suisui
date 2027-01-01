@@ -4,8 +4,9 @@ import SuisuiCore
 
 enum ProjectBoardShortcutAction {
     case commandPalette
+    case createTask
     case createProject
-    case toggleSidebar
+    case toggleConversation
     case toggleInspector
     case toggleTerminal
     case route(BoardRoute)

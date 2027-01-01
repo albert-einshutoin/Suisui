@@ -19,7 +19,7 @@ struct SettingsMCPFeatureView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Label("Servers", systemImage: "externaldrive.connected.to.line.below")
-                                    .font(.headline)
+                                    .font(.title3.weight(.semibold))
                                 Spacer()
                                 Button {
                                     loadedExternalMCPViewModel.createRegistration()
@@ -52,6 +52,9 @@ struct SettingsMCPFeatureView: View {
                             tone: context.mcpExecutionTone
                         )
 
+                    }
+
+                    Section("Selected Tool") {
                         Toggle(
                             isOn: Binding(
                                 get: { loadedExternalMCPViewModel.registration.isEnabled },
@@ -87,51 +90,21 @@ struct SettingsMCPFeatureView: View {
                         ), axis: .vertical)
                         .lineLimit(2...4)
                         .help("Use NAME=keychain:secret_key per line. Raw secret values are rejected.")
-
-                        Group {
-                            LocalizedValueLabeledContent("MCP Keychain Secret", value: settingsViewModel.keychainSecretStatusLabel)
-                            TextField("Secret Key", text: Binding(
-                                get: { settingsViewModel.keychainSecretKeyInput },
-                                set: { settingsViewModel.updateKeychainSecretKeyInput($0) }
-                            ))
-                            .help("Use the same key name referenced by keychain:<secret_key>.")
-                            SecureField("Secret Value", text: Binding(
-                                get: { settingsViewModel.keychainSecretValueInput },
-                                set: { settingsViewModel.updateKeychainSecretValueInput($0) }
-                            ))
-                            HStack {
-                                Button {
-                                    settingsViewModel.saveKeychainSecret()
-                                } label: {
-                                    Label("Save Secret", systemImage: "key")
-                                }
-                                .disabled(
-                                    settingsViewModel.keychainSecretKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                                    settingsViewModel.keychainSecretValueInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                )
-
-                                Button(role: .destructive) {
-                                    pendingSecretDeletion = .mcpKeychainSecret
-                                } label: {
-                                    Label("Delete Secret", systemImage: "trash")
-                                }
-                                .disabled(settingsViewModel.keychainSecretKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        DisclosureGroup("Connection Details") {
+                            LabeledContent("Transport", value: loadedExternalMCPViewModel.display.transportLabel)
+                            LocalizedValueLabeledContent("Status", value: loadedExternalMCPViewModel.display.statusLabel)
+                            LocalizedValueLabeledContent("Protocol Version", value: loadedExternalMCPViewModel.protocolVersionLabel)
+                            LocalizedValueLabeledContent("Check Result", value: loadedExternalMCPViewModel.connectionCheckResultLabel)
+                            LocalizedValueLabeledContent("Resources", value: "Not supported in this release")
+                            LocalizedValueLabeledContent("Prompts", value: "Not supported in this release")
+                            ForEach(loadedExternalMCPViewModel.display.environmentRows, id: \.name) { row in
+                                LabeledContent(row.name, value: row.sourceLabel)
                             }
-                        }
-
-                        LabeledContent("Transport", value: loadedExternalMCPViewModel.display.transportLabel)
-                        LocalizedValueLabeledContent("Status", value: loadedExternalMCPViewModel.display.statusLabel)
-                        LabeledContent("Protocol Version", value: loadedExternalMCPViewModel.protocolVersionLabel)
-                        LocalizedValueLabeledContent("Check Result", value: loadedExternalMCPViewModel.connectionCheckResultLabel)
-                        LocalizedValueLabeledContent("Resources", value: "Not supported in this release")
-                        LocalizedValueLabeledContent("Prompts", value: "Not supported in this release")
-                        ForEach(loadedExternalMCPViewModel.display.environmentRows, id: \.name) { row in
-                            LabeledContent(row.name, value: row.sourceLabel)
                         }
                         if let errorMessage = loadedExternalMCPViewModel.errorMessage {
                             Label(localizedSettingsDisplay(errorMessage), systemImage: "exclamationmark.triangle")
-                                .font(.caption)
-                                .foregroundStyle(.red)
+                                .font(.body)
+                                .foregroundStyle(SuisuiTone.danger.color)
                         }
                         HStack {
                             Button {
@@ -162,10 +135,41 @@ struct SettingsMCPFeatureView: View {
                         }
                     }
 
+                    Section("Saved Secrets") {
+                        LocalizedValueLabeledContent("MCP Keychain Secret", value: settingsViewModel.keychainSecretStatusLabel)
+                        TextField("Secret Key", text: Binding(
+                            get: { settingsViewModel.keychainSecretKeyInput },
+                            set: { settingsViewModel.updateKeychainSecretKeyInput($0) }
+                        ))
+                        .help("Use the same key name referenced by keychain:<secret_key>.")
+                        SecureField("Secret Value", text: Binding(
+                            get: { settingsViewModel.keychainSecretValueInput },
+                            set: { settingsViewModel.updateKeychainSecretValueInput($0) }
+                        ))
+                        HStack {
+                            Button {
+                                settingsViewModel.saveKeychainSecret()
+                            } label: {
+                                Label("Save Secret", systemImage: "key")
+                            }
+                            .disabled(
+                                settingsViewModel.keychainSecretKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                                settingsViewModel.keychainSecretValueInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            )
+
+                            Button(role: .destructive) {
+                                pendingSecretDeletion = .mcpKeychainSecret
+                            } label: {
+                                Label("Delete Secret", systemImage: "trash")
+                            }
+                            .disabled(settingsViewModel.keychainSecretKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+
                     Section("MCP Tool Permissions") {
                         if loadedExternalMCPViewModel.toolRows.isEmpty {
                             Text("No tools discovered")
-                                .font(.caption)
+                                .font(.body)
                                 .foregroundStyle(.secondary)
                         }
                         ForEach(loadedExternalMCPViewModel.toolRows, id: \.id) { row in
@@ -174,11 +178,11 @@ struct SettingsMCPFeatureView: View {
                                     Label(row.title, systemImage: toolPermissionIcon(row.permissionLevel))
                                     Spacer()
                                     Text(row.permissionLabel)
-                                        .font(.caption)
+                                        .font(.body)
                                         .foregroundStyle(toolPermissionColor(row.permissionLevel))
                                 }
                                 Text(row.inputSchemaSummary)
-                                    .font(.caption)
+                                    .font(.body)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(2)
                             }
@@ -188,11 +192,11 @@ struct SettingsMCPFeatureView: View {
                     Section("MCP Audit") {
                         if let auditErrorMessage = loadedExternalMCPViewModel.auditErrorMessage {
                             Label(auditErrorMessage, systemImage: "exclamationmark.triangle")
-                                .font(.caption)
-                                .foregroundStyle(.orange)
+                                .font(.body)
+                                .foregroundStyle(SuisuiTone.caution.color)
                         } else if loadedExternalMCPViewModel.auditRows.isEmpty {
                             Text("No external calls recorded")
-                                .font(.caption)
+                                .font(.body)
                                 .foregroundStyle(.secondary)
                         }
                         ForEach(Array(loadedExternalMCPViewModel.auditRows.enumerated()), id: \.offset) { _, row in
@@ -201,11 +205,11 @@ struct SettingsMCPFeatureView: View {
                                     Label(row.toolName, systemImage: row.status == .failed ? "xmark.octagon" : "checkmark.circle")
                                     Spacer()
                                     Text(localizedSettingsDisplay(row.statusLabel))
-                                        .font(.caption)
-                                        .foregroundStyle(row.status == .failed ? .red : .secondary)
+                                        .font(.body)
+                                        .foregroundStyle(row.status == .failed ? SuisuiTone.danger.color : Color.secondary)
                                 }
                                 Text("\(row.serverName) / \(row.risk) / \(row.approval)")
-                                    .font(.caption)
+                                    .font(.body)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
@@ -257,7 +261,7 @@ struct SettingsMCPDependencies {
 private extension SettingsMCPFeatureView {
     func settingsLazyLoadUnavailableHint(message: String) -> some View {
         Label(localizedDisplay(message), systemImage: "clock")
-            .font(.caption)
+            .font(.body)
             .foregroundStyle(.secondary)
             .lineLimit(2)
             .accessibilityIdentifier("settings-tab-lazy-load-hint")
@@ -283,9 +287,9 @@ private extension SettingsMCPFeatureView {
         case .read, .draft:
             .secondary
         case .writeWithApproval:
-            .orange
+            SuisuiTone.caution.color
         case .dangerous:
-            .red
+            SuisuiTone.danger.color
         case .disabled:
             .secondary
         }
@@ -303,18 +307,18 @@ struct MCPServerSettingsRow: View {
             Button(action: onSelect) {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: row.isSelected ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(row.isSelected ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(row.isSelected ? SuisuiBrand.soloBlue : Color.secondary)
                         .frame(width: 18)
                         .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text(row.displayName)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.body.weight(.semibold))
                             .lineLimit(1)
                             .truncationMode(.tail)
 
-                        Text(row.commandLine.isEmpty ? "Command not set" : row.commandLine)
-                            .font(.caption)
+                        Text(row.commandLine.isEmpty ? localizedDisplay("Command not set") : row.commandLine)
+                            .font(.body)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -323,18 +327,18 @@ struct MCPServerSettingsRow: View {
                             HStack(spacing: 8) {
                                 MCPServerStatusBadge(label: row.statusLabel)
                                 MCPServerConnectionBadge(label: row.connectionCheckResultLabel)
-                                Text("Protocol: \(row.protocolVersionLabel)")
+                                Text(localizedDisplay("Protocol: %@", localizedSettingsDisplay(row.protocolVersionLabel)))
                                     .foregroundStyle(.secondary)
                             }
 
                             VStack(alignment: .leading, spacing: 4) {
                                 MCPServerStatusBadge(label: row.statusLabel)
                                 MCPServerConnectionBadge(label: row.connectionCheckResultLabel)
-                                Text("Protocol: \(row.protocolVersionLabel)")
+                                Text(localizedDisplay("Protocol: %@", localizedSettingsDisplay(row.protocolVersionLabel)))
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        .font(.caption2)
+                        .font(.callout)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -352,7 +356,6 @@ struct MCPServerSettingsRow: View {
             Button(action: onCheck) {
                 Label("Check", systemImage: "network")
             }
-            .controlSize(.small)
             .disabled(isCheckDisabled)
             .help("Check \(row.displayName) connection")
             .accessibilityLabel("Check \(row.displayName) connection")
@@ -366,7 +369,7 @@ struct MCPServerStatusBadge: View {
 
     var body: some View {
         Label(localizedSettingsDisplay(label), systemImage: label == "Enabled" ? "checkmark.circle" : "pause.circle")
-            .foregroundStyle(label == "Enabled" ? .green : .secondary)
+            .foregroundStyle(label == "Enabled" ? SuisuiTone.positive.color : Color.secondary)
             .lineLimit(1)
     }
 }
@@ -395,10 +398,10 @@ struct MCPServerConnectionBadge: View {
 
     private var foregroundStyle: Color {
         if label == "Connected" {
-            return .green
+            return SuisuiTone.positive.color
         }
         if label.hasPrefix("Failed") {
-            return .red
+            return SuisuiTone.danger.color
         }
         return .secondary
     }
@@ -420,23 +423,23 @@ struct MCPPaidExecutionBoundaryRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(localizedDisplay("%@ MCP Execution", planLabel))
-                    .font(.subheadline.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.tail)
 
                 Text(localizedSettingsDisplay(statusLabel))
-                    .font(.caption.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(tone.color)
                     .lineLimit(1)
 
                 Text(localizedSettingsDisplay(valueLabel))
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Label(localizedSettingsDisplay(boundaryLabel), systemImage: "checkmark.seal")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)

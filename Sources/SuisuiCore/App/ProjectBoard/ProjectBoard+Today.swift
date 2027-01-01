@@ -57,7 +57,8 @@ extension ProjectBoardViewModel {
         referenceDate: Date,
         calendar: Calendar
     ) -> TodayAssistantRailContext {
-        // Keep explicit focus ahead of selection so the rail reflects the user's active work.
+        // Opening a task to read it is not a decision to work on it, so the
+        // selection never changes what Today presents as the next thing to do.
         if let todayFocusTaskID,
            let focusedTask = plan.tasks.first(where: { $0.id == todayFocusTaskID && $0.status != .done }) {
             return todayAssistantRailContext(
@@ -68,19 +69,6 @@ extension ProjectBoardViewModel {
                 calendar: calendar,
                 nextActionTitle: String(localized: "Resume focused task"),
                 nextActionReason: String(localized: "This task is already in focus.")
-            )
-        }
-
-        if let selectedTask = selectedTask,
-           plan.tasks.contains(where: { $0.id == selectedTask.id }) {
-            return todayAssistantRailContext(
-                source: .selected,
-                task: selectedTask,
-                plan: plan,
-                referenceDate: referenceDate,
-                calendar: calendar,
-                nextActionTitle: String(localized: "Review selected task"),
-                nextActionReason: String(localized: "You selected this Today task for review.")
             )
         }
 
@@ -109,21 +97,6 @@ extension ProjectBoardViewModel {
             subtaskSummary: String(localized: "Subtask capture is staged through the Today command."),
             reminderSummary: String(localized: "Reminder drafts queue for approval before external writes.")
         )
-    }
-
-    @discardableResult
-    public func submitTodayCommand(_ rawTitle: String) -> ProjectBoardTask? {
-        let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else {
-            todayCommandFeedback = String(localized: "Today command needs a title.")
-            return nil
-        }
-
-        let task = createInboxTask(title: title)
-        if task != nil {
-            todayCommandFeedback = String(format: String(localized: "Added \"%@\" to Inbox."), title)
-        }
-        return task
     }
 
     public func todayRecommendationChips(

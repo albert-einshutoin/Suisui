@@ -160,4 +160,31 @@ final class QuickAddDueDateParserTests: XCTestCase {
         calendar.timeZone = .current
         XCTAssertEqual(calendar.component(.hour, from: dueDate), 15)
     }
+
+    /// 「金曜の15時に歯医者」 names a dentist, not 「のに歯医者」.
+    func testJapaneseParticlesThatBelongToTheDateLeaveWithIt() {
+        for (input, title) in [
+            ("明日の15時に歯医者に行く", "歯医者に行く"),
+            ("明日までに請求書を送る", "請求書を送る"),
+            ("15時から会議", "会議"),
+            ("15時までの作業", "作業"),
+        ] {
+            let result = parse(input)
+            XCTAssertEqual(result.title, title, input)
+            XCTAssertNotNil(result.dueAt, input)
+        }
+    }
+
+    func testAWordThatOnlyStartsLikeAParticleKeepsItsFirstLetter() {
+        XCTAssertEqual(parse("明日にんじんを買う").title, "にんじんを買う")
+        XCTAssertEqual(parse("15時にんじんを買う").title, "にんじんを買う")
+    }
+
+    func testEnglishPrepositionLeavesWithTheDate() {
+        for input in ["Pay rent by tomorrow", "Pay rent tomorrow at 3 PM"] {
+            let result = parse(input)
+            XCTAssertEqual(result.title, "Pay rent", input)
+            XCTAssertNotNil(result.dueAt, input)
+        }
+    }
 }

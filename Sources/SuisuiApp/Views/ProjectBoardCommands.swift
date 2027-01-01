@@ -64,7 +64,7 @@ struct SuisuiProjectBoardUndoCommands: Commands {
 struct ProjectBoardWindowCommandActions: Equatable {
     let viewModelID: ObjectIdentifier
     let context: ProjectBoardToolbarContext
-    let isSidebarVisible: Bool
+    let isConversationPresented: Bool
     let isInspectorPresented: Bool
     let isTerminalPresented: Bool
     let canSyncGoogleCalendar: Bool
@@ -76,7 +76,7 @@ struct ProjectBoardWindowCommandActions: Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.viewModelID == rhs.viewModelID
             && lhs.context == rhs.context
-            && lhs.isSidebarVisible == rhs.isSidebarVisible
+            && lhs.isConversationPresented == rhs.isConversationPresented
             && lhs.isInspectorPresented == rhs.isInspectorPresented
             && lhs.isTerminalPresented == rhs.isTerminalPresented
             && lhs.canSyncGoogleCalendar == rhs.canSyncGoogleCalendar
@@ -94,8 +94,8 @@ extension FocusedValues {
     }
 }
 
-/// Menu-bar home for every toolbar action, so features hidden behind Utilities
-/// or a narrow window stay discoverable. Shortcuts are declared only here.
+/// Menu-bar home for every toolbar action, so features inside the More menu
+/// stay discoverable. Shortcuts are declared only here.
 ///
 /// AppKit keeps the enabled state from the last time a menu was opened, so an
 /// item disabled at launch swallows its shortcut until then. Items with a
@@ -107,9 +107,15 @@ struct SuisuiProjectBoardWindowCommands: Commands {
     @FocusedValue(\.projectBoardWindow) private var window
 
     var body: some Commands {
-        CommandGroup(after: .newItem) {
+        // ⌘N adds the thing people add most. The system's New Window item would
+        // claim the same key, so it is restated here with its own shortcut.
+        CommandGroup(replacing: .newItem) {
+            Button("New Task") { request(.createTask) }
+                .keyboardShortcut("n", modifiers: [.command])
             Button("New Project") { request(.createProject) }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+            Button("New Window") { openWindow(id: "project-board") }
+                .keyboardShortcut("n", modifiers: [.command, .option])
         }
 
         CommandGroup(after: .importExport) {
@@ -125,10 +131,10 @@ struct SuisuiProjectBoardWindowCommands: Commands {
 
         // `.sidebar` also holds Enter Full Screen, so add before it, never replace it.
         CommandGroup(before: .sidebar) {
-            Button(window?.isSidebarVisible == false ? "Show Sidebar" : "Hide Sidebar") {
-                request(.toggleSidebar)
+            Button(window?.isConversationPresented == true ? "Close the conversation" : "Ask Suisui") {
+                request(.toggleConversation)
             }
-            .keyboardShortcut("s", modifiers: [.command, .control])
+            .keyboardShortcut("j", modifiers: [.command])
 
             Button(window?.isInspectorPresented == true ? "Hide Details" : "Show Details") {
                 request(.toggleInspector)

@@ -170,7 +170,7 @@ struct ProjectBoardDerivedReadModelInputs {
         self.nonArchivedTasks = nonArchivedProjects.flatMap(\.tasks)
         // Rebuilds need several workflow projections. Flattening once keeps a
         // large local board from paying the same project/task traversal for
-        // Today, Done, Catch Up, and sidebar counts during a single refresh.
+        // Today, Done, Catch Up, and navigation counts during a single refresh.
         self.visibleNonArchivedTasks = self.nonArchivedTasks.filter { showsCompletedWorkflowTasks || $0.status != .done }
     }
 

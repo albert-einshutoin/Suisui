@@ -68,27 +68,21 @@ final class QualitySourceContractTests: XCTestCase {
             ".accessibilityIdentifier(\"today-primary-action\")",
             ".accessibilityIdentifier(\"today-rail-task-detail\")",
             ".accessibilityIdentifier(\"today-rail-actions-menu\")",
-            ".accessibilityIdentifier(\"today-command-capture-field\")",
+            // The shared add field picks its identifier from the desk it is on.
+            "\"today-command-capture-field\"",
             ".accessibilityIdentifier(\"today-secondary-actions-menu\")"
         ] {
             XCTAssertTrue(script.contains(marker), "Today gate must inspect \(marker)")
         }
-        XCTAssertTrue(script.contains("SIDEBAR_DESTINATION_SOURCE"))
-        for identifier in [
-            "sidebar-destination-secretary",
-            "sidebar-destination-today",
-            "sidebar-destination-inbox",
-            "sidebar-destination-schedule",
-            "sidebar-destination-pending-actions",
-            "sidebar-destination-completed",
-            "sidebar-destination-projects"
-        ] {
-            XCTAssertTrue(script.contains(identifier), "script must check live sidebar marker \(identifier)")
+        XCTAssertTrue(script.contains("NAVIGATION_DESTINATION_SOURCE"))
+        // The identifiers are built from raw values, so the gate checks the cases.
+        for name in ProjectBoardPlace.allCases.map(\.rawValue) + ProjectBoardDeepScreen.allCases.map(\.rawValue) {
+            XCTAssertTrue(script.contains("'case \(name)'"), "script must check the live destination \(name)")
         }
-        XCTAssertFalse(script.contains("sidebar-destination-\\(destination.accessibilityIdentifierSuffix)"))
-        XCTAssertTrue(script.contains("ProjectBoardSidebarView.swift"))
+        XCTAssertFalse(script.contains("sidebar"))
+        XCTAssertTrue(script.contains("ProjectBoardToolbarContent.swift"))
         XCTAssertFalse(script.contains("ProjectWorkflowViews.swift"))
-        XCTAssertTrue(script.contains("ProjectBoardSelectionPersistence.swift"))
+        XCTAssertTrue(script.contains("ProjectBoardPlaces.swift"))
         XCTAssertTrue(script.contains("SuisuiHarnessTaskLifecycleOperation"))
         XCTAssertTrue(script.contains("SuisuiHarnessTodayCockpitOperation"))
         XCTAssertTrue(script.contains("requiredTodayCockpitOperations"))
@@ -107,22 +101,20 @@ final class QualitySourceContractTests: XCTestCase {
         XCTAssertTrue(projectBoardView.contains("latestApprovedExecutionReceipt"))
     }
 
-    func testPseudoVoiceOverSidebarGateFailsClosedWhenLiveModifierIsRemoved() throws {
+    func testPseudoVoiceOverNavigationGateFailsClosedWhenLiveModifierIsRemoved() throws {
         let script = try readPackageFile("script/check_pseudo_voiceover_paths.sh")
 
         for marker in [
-            ".accessibilityIdentifier(accessibilityIdentifier(for: item.id))",
-            #"case .secretary: "sidebar-destination-secretary""#,
-            #"case .today: "sidebar-destination-today""#,
-            #"case .inbox: "sidebar-destination-inbox""#,
-            #"case .schedule: "sidebar-destination-schedule""#,
-            #"case .pendingActions: "sidebar-destination-pending-actions""#,
-            #"case .completed: "sidebar-destination-completed""#,
-            #"case .projects: "sidebar-destination-projects""#
+            #".accessibilityIdentifier("place-\(place.rawValue)")"#,
+            #".accessibilityIdentifier("project-board-open-\(screen.rawValue)")"#,
+            #".accessibilityIdentifier("project-board-places")"#,
+            #".accessibilityIdentifier("project-board-search")"#,
+            #".accessibilityIdentifier("project-board-more-menu")"#,
+            #".accessibilityIdentifier("project-board-open-settings")"#
         ] {
-            XCTAssertTrue(script.contains(marker), "sidebar gate must inspect \(marker)")
+            XCTAssertTrue(script.contains(marker), "navigation gate must inspect \(marker)")
         }
-        XCTAssertTrue(script.contains("SIDEBAR_MARKER_SELF_TEST_FIXTURE"))
+        XCTAssertTrue(script.contains("NAVIGATION_MARKER_SELF_TEST_FIXTURE"))
         XCTAssertTrue(script.contains("missing modifier hookup"))
     }
 
@@ -573,7 +565,7 @@ final class QualitySourceContractTests: XCTestCase {
             "today",
             "settings",
             "task-inspector-save",
-            "sidebar-destination-<destination>",
+            "place-<place>",
             "workflow-task-row-<taskID>",
             "settings-task-auto-execution-toggle",
             "settings-task-auto-execution-urgent-cooldown",
@@ -597,7 +589,7 @@ final class QualitySourceContractTests: XCTestCase {
             "`genericButtons=0`",
             "`crudSignals=8/8`",
             "`buttonA11ySignals=8/8`",
-            "`screenSignals=8/8`",
+            "`screenSignals=6/6`",
             "`focusPathSignals=6/6`",
             "No unlabeled primary CRUD controls",
             "Project navigation",

@@ -1,65 +1,6 @@
 import SuisuiCore
 import SwiftUI
 
-struct TodayDashboardWeeklyScheduleCard: View {
-    let schedule: TodayWeeklyScheduleSnapshot
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
-            Label("This Week", systemImage: "calendar")
-                .font(SuisuiTypography.sectionTitle)
-            Text(localizedCount(schedule.scheduledTaskCount, one: "%d task scheduled", other: "%d tasks scheduled"))
-                .font(.headline.monospacedDigit())
-            Text(localizedCount(schedule.unscheduledTaskCount, one: "%d task needs scheduling", other: "%d tasks need scheduling"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if !schedule.rows.isEmpty {
-                Divider()
-                ForEach(schedule.rows) { row in
-                    HStack(alignment: .firstTextBaseline, spacing: SuisuiSpacing.sm) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(row.dateLabel)
-                                .font(.caption.weight(.semibold))
-                            Text(row.timeLabel)
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(width: 86, alignment: .leading)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(row.title)
-                                .font(.subheadline.weight(.medium))
-                                .fixedSize(horizontal: false, vertical: true)
-                            if let durationMinutes = row.durationMinutes {
-                                Text(localizedDurationMinutes(durationMinutes))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel(
-                        [row.dateLabel, row.timeLabel, row.title]
-                            .compactMap { $0.isEmpty ? nil : $0 }
-                            .joined(separator: ". ")
-                    )
-                    .accessibilityValue(
-                        row.durationMinutes.map(localizedDurationMinutes) ?? ""
-                    )
-                    .accessibilityIdentifier("today-weekly-schedule-row-\(row.id)")
-                }
-            }
-        }
-        .todayDashboardCard()
-        // Weekly rows are independently addressable schedule items; do not
-        // flatten them into the card's summary element.
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("today-weekly-schedule-card")
-        .accessibilityLabel(String(format: String(localized: "This Week: %@"), localizedCount(schedule.scheduledTaskCount, one: "%d task scheduled", other: "%d tasks scheduled")))
-        .accessibilityValue(localizedCount(schedule.unscheduledTaskCount, one: "%d task needs scheduling", other: "%d tasks need scheduling"))
-    }
-}
-
 /// Shown only while a connected service has something to report. An empty
 /// "no changes" card would spend space on the absence of news.
 struct TodayExternalActivityCard: View {
@@ -77,7 +18,7 @@ struct TodayExternalActivityCard: View {
                 }
             }
         }
-        .todayDashboardCard()
+        .soloCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today-external-activity")
     }
@@ -85,16 +26,15 @@ struct TodayExternalActivityCard: View {
     private func externalActivityRow(_ row: TodayExternalActivitySummaryRow) -> some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: systemImage(for: row.service))
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 30, height: 30)
-                .background(Color.accentColor.opacity(0.11), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .font(.title3)
+                .foregroundStyle(SuisuiBrand.soloBlue)
+                .frame(width: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(row.title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.body.weight(.semibold))
                 Text(row.detail)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }

@@ -59,27 +59,27 @@ private enum ScheduleContentFilter: String, CaseIterable, Identifiable {
         case .google: "Google"
         }
     }
+
+    /// Product names read the same in every language.
+    var sourceName: String {
+        self == .google ? "Google" : "Suisui"
+    }
 }
 
 private enum ScheduleLayoutMetrics {
-    static let standardViewportWidth = CGFloat(CockpitLayoutPolicy.splitMinimumContentWidth)
-    static let outerPadding: CGFloat = 14
-    static let sectionSpacing: CGFloat = 10
-    static let calendarMinimumWidth: CGFloat = 360
-    static let railWidth = CGFloat(CockpitLayoutPolicy.scheduleRailMinimumWidth)
+    static let timeAxisWidth: CGFloat = 52
     static let dayHeaderHeight: CGFloat = 44
     static let allDayRowHeight: CGFloat = 30
     static let hourRowHeight: CGFloat = 52
 
-    static func visibleHourRowCount(for viewportHeight: CGFloat) -> Int {
-        if viewportHeight < 680 { return 5 }
-        if viewportHeight < 820 { return 6 }
-        if viewportHeight < 980 { return 8 }
-        return 10
-    }
+    /// Everything above the first hour: title, week navigator, day headers
+    /// and one all-day row.
+    private static let heightAboveHours: CGFloat = 276
 
-    static func railWidth(for viewportWidth: CGFloat) -> CGFloat {
-        CGFloat(CockpitLayoutPolicy.scheduleRailWidth(contentWidth: Double(viewportWidth)))
+    /// As many hours as the window has room for, so the afternoon is not
+    /// hidden in a small scroll area above empty space.
+    static func visibleHourRowCount(for viewportHeight: CGFloat) -> Int {
+        min(max(Int((viewportHeight - heightAboveHours) / hourRowHeight), 5), 24)
     }
 }
 
@@ -118,7 +118,6 @@ struct ScheduleWorkflowView: View {
     @State private var contentFilter: ScheduleContentFilter = .all
     @State private var isScheduleSearchOpen = false
     @FocusState private var isScheduleSearchFocused: Bool
-    @Environment(\.cockpitAuthoritativeContentWidth) private var authoritativeContentWidth
 
     var body: some View {
         GeometryReader { viewport in
@@ -134,19 +133,26 @@ struct ScheduleWorkflowView: View {
             let hasVisibleItems = hasVisibleCalendarItems
                 || (selectedMode == .overview && visibleUnscheduledTasks.isEmpty == false)
             ScrollView {
-                VStack(alignment: .leading, spacing: ScheduleLayoutMetrics.sectionSpacing) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) {
-                            scheduleTitle
-                            Spacer(minLength: 12)
-                            scheduleSearchAndRefresh
-                            modePicker
+                VStack(alignment: .leading, spacing: SuisuiSpacing.lg) {
+                    SuisuiScreenHeader("Schedule") {
+                        HStack(spacing: SuisuiSpacing.sm) {
+                            searchButton
+                            moreMenu
+                            // One filled button at a time: once a draft exists,
+                            // sending it for review is the next step.
+                            if viewModel.scheduleDraft == nil {
+                                quickCreateButton.buttonStyle(.suisuiPrimary)
+                            } else {
+                                quickCreateButton.buttonStyle(.suisuiSecondary)
+                            }
                         }
-                        VStack(alignment: .leading, spacing: 10) {
-                            scheduleTitle
-                            scheduleSearchAndRefresh
-                            modePicker
-                        }
+                    }
+
+                    if isScheduleSearchOpen {
+                        searchField
+                    }
+                    if contentFilter != .all {
+                        contentFilterNotice
                     }
 
                     // One root-owned week/day navigator keeps every mode on the
@@ -161,8 +167,7 @@ struct ScheduleWorkflowView: View {
                         jumpToToday: moveWorkloadToToday,
                         jumpToDate: moveWorkload
                     ) {
-                        quickCreateButton
-                        generateDraftButton
+                        modePicker
                     }
 
                     // Approval controls mean nothing without a draft, so they
@@ -175,11 +180,8 @@ struct ScheduleWorkflowView: View {
                        (scheduleSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false || contentFilter != .all),
                        hasVisibleItems == false {
                         Label("No matching schedule items.", systemImage: "magnifyingglass")
-                            .font(.callout)
+                            .font(.body)
                             .foregroundStyle(.secondary)
-                            .padding(10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.control))
                             .accessibilityIdentifier("schedule-search-empty")
                     }
 
@@ -188,6 +190,7 @@ struct ScheduleWorkflowView: View {
                         case .overview:
                             ScheduleOverviewCalendar(
                                 cockpit: visibleCockpit,
+                                selectedDayCockpit: selectedDayCockpit(from: visibleCockpit),
                                 unscheduledTasks: visibleUnscheduledTasks,
                                 externalEvents: visibleExternalEvents,
                                 externalEventLoadState: viewModel.externalScheduleEventLoadState,
@@ -202,6 +205,7 @@ struct ScheduleWorkflowView: View {
                         case .timeline:
                             WeeklyScheduleTimelinePanel(
                                 cockpit: selectedDayCockpit(from: visibleCockpit),
+                                weekDays: visibleCockpit.days,
                                 externalEvents: visibleExternalEvents,
                                 selectedDayKey: $selectedWorkloadDayKey,
                                 selectDay: { selectMiniCalendarDay($0.workload) },
@@ -218,7 +222,7 @@ struct ScheduleWorkflowView: View {
                                 openBlock: openBlock
                             )
                         case .workload:
-                            VStack(alignment: .leading, spacing: 12) {
+                            VStack(alignment: .leading, spacing: SuisuiSpacing.lg) {
                                 DailyWorkloadPanel(
                                     overview: workloadOverview,
                                     selectedDayKey: $selectedWorkloadDayKey,
@@ -242,13 +246,13 @@ struct ScheduleWorkflowView: View {
 
                     if let feedback = viewModel.todayCommandFeedback {
                         Label(feedback, systemImage: "info.circle")
-                            .font(.caption)
+                            .font(.body)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("schedule-feedback")
                     }
                 }
-                .padding(ScheduleLayoutMetrics.outerPadding)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, SuisuiSpacing.xl)
+                .suisuiPageColumn(fillsWindow: true)
             }
         }
         .popover(item: $quickDraftSelection) { selection in
@@ -280,119 +284,116 @@ struct ScheduleWorkflowView: View {
         // Intentionally no-op: densify via seeder timed dues + priority tints.
     }
 
-    private var scheduleTitle: some View {
-        Label("Schedule", systemImage: "calendar")
-            .font(.title2.weight(.semibold))
+    private var searchButton: some View {
+        Button {
+            isScheduleSearchOpen = true
+            isScheduleSearchFocused = true
+        } label: {
+            Label("Search", systemImage: "magnifyingglass")
+        }
+        .keyboardShortcut("f", modifiers: .command)
+        .disabled(selectedMode == .workload)
+        .help("Search schedule")
+        .accessibilityLabel("Search schedule")
+        .accessibilityIdentifier("schedule-search-focus")
     }
 
-    private var scheduleSearchAndRefresh: some View {
-        HStack(spacing: 6) {
-            Button {
-                isScheduleSearchOpen = true
-                isScheduleSearchFocused = true
-            } label: {
-                Label("Search schedule", systemImage: "magnifyingglass")
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.plain)
-            .keyboardShortcut("f", modifiers: .command)
-            .disabled(selectedMode == .workload)
-            .help("Search schedule")
-            .accessibilityIdentifier("schedule-search-focus")
-
-            if isScheduleSearchOpen {
-                TextField("Search schedule", text: $scheduleSearchText)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(minWidth: 150, idealWidth: 210, maxWidth: 240)
-                    .focused($isScheduleSearchFocused)
-                    .onKeyPress(.escape) {
-                        if scheduleSearchText.isEmpty {
-                            isScheduleSearchFocused = false
-                            isScheduleSearchOpen = false
-                        } else {
-                            scheduleSearchText = ""
-                        }
-                        return .handled
+    private var searchField: some View {
+        HStack(spacing: SuisuiSpacing.sm) {
+            TextField("Search schedule", text: $scheduleSearchText)
+                .textFieldStyle(.roundedBorder)
+                .controlSize(.large)
+                .focused($isScheduleSearchFocused)
+                .onKeyPress(.escape) {
+                    if scheduleSearchText.isEmpty {
+                        isScheduleSearchFocused = false
+                        isScheduleSearchOpen = false
+                    } else {
+                        scheduleSearchText = ""
                     }
-                    .onAppear { isScheduleSearchFocused = true }
-                    .onChange(of: isScheduleSearchFocused) { _, isFocused in
-                        // An unused field folds away; a filter in effect stays in view.
-                        if isFocused == false, scheduleSearchText.isEmpty {
-                            isScheduleSearchOpen = false
-                        }
+                    return .handled
+                }
+                .onAppear { isScheduleSearchFocused = true }
+                .onChange(of: isScheduleSearchFocused) { _, isFocused in
+                    // An unused field folds away; a filter in effect stays in view.
+                    if isFocused == false, scheduleSearchText.isEmpty {
+                        isScheduleSearchOpen = false
                     }
-                    .disabled(selectedMode == .workload)
-                    .accessibilityIdentifier("schedule-search")
-                    .accessibilityHint("Filters visible local tasks and read-only Google Calendar events by title or project.")
-            }
+                }
+                .disabled(selectedMode == .workload)
+                .accessibilityIdentifier("schedule-search")
+                .accessibilityHint("Filters visible local tasks and read-only Google Calendar events by title or project.")
 
             if scheduleSearchText.isEmpty == false {
-                Button { scheduleSearchText = "" } label: {
-                    Label("Clear search", systemImage: "xmark.circle.fill")
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .disabled(selectedMode == .workload)
-                .help("Clear search")
-                .accessibilityIdentifier("schedule-search-clear")
+                Button("Clear search") { scheduleSearchText = "" }
+                    .disabled(selectedMode == .workload)
+                    .accessibilityIdentifier("schedule-search-clear")
             }
+        }
+    }
 
+    /// Filtering lives in a menu, so an active filter has to say so on the page.
+    private var contentFilterNotice: some View {
+        HStack(spacing: SuisuiSpacing.sm) {
+            Text(localizedDisplay("Showing %@ only", contentFilter.sourceName))
+                .foregroundStyle(.secondary)
+            Button("Show All") { contentFilter = .all }
+                .accessibilityIdentifier("schedule-content-filter-clear")
+        }
+        .font(SuisuiTypography.metadata)
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            generateDraftButton
+            Divider()
             Picker("Event source", selection: $contentFilter) {
                 ForEach(ScheduleContentFilter.allCases) { filter in
                     Text(filter.title).tag(filter)
                 }
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .fixedSize()
+            .pickerStyle(.inline)
             .disabled(selectedMode == .workload)
             .accessibilityLabel("Event source")
             .accessibilityIdentifier("schedule-content-filter")
-
+            Divider()
             Button {
                 viewModel.refreshExternalScheduleEvents(around: workloadReferenceDate, force: true)
             } label: {
                 Label("Refresh Google Calendar", systemImage: "arrow.clockwise")
             }
-            .labelStyle(.iconOnly)
-            .help("Refresh Google Calendar")
             .disabled(viewModel.externalScheduleEventLoadState == .loading)
             .accessibilityIdentifier("schedule-refresh-external-events")
+        } label: {
+            Text("More")
         }
+        .fixedSize()
+        .accessibilityLabel("More schedule actions")
+        .accessibilityIdentifier("schedule-more-actions")
     }
 
     private var modePicker: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: SuisuiSpacing.xs) {
             ForEach(ScheduleSurfaceMode.allCases) { mode in
                 Button { selectedMode = mode } label: {
                     Text(mode.title)
-                        .font(.subheadline.weight(selectedMode == mode ? .semibold : .regular))
+                        .font(.body.weight(selectedMode == mode ? .semibold : .medium))
+                        .foregroundStyle(selectedMode == mode ? SuisuiBrand.soloBlue : Color(nsColor: .labelColor))
                         // Japanese may break inside a word. Asking for the full
-                        // width lets the header stack instead of folding a label.
+                        // width lets the row stack instead of folding a label.
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5)
-                        .contentShape(Rectangle())
+                        .padding(.horizontal, SuisuiSpacing.md)
+                        .frame(height: 32)
+                        .background(SuisuiBrand.soloBlue.opacity(selectedMode == mode ? 0.14 : 0), in: Capsule())
+                        .contentShape(Capsule())
                 }
                 .keyboardShortcut(mode.keyboardShortcut, modifiers: [.command, .option])
-                    .buttonStyle(.plain)
-                    .background(
-                        selectedMode == mode ? SuisuiSurface.elevatedSelection : AnyShapeStyle(.clear),
-                        in: RoundedRectangle(cornerRadius: SuisuiRadius.control - 2)
-                    )
-                    .accessibilityIdentifier("schedule-mode-option-\(mode.rawValue)")
-                    .accessibilityAddTraits(selectedMode == mode ? .isSelected : [])
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("schedule-mode-option-\(mode.rawValue)")
+                .accessibilityAddTraits(selectedMode == mode ? .isSelected : [])
             }
         }
-        .padding(2)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.control))
-        .overlay {
-            RoundedRectangle(cornerRadius: SuisuiRadius.control)
-                .stroke(SuisuiBorder.subtle, lineWidth: 1)
-        }
-        .frame(maxWidth: 360)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Schedule View")
         .accessibilityIdentifier("schedule-mode-picker")
@@ -412,9 +413,7 @@ struct ScheduleWorkflowView: View {
                 )
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
+        .soloCard()
     }
 
     private var quickCreateButton: some View {
@@ -636,9 +635,37 @@ private struct ScheduleMiniCalendarPanel<Actions: View>: View {
     let jumpToToday: () -> Void
     let jumpToDate: (Date) -> Void
     @ViewBuilder let actions: Actions
+    @State private var showsDatePicker = false
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: SuisuiSpacing.md) {
+                navigation
+                Spacer(minLength: SuisuiSpacing.md)
+                actions
+            }
+            VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
+                navigation
+                actions
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("schedule-mini-calendar")
+        .accessibilityLabel(showsSingleDay ? "Schedule day navigation" : "Schedule week navigation")
+        .accessibilityHint(showsSingleDay ? "Moves the visible Schedule day without writing Calendar." : "Moves the visible Schedule week without writing Calendar.")
+    }
+
+    private var navigation: some View {
+        HStack(alignment: .center, spacing: SuisuiSpacing.sm) {
+            Button(action: previousWeek) {
+                Image(systemName: "chevron.left")
+            }
+            .help(previousLabel)
+            .accessibilityIdentifier("schedule-mini-calendar-previous-week")
+            .accessibilityLabel(previousLabel)
+            .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+
             Button(action: jumpToToday) {
                 Text("Today")
             }
@@ -647,66 +674,65 @@ private struct ScheduleMiniCalendarPanel<Actions: View>: View {
             .accessibilityIdentifier("schedule-mini-calendar-today")
             .accessibilityHint("Selects the current week without writing Calendar.")
 
-            Button(action: previousWeek) {
-                Label(previousLabel, systemImage: "chevron.left")
-            }
-            .labelStyle(.iconOnly)
-            .help(previousLabel)
-            .accessibilityIdentifier("schedule-mini-calendar-previous-week")
-            .accessibilityLabel(previousLabel)
-            .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
-
             Button(action: nextWeek) {
-                Label(nextLabel, systemImage: "chevron.right")
+                Image(systemName: "chevron.right")
             }
-            .labelStyle(.iconOnly)
             .help(nextLabel)
             .accessibilityIdentifier("schedule-mini-calendar-next-week")
             .accessibilityLabel(nextLabel)
             .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
 
-            Text(rangeLabel)
-                .font(.headline)
-                .lineLimit(1)
-
-            Spacer(minLength: 8)
-
-            DatePicker(
-                "Go to Date",
-                selection: Binding(get: { selectedDate }, set: { jumpToDate($0) }),
-                displayedComponents: .date
-            )
-            .labelsHidden()
-            .datePickerStyle(.field)
-            .frame(width: 118)
+            // The dates on screen are also the way to any other date.
+            Button { showsDatePicker = true } label: {
+                HStack(spacing: SuisuiSpacing.xs) {
+                    Text(rangeLabel)
+                        .font(SuisuiTypography.sectionTitle)
+                        .lineLimit(1)
+                        .fixedSize()
+                    Image(systemName: "chevron.down")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .frame(height: 36)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Go to Date")
+            .accessibilityHint("Go to Date")
             .accessibilityIdentifier("schedule-go-to-date")
-
-            actions
+            .popover(isPresented: $showsDatePicker) {
+                DatePicker(
+                    "Go to Date",
+                    selection: Binding(get: { selectedDate }, set: {
+                        jumpToDate($0)
+                        showsDatePicker = false
+                    }),
+                    displayedComponents: .date
+                )
+                .labelsHidden()
+                .datePickerStyle(.graphical)
+                .padding(SuisuiSpacing.lg)
+            }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("schedule-mini-calendar")
-        .accessibilityLabel(showsSingleDay ? "Schedule day navigation" : "Schedule week navigation")
-        .accessibilityHint(showsSingleDay ? "Moves the visible Schedule day without writing Calendar." : "Moves the visible Schedule week without writing Calendar.")
     }
 
+    /// Says each year and month once ("Jul 6 – 12, 2026") so the label fits
+    /// beside the view switch.
     private var rangeLabel: String {
-        if showsSingleDay {
-            return SuisuiTimestampDisplay.absolute(
-                selectedDate,
-                calendar: VisualEvidenceRuntimeContext.runtimeCalendar(),
-                locale: localizedDisplayLocale()
-            )
-        }
-        guard let first = overview.days.first?.date, let last = overview.days.last?.date else {
+        let days = overview.days.map(\.date)
+        let first = showsSingleDay ? selectedDate : days.first
+        let last = showsSingleDay ? selectedDate : days.last
+        guard let first, let last else {
             return String(localized: "Schedule")
         }
         let calendar = VisualEvidenceRuntimeContext.runtimeCalendar()
-        let locale = localizedDisplayLocale()
-        return "\(SuisuiTimestampDisplay.absolute(first, calendar: calendar, locale: locale)) – \(SuisuiTimestampDisplay.absolute(last, calendar: calendar, locale: locale))"
+        let formatter = DateIntervalFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.locale = localizedDisplayLocale()
+        formatter.dateTemplate = showsSingleDay ? "yMMMdEEE" : "yMMMd"
+        return formatter.string(from: first, to: last)
     }
 
     private var previousLabel: String {
@@ -720,6 +746,7 @@ private struct ScheduleMiniCalendarPanel<Actions: View>: View {
 
 private struct ScheduleOverviewCalendar: View {
     let cockpit: WeeklyScheduleCockpit
+    let selectedDayCockpit: WeeklyScheduleCockpit
     let unscheduledTasks: [ProjectBoardTask]
     let externalEvents: [ExternalScheduleEvent]
     let externalEventLoadState: ExternalScheduleEventLoadState
@@ -731,33 +758,33 @@ private struct ScheduleOverviewCalendar: View {
     let viewportWidth: CGFloat
     let visibleHourRowCount: Int
     @Environment(\.cockpitAuthoritativeContentWidth) private var authoritativeContentWidth
+    @Environment(\.suisuiWidthClass) private var widthClass
 
     var body: some View {
-        let layoutWidth = CockpitSplitLayout.layoutWidth(measuredWidth: viewportWidth, authoritativeContentWidth: authoritativeContentWidth)
         let isWide = CockpitSplitLayout.presentsSplitRail(
             measuredWidth: viewportWidth,
             authoritativeContentWidth: authoritativeContentWidth
         )
-        let railWidth = CockpitSplitLayout.railWidth(for: .schedule, contentWidth: layoutWidth)
-        if isWide {
-            HStack(alignment: .top, spacing: CGFloat(CockpitLayoutPolicy.splitSpacing)) {
-                calendar
-                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
-                rail(itemLimit: nil)
-                    .cockpitSplitSecondaryRail(width: railWidth)
-            }
-            .cockpitSplitRow(maxWidth: layoutWidth)
-        } else {
-            VStack(alignment: .leading, spacing: 12) {
-                calendar
-                rail(itemLimit: 1)
-            }
+        // One view tree for both shapes, so the visible hour and an open popover
+        // survive a live resize.
+        let layout: AnyLayout = isWide
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: CGFloat(CockpitLayoutPolicy.splitSpacing)))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: SuisuiSpacing.lg))
+        layout {
+            calendar
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
+            rail(itemLimit: isWide ? nil : 1)
+                .frame(width: isWide ? CGFloat(CockpitLayoutPolicy.railWidth) : nil, alignment: .topLeading)
         }
     }
 
+    /// Seven columns stop being readable in a narrow window, so the week becomes
+    /// a strip of days above the one that is selected.
     private var calendar: some View {
-        WeeklyScheduleTimelinePanel(
-            cockpit: cockpit,
+        let showsOneDay = widthClass == .compact
+        return WeeklyScheduleTimelinePanel(
+            cockpit: showsOneDay ? selectedDayCockpit : cockpit,
+            weekDays: showsOneDay ? cockpit.days : [],
             externalEvents: externalEvents,
             selectedDayKey: $selectedDayKey,
             selectDay: selectDay,
@@ -770,9 +797,14 @@ private struct ScheduleOverviewCalendar: View {
     }
 
     private func rail(itemLimit: Int?) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.lg) {
+            ScheduleSuggestionsPanel(
+                tasks: unscheduledTasks,
+                applyResult: viewModel.scheduleApplyResult,
+                itemLimit: itemLimit ?? 2,
+                suggestTask: suggestTask
+            )
             ScheduleAdjustmentPanel(cockpit: cockpit, itemLimit: itemLimit ?? 2, selectDay: selectDay)
-                .frame(maxHeight: .infinity, alignment: .topLeading)
             ScheduleAvailabilityPanel(
                 cockpit: cockpit,
                 externalEvents: externalEvents,
@@ -783,16 +815,8 @@ private struct ScheduleOverviewCalendar: View {
                     selectTimeRange(startAt, endAt)
                 }
             )
-            .frame(maxHeight: .infinity, alignment: .topLeading)
-            ScheduleSuggestionsPanel(
-                tasks: unscheduledTasks,
-                applyResult: viewModel.scheduleApplyResult,
-                itemLimit: itemLimit ?? 2,
-                suggestTask: suggestTask
-            )
-            .frame(maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
     }
 
@@ -860,6 +884,9 @@ private struct ScheduleOverviewCalendar: View {
 
 private struct WeeklyScheduleTimelinePanel: View {
     let cockpit: WeeklyScheduleCockpit
+    /// The week to pick from while the grid itself shows a single day. Empty
+    /// when the grid already carries one column per day.
+    var weekDays: [WeeklyScheduleDay] = []
     let externalEvents: [ExternalScheduleEvent]
     @Binding var selectedDayKey: String?
     let selectDay: (WeeklyScheduleDay) -> Void
@@ -870,18 +897,24 @@ private struct WeeklyScheduleTimelinePanel: View {
     let visibleHourRowCount: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
             // The mode switch above already names this view, so the panel only
-            // speaks up about workload. `title` still labels it for VoiceOver.
-            Label(focusForecastSummary, systemImage: "scope")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("schedule-focus-forecast")
+            // speaks up when the week is too full. `title` labels it for VoiceOver.
+            if cockpit.focusForecast.state != .open {
+                Text(focusForecastSummary)
+                    .font(SuisuiTypography.metadata)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("schedule-focus-forecast")
+            }
+
+            if weekDays.isEmpty == false {
+                dayStrip
+            }
 
             WeeklyScheduleTimeAxisGrid(
                 cockpit: cockpit,
+                showsDayHeaders: weekDays.isEmpty,
                 externalEvents: externalEvents,
                 selectedDayKey: $selectedDayKey,
                 selectDay: selectDay,
@@ -891,12 +924,27 @@ private struct WeeklyScheduleTimelinePanel: View {
                 visibleHourRowCount: visibleHourRowCount
             )
         }
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("schedule-week-cockpit")
         .accessibilityLabel(title)
+    }
+
+    private var dayStrip: some View {
+        HStack(spacing: SuisuiSpacing.xs) {
+            ForEach(weekDays) { day in
+                WeeklyScheduleDayHeaderButton(
+                    day: day,
+                    isSelected: day.dateKey == cockpit.days.first?.dateKey,
+                    isToday: VisualEvidenceRuntimeContext.runtimeCalendar().isDate(
+                        day.date,
+                        inSameDayAs: VisualEvidenceRuntimeContext.referenceDate()
+                    ),
+                    selectDay: selectDay
+                )
+                .frame(maxWidth: .infinity)
+            }
+        }
     }
 
     private var focusForecastSummary: String {
@@ -926,6 +974,7 @@ private struct WeeklyScheduleTimelinePanel: View {
 
 private struct WeeklyScheduleTimeAxisGrid: View {
     let cockpit: WeeklyScheduleCockpit
+    let showsDayHeaders: Bool
     let externalEvents: [ExternalScheduleEvent]
     @Binding var selectedDayKey: String?
     let selectDay: (WeeklyScheduleDay) -> Void
@@ -934,9 +983,16 @@ private struct WeeklyScheduleTimeAxisGrid: View {
     let resizeTask: (Int64, Date, Date) -> Void
     let visibleHourRowCount: Int
     @Environment(\.displayScale) private var displayScale
-    /// Width of the scrolling hour rows. A persistent scrollbar narrows only
-    /// them, so the rows pinned above must follow or the days stop lining up.
-    @State private var hourGridWidth: CGFloat?
+    /// A persistent scrollbar narrows only the scrolling hour rows, so the rows
+    /// pinned above give up the same space. Pinning them to a measured width
+    /// instead would hold the whole grid at its widest size when the window
+    /// shrinks.
+    @State private var gridWidth: CGFloat = 0
+    @State private var hourRowsWidth: CGFloat = 0
+
+    private var scrollbarInset: CGFloat {
+        gridWidth > 0 && hourRowsWidth > 0 ? max(0, gridWidth - hourRowsWidth) : 0
+    }
 
     private var slotHours: [Int] {
         Array(0...23)
@@ -967,10 +1023,12 @@ private struct WeeklyScheduleTimeAxisGrid: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            dayHeaderRow
-                .frame(width: hourGridWidth)
+            if showsDayHeaders {
+                dayHeaderRow
+                    .padding(.trailing, scrollbarInset)
+            }
             allDayRow
-                .frame(width: hourGridWidth)
+                .padding(.trailing, scrollbarInset)
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
                     ZStack(alignment: .topLeading) {
@@ -983,8 +1041,9 @@ private struct WeeklyScheduleTimeAxisGrid: View {
                         timedBlockLayer
                         currentTimeLine
                     }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { hourGridWidth = $0 }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { hourRowsWidth = $0 }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
                 .frame(height: ScheduleLayoutMetrics.hourRowHeight * CGFloat(visibleHourRowCount))
                 .onAppear {
                     proxy.scrollTo(initialScrollHour, anchor: .top)
@@ -999,27 +1058,24 @@ private struct WeeklyScheduleTimeAxisGrid: View {
         .accessibilityIdentifier("schedule-week-time-axis-grid")
         .accessibilityLabel("Schedule time axis grid")
         .accessibilityHint("Shows the visible week by hour without horizontal scrolling.")
-        .clipShape(RoundedRectangle(cornerRadius: SuisuiRadius.card))
+        .background(SuisuiSurface.groupedContent)
         .overlay(alignment: .leading) {
             dayColumnSeparators
-                .frame(width: hourGridWidth)
+                .padding(.trailing, scrollbarInset)
         }
-        .overlay {
-            RoundedRectangle(cornerRadius: SuisuiRadius.card)
-                .stroke(SuisuiBorder.subtle, lineWidth: 1)
-        }
+        .clipShape(RoundedRectangle(cornerRadius: SuisuiRadius.card, style: .continuous))
     }
 
     private var dayColumnSeparators: some View {
         GeometryReader { proxy in
             let scale = max(displayScale, 1)
             let pixel = 1 / scale
-            let dayWidth = max(0, proxy.size.width - 52) / CGFloat(max(cockpit.days.count, 1))
+            let dayWidth = max(0, proxy.size.width - ScheduleLayoutMetrics.timeAxisWidth) / CGFloat(max(cockpit.days.count, 1))
             ZStack(alignment: .topLeading) {
                 ForEach(0..<cockpit.days.count, id: \.self) { index in
-                    let position = 52 + dayWidth * CGFloat(index)
+                    let position = ScheduleLayoutMetrics.timeAxisWidth + dayWidth * CGFloat(index)
                     Rectangle()
-                        .fill(SuisuiTone.neutral.color.opacity(0.35))
+                        .fill(SuisuiTone.neutral.color.opacity(0.22))
                         .frame(width: pixel)
                         .offset(x: (position * scale).rounded() / scale - pixel / 2)
                 }
@@ -1042,9 +1098,9 @@ private struct WeeklyScheduleTimeAxisGrid: View {
                         .fill(SuisuiTone.danger.color)
                         .frame(height: 1.5)
                 }
-                .frame(width: max(0, proxy.size.width - 49))
+                .frame(width: max(0, proxy.size.width - ScheduleLayoutMetrics.timeAxisWidth + 3))
                 .offset(
-                    x: 49,
+                    x: ScheduleLayoutMetrics.timeAxisWidth - 3,
                     y: CGFloat(currentHour * 60 + currentMinute) / 60 * ScheduleLayoutMetrics.hourRowHeight
                 )
             }
@@ -1070,11 +1126,11 @@ private struct WeeklyScheduleTimeAxisGrid: View {
     private var dayHeaderRow: some View {
         HStack(spacing: 0) {
             Color.clear
-                .frame(width: 52, height: ScheduleLayoutMetrics.dayHeaderHeight)
+                .frame(width: ScheduleLayoutMetrics.timeAxisWidth, height: ScheduleLayoutMetrics.dayHeaderHeight)
             ForEach(cockpit.days) { day in
                 WeeklyScheduleDayHeaderButton(
                     day: day,
-                    selectedDayKey: $selectedDayKey,
+                    isSelected: day.dateKey == selectedDayKey,
                     isToday: day.dateKey == currentDayKey,
                     selectDay: selectDay
                 )
@@ -1086,10 +1142,11 @@ private struct WeeklyScheduleTimeAxisGrid: View {
     private var allDayRow: some View {
         HStack(alignment: .top, spacing: 0) {
             Text("All day")
-                .font(.caption2.monospacedDigit())
+                .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .padding(.top, 5)
-                .frame(width: 52, alignment: .topLeading)
+                .padding(.leading, SuisuiSpacing.sm)
+                .frame(width: ScheduleLayoutMetrics.timeAxisWidth, alignment: .topLeading)
                 .frame(minHeight: ScheduleLayoutMetrics.allDayRowHeight, alignment: .topLeading)
             ForEach(cockpit.days) { day in
                 WeeklyScheduleTimeAxisSlot(
@@ -1116,10 +1173,11 @@ private struct WeeklyScheduleTimeAxisGrid: View {
     private func hourRow(_ hour: Int) -> some View {
         HStack(spacing: 0) {
             Text(hourLabel(hour))
-                .font(.caption2.monospacedDigit())
+                .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .padding(.top, 5)
-                .frame(width: 52, alignment: .topLeading)
+                .padding(.leading, SuisuiSpacing.sm)
+                .frame(width: ScheduleLayoutMetrics.timeAxisWidth, alignment: .topLeading)
                 .frame(maxHeight: .infinity, alignment: .topLeading)
             ForEach(cockpit.days) { day in
                 WeeklyScheduleTimeAxisSlot(
@@ -1202,7 +1260,7 @@ private struct WeeklyScheduleTimeAxisGrid: View {
             overlapLane: item.overlapLane,
             overlapGroupSize: item.overlapGroupSize,
             gridWidth: gridWidth,
-            timeAxisWidth: 52,
+            timeAxisWidth: ScheduleLayoutMetrics.timeAxisWidth,
             hourHeight: ScheduleLayoutMetrics.hourRowHeight
         )
     }
@@ -1257,14 +1315,12 @@ private struct WeeklyScheduleTimeAxisGrid: View {
 
 private struct WeeklyScheduleDayHeaderButton: View {
     let day: WeeklyScheduleDay
-    @Binding var selectedDayKey: String?
+    let isSelected: Bool
     let isToday: Bool
     let selectDay: (WeeklyScheduleDay) -> Void
 
     var body: some View {
-        let isSelected = day.dateKey == selectedDayKey
         Button {
-            selectedDayKey = day.dateKey
             selectDay(day)
         } label: {
             WeeklyScheduleDayHeader(
@@ -1341,7 +1397,6 @@ private struct WeeklyScheduleTimeAxisSlot: View {
             moveTask(taskID, startAt)
             return true
         }
-        .background(SuisuiSurface.groupedContent)
         .overlay {
             if isHovering && hour != nil {
                 SuisuiBrand.soloBlue.opacity(0.06)
@@ -1353,7 +1408,7 @@ private struct WeeklyScheduleTimeAxisSlot: View {
         }
         .overlay(alignment: .top) {
             Rectangle()
-                .fill(SuisuiTone.neutral.color.opacity(0.35))
+                .fill(SuisuiTone.neutral.color.opacity(0.22))
                 .frame(height: 0.5)
         }
         .accessibilityLabel("Time axis slot")
@@ -1375,7 +1430,7 @@ private struct WeeklyScheduleTimeAxisSlot: View {
                 .fill(SuisuiBrand.soloBlue.opacity(0.2))
                 .overlay(alignment: .topLeading) {
                     Text(localizedDisplay("%d min", duration))
-                        .font(.caption2.monospacedDigit())
+                        .font(.callout.monospacedDigit())
                         .padding(3)
                 }
                 .frame(height: max(10, CGFloat(duration) / 60 * minimumHeight))
@@ -1481,7 +1536,7 @@ private struct ExternalScheduleAllDayEvent: View {
     var body: some View {
         Button { showsDetails = true } label: {
             Label(event.title, systemImage: "g.circle.fill")
-                .font(.caption2.weight(.medium))
+                .font(.callout.weight(.medium))
                 .lineLimit(1)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 2)
@@ -1508,10 +1563,10 @@ private struct ExternalSchedulePositionedEvent: View {
         Button { showsDetails = true } label: {
             VStack(alignment: .leading, spacing: 1) {
                 Text(event.title)
-                    .font(.caption2.weight(.semibold))
+                    .font(.callout.weight(.semibold))
                     .lineLimit(2)
                 Text(timeLabel)
-                    .font(.caption2.monospacedDigit())
+                    .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -1548,27 +1603,27 @@ private struct ExternalScheduleEventDetails: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Google Calendar", systemImage: "g.circle.fill")
-                .font(.caption.weight(.semibold))
+                .font(.body.weight(.semibold))
                 .foregroundStyle(SuisuiBrand.soloBlue)
             Text(event.title)
-                .font(.headline)
+                .font(.title3.weight(.semibold))
                 .textSelection(.enabled)
             Label(externalScheduleEventDateLabel(event), systemImage: "clock")
-                .font(.subheadline)
+                .font(.body)
             if let location = event.location, location.isEmpty == false {
                 Label(location, systemImage: "mappin.and.ellipse")
-                    .font(.subheadline)
+                    .font(.body)
                     .textSelection(.enabled)
             }
             Label(
                 event.blocksAvailability ? String(localized: "Busy time") : String(localized: "Available time"),
                 systemImage: event.blocksAvailability ? "circle.fill" : "circle.dashed"
             )
-            .font(.caption)
+            .font(.body)
             .foregroundStyle(.secondary)
             Divider()
             Label("Read-only Google Calendar event", systemImage: "lock")
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
         }
         .padding(16)
@@ -1590,11 +1645,12 @@ private struct WeeklySchedulePositionedBlock: View {
     var body: some View {
         WeeklyScheduleTimeAxisBlock(
             block: block,
+            height: blockHeight,
             open: open,
             moveBy: move,
             resizeBy: resize
         )
-        .frame(width: frame.width, height: max(18, frame.height + resizeTranslation), alignment: .topLeading)
+        .frame(width: frame.width, height: blockHeight, alignment: .topLeading)
         .offset(x: frame.minX, y: frame.minY)
         .overlay(alignment: .bottom) {
             Capsule()
@@ -1619,6 +1675,10 @@ private struct WeeklySchedulePositionedBlock: View {
         .zIndex(resizeTranslation == 0 ? 1 : 10)
     }
 
+    private var blockHeight: CGFloat {
+        max(18, frame.height + resizeTranslation)
+    }
+
     private func move(_ minutes: Int) {
         guard let startAt = block.startAt else { return }
         moveTask(block.task.id, startAt.addingTimeInterval(TimeInterval(minutes * 60)))
@@ -1633,6 +1693,8 @@ private struct WeeklySchedulePositionedBlock: View {
 
 private struct WeeklyScheduleTimeAxisBlock: View {
     let block: WeeklyScheduleBlock
+    /// Nil in the all-day row, where the row itself already says when.
+    var height: CGFloat?
     let open: () -> Void
     let moveBy: ((Int) -> Void)?
     let resizeBy: ((Int) -> Void)?
@@ -1641,14 +1703,17 @@ private struct WeeklyScheduleTimeAxisBlock: View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(block.task.title)
-                    .font(.caption2.weight(.semibold))
-                    .lineLimit(1)
-                Text(block.displayTimeLabel)
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(titleLineLimit)
+                if showsTime {
+                    Text(block.displayTimeLabel)
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
-            .padding(.horizontal, 5)
+            .padding(.leading, 8)
+            .padding(.trailing, 4)
             .padding(.vertical, 2)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(
@@ -1660,6 +1725,7 @@ private struct WeeklyScheduleTimeAxisBlock: View {
                     .fill(blockAccent)
                     .frame(width: 3)
             }
+            .clipShape(RoundedRectangle(cornerRadius: SuisuiRadius.control / 2))
         }
         .buttonStyle(.plain)
         .draggable(String(block.task.id))
@@ -1691,6 +1757,16 @@ private struct WeeklyScheduleTimeAxisBlock: View {
                 Button("Extend 15 Minutes") { resizeBy(15) }
             }
         }
+    }
+
+    private var showsTime: Bool {
+        (height ?? 0) >= 36
+    }
+
+    /// Use the room a longer block has for its name instead of cutting it short.
+    private var titleLineLimit: Int {
+        guard let height else { return 1 }
+        return max(1, Int((height - 6) / 15) - (showsTime ? 1 : 0))
     }
 
     /// Local due blocks tint by priority/status so the week desk reads denser
@@ -1746,7 +1822,7 @@ private struct WeeklyScheduleDayHeader: View {
     var body: some View {
         VStack(spacing: 3) {
             Text(weekdayLabel)
-                .font(.caption2.weight(.medium))
+                .font(.callout.weight(.medium))
                 .foregroundStyle(.secondary)
             dayNumberBadge
         }
@@ -1755,12 +1831,13 @@ private struct WeeklyScheduleDayHeader: View {
         .background(
             isSelected
                 ? AnyShapeStyle(SuisuiBrand.soloBlue.opacity(0.06))
-                : AnyShapeStyle(SuisuiSurface.groupedContent.opacity(0.001))
+                : AnyShapeStyle(SuisuiSurface.groupedContent.opacity(0.001)),
+            in: RoundedRectangle(cornerRadius: SuisuiRadius.control, style: .continuous)
         )
         .overlay(alignment: .topTrailing) {
             if day.completionHistoryCount > 0 {
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.caption2)
+                    .font(.callout)
                     .foregroundStyle(SuisuiTone.positive.color)
                     .padding(4)
                     .accessibilityIdentifier("schedule-week-completion-history-\(day.dateKey)")
@@ -1779,7 +1856,7 @@ private struct WeeklyScheduleDayHeader: View {
 
     private var dayNumberBadge: some View {
         Text(dayNumber)
-            .font(.headline.monospacedDigit())
+            .font(.title3.weight(.semibold).monospacedDigit())
             .foregroundStyle(isToday ? Color.white : Color.primary)
             .frame(width: 28, height: 28)
             .background(dayBackground, in: Circle())
@@ -1843,38 +1920,27 @@ private struct ScheduleAgendaPanel: View {
     let openBlock: (WeeklyScheduleBlock) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.xl) {
             if agendaDays.isEmpty {
                 Text("No schedule blocks this week.")
-                    .font(.caption)
+                    .font(SuisuiTypography.metadata)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(agendaDays) { day in
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
                         Text(dayLabel(day.date))
-                            .font(.subheadline.weight(.semibold))
+                            .font(SuisuiTypography.sectionTitle)
+                            .accessibilityAddTraits(.isHeader)
                         ForEach(agendaItems(for: day)) { item in
                             switch item {
                             case let .local(block):
                                 Button { openBlock(block) } label: {
-                                    HStack(spacing: 10) {
-                                        RoundedRectangle(cornerRadius: SuisuiRadius.control)
-                                            .fill(block.source == .scheduleDraft ? SuisuiTone.caution.color : SuisuiBrand.soloBlue)
-                                            .frame(width: 4, height: 28)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(block.task.title)
-                                                .font(.caption.weight(.semibold))
-                                            Text("\(block.displayTimeLabel) · \(block.projectTitle)")
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .foregroundStyle(.tertiary)
-                                            .accessibilityHidden(true)
-                                    }
-                                    .padding(8)
-                                    .contentShape(Rectangle())
+                                    ScheduleAgendaRow(
+                                        title: block.task.title,
+                                        detail: "\(block.displayTimeLabel) · \(block.projectTitle)",
+                                        accent: block.source == .scheduleDraft ? SuisuiTone.caution.color : SuisuiBrand.soloBlue,
+                                        systemImage: "chevron.right"
+                                    )
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("schedule-agenda-block-\(block.id)")
@@ -1886,9 +1952,7 @@ private struct ScheduleAgendaPanel: View {
                 }
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
+        .soloCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("schedule-agenda")
     }
@@ -1927,31 +1991,47 @@ private struct ScheduleAgendaPanel: View {
 
 }
 
+private struct ScheduleAgendaRow: View {
+    let title: String
+    let detail: String
+    let accent: Color
+    let systemImage: String
+
+    var body: some View {
+        HStack(spacing: SuisuiSpacing.md) {
+            Capsule()
+                .fill(accent)
+                .frame(width: 4, height: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(SuisuiTypography.body)
+                    .lineLimit(2)
+                Text(detail)
+                    .font(SuisuiTypography.metadata)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: SuisuiSpacing.sm)
+            Image(systemName: systemImage)
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, SuisuiSpacing.sm)
+        .contentShape(Rectangle())
+    }
+}
+
 private struct ExternalScheduleAgendaEvent: View {
     let event: ExternalScheduleEvent
     @State private var showsDetails = false
 
     var body: some View {
         Button { showsDetails = true } label: {
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: SuisuiRadius.control)
-                    .fill(SuisuiBrand.soloBlue)
-                    .frame(width: 4, height: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(event.title)
-                        .font(.caption.weight(.semibold))
-                    Text("\(externalScheduleEventDateLabel(event)) · \(String(localized: "Google Calendar"))")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Image(systemName: "info.circle")
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
-            }
-            .padding(8)
-            .contentShape(Rectangle())
-            .background(SuisuiBrand.soloBlue.opacity(0.06), in: RoundedRectangle(cornerRadius: SuisuiRadius.control))
+            ScheduleAgendaRow(
+                title: event.title,
+                detail: "\(externalScheduleEventDateLabel(event)) · \(String(localized: "Google Calendar"))",
+                accent: SuisuiBrand.soloBlue,
+                systemImage: "info.circle"
+            )
         }
         .buttonStyle(.plain)
         .popover(isPresented: $showsDetails) {
@@ -2007,41 +2087,38 @@ private struct ScheduleAdjustmentPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label("Needs Adjustment", systemImage: "exclamationmark.circle")
-                    .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 8)
-                Text("\(daysNeedingAttention.count)")
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(SuisuiTone.danger.color)
-            }
+        // A quiet week needs no card saying that it is quiet.
+        if daysNeedingAttention.isEmpty == false {
+            VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                HStack {
+                    Text("Needs Adjustment")
+                        .font(SuisuiTypography.cardTitle)
+                    Spacer(minLength: SuisuiSpacing.sm)
+                    if daysNeedingAttention.count > visibleDaysNeedingAttention.count {
+                        Text("\(daysNeedingAttention.count)")
+                            .font(SuisuiTypography.metadata.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
 
-            if daysNeedingAttention.isEmpty {
-                Text("No schedule conflicts need attention.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
                 ForEach(visibleDaysNeedingAttention) { day in
                     Button { selectDay(day) } label: {
-                        HStack(alignment: .top, spacing: 8) {
+                        HStack(alignment: .firstTextBaseline, spacing: SuisuiSpacing.sm) {
                             Image(systemName: day.workload.overdueTaskCount > 0 ? "clock.badge.exclamationmark" : "pause.circle")
-                                .foregroundStyle(day.workload.overdueTaskCount > 0 ? SuisuiTone.danger.color : SuisuiTone.caution.color)
+                                .foregroundStyle(day.workload.overdueTaskCount > 0 ? SuisuiTone.danger.color : SuisuiTone.neutral.color)
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(dayLabel(day.date))
-                                    .font(.caption.weight(.semibold))
                                 Text(issueLabel(for: day))
-                                    .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 0)
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(.tertiary)
+                                .accessibilityHidden(true)
                         }
-                        .padding(8)
-                        .background(
-                            (day.workload.overdueTaskCount > 0 ? SuisuiTone.danger.color : SuisuiTone.caution.color).opacity(0.09),
-                            in: RoundedRectangle(cornerRadius: SuisuiRadius.control)
-                        )
+                        .font(SuisuiTypography.metadata)
+                        .padding(.vertical, SuisuiSpacing.xs)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -2049,16 +2126,10 @@ private struct ScheduleAdjustmentPanel: View {
                     .accessibilityHint("Shows this day in the calendar grid.")
                 }
             }
+            .soloCard()
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("schedule-adjustments")
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
-        .overlay {
-            RoundedRectangle(cornerRadius: SuisuiRadius.card)
-                .stroke(SuisuiBorder.subtle, lineWidth: 1)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("schedule-adjustments")
     }
 
     private func dayLabel(_ date: Date) -> String {
@@ -2103,27 +2174,32 @@ private struct ScheduleAvailabilityPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Available Time", systemImage: "clock")
-                .font(.subheadline.weight(.semibold))
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+            Text("Available Time")
+                .font(SuisuiTypography.cardTitle)
 
             Text(availabilitySourceLabel)
-                .font(.caption2)
+                .font(.callout)
                 .foregroundStyle(.secondary)
 
             if availableSlots.isEmpty {
                 Text("No open one-hour windows this week.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(availableSlots) { slot in
                     Button { selectTimeRange(slot.start, slot.end) } label: {
-                        HStack(spacing: 8) {
-                            Text("\(dayLabel(slot.day))  \(timeLabel(slot.start))–\(timeLabel(slot.end))")
-                                .font(.caption.weight(.medium))
-                            Spacer(minLength: 4)
+                        HStack(spacing: SuisuiSpacing.sm) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(dayLabel(slot.day))
+                                    .foregroundStyle(.secondary)
+                                Text("\(timeLabel(slot.start))–\(timeLabel(slot.end))")
+                                    .fontWeight(.medium)
+                            }
+                            .font(.body.monospacedDigit())
+                            Spacer(minLength: SuisuiSpacing.xs)
                             Text(durationLabel(slot))
-                                .font(.caption.monospacedDigit())
+                                .font(.body.monospacedDigit())
                                 .foregroundStyle(.secondary)
                             Image(systemName: "plus.circle")
                                 .foregroundStyle(SuisuiBrand.soloBlue)
@@ -2132,7 +2208,7 @@ private struct ScheduleAvailabilityPanel: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .padding(.vertical, 3)
+                    .padding(.vertical, SuisuiSpacing.xs)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("schedule-availability-slot-\(slot.id.timeIntervalSince1970)")
                     .accessibilityHint("Opens a reviewable schedule draft for this available time.")
@@ -2142,13 +2218,7 @@ private struct ScheduleAvailabilityPanel: View {
                 }
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
-        .overlay {
-            RoundedRectangle(cornerRadius: SuisuiRadius.card)
-                .stroke(SuisuiBorder.subtle, lineWidth: 1)
-        }
+        .soloCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("schedule-availability")
     }
@@ -2261,36 +2331,32 @@ private struct WeeklyScheduleReminderPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Smart Reminders", systemImage: "bell.badge")
-                .font(.subheadline.weight(.semibold))
+        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
+            Text("Smart Reminders")
+                .font(SuisuiTypography.cardTitle)
             Text(String(format: String(localized: "%d proposals from local due and blocked tasks"), cockpit.focusForecast.reminderProposalCount))
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
             ForEach(topDays) { day in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(day.dateKey)
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                        Text(String(format: String(localized: "%d reminders"), day.reminderProposalCount))
-                            .font(.caption)
-                    }
+                VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                    Text(SuisuiTimestampDisplay.weekdayAndDay(
+                        day.date,
+                        calendar: VisualEvidenceRuntimeContext.runtimeCalendar(),
+                        locale: localizedDisplayLocale()
+                    ))
+                    .font(SuisuiTypography.metadata)
+                    .foregroundStyle(.secondary)
                     ForEach(reminderProposalTasks(for: day), id: \.id) { task in
-                        HStack(spacing: 6) {
+                        HStack(spacing: SuisuiSpacing.md) {
                             Text(task.title)
-                                .font(.caption2)
-                                .lineLimit(1)
-                            Spacer(minLength: 6)
+                                .font(SuisuiTypography.body)
+                                .lineLimit(2)
+                            Spacer(minLength: SuisuiSpacing.sm)
                             Button {
                                 queueReminderDraft(task, day)
                             } label: {
-                                Label("Queue Reminder Draft", systemImage: "bell.badge")
-                                    .labelStyle(.iconOnly)
+                                Label("Queue Reminder Draft", systemImage: "bell")
                             }
-                            .buttonStyle(.borderless)
-                            .controlSize(.small)
-                            .help("Queue Reminder Draft")
                             .accessibilityIdentifier("schedule-smart-reminder-draft-\(task.id)")
                             .accessibilityLabel(String(format: String(localized: "Queue reminder draft for %@"), task.title))
                             .accessibilityHint("Queues a Reminders draft for approval before any external write.")
@@ -2299,14 +2365,12 @@ private struct WeeklyScheduleReminderPanel: View {
                 }
             }
             if !cockpit.unscheduledTasks.isEmpty {
-                Label(String(format: String(localized: "%d unscheduled tasks need placement"), cockpit.unscheduledTasks.count), systemImage: "tray.full")
-                    .font(.caption)
+                Text(String(format: String(localized: "%d unscheduled tasks need placement"), cockpit.unscheduledTasks.count))
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
+        .soloCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("schedule-smart-reminders")
         .accessibilityLabel("Smart reminder proposals")
@@ -2341,6 +2405,7 @@ private struct DailyWorkloadPanel: View {
     @Binding var selectedDayKey: String?
     let referenceDayKey: String
     let selectDay: (DailyWorkloadDay) -> Void
+    @Environment(\.suisuiWidthClass) private var widthClass
 
     private var selectedDay: DailyWorkloadDay? {
         overview.days.first { $0.dateKey == selectedDayKey }
@@ -2350,30 +2415,28 @@ private struct DailyWorkloadPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 10) {
-                Label("Daily Workload", systemImage: "calendar.day.timeline.left")
-                    .font(.headline)
-            }
-
-            Text("Local task counts and progress. External Calendar writes require review approval.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
+        VStack(alignment: .leading, spacing: SuisuiSpacing.lg) {
             DailyWorkloadAttentionBanner(overview: overview)
 
-            // A week is always seven columns: adaptive columns drop Saturday to
-            // a second row in a narrow window and leave gaps in a wide one.
+            // A week is always seven equal columns, or seven rows where columns
+            // would cut their own labels. Adaptive columns would drop Saturday
+            // to a second row.
             LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(minimum: 64), spacing: 8, alignment: .top), count: 7),
-                spacing: 8
+                columns: Array(
+                    repeating: GridItem(.flexible(minimum: 64), spacing: SuisuiSpacing.sm, alignment: .top),
+                    count: isCompact ? 1 : 7
+                ),
+                spacing: SuisuiSpacing.xs
             ) {
                 ForEach(overview.days) { day in
                     Button {
                         selectDay(day)
                     } label: {
-                        DailyWorkloadDayCell(day: day, isSelected: day.dateKey == selectedDay?.dateKey)
+                        DailyWorkloadDayCell(
+                            day: day,
+                            isSelected: day.dateKey == selectedDay?.dateKey,
+                            isRow: isCompact
+                        )
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("schedule-workload-day-cell-\(day.dateKey)")
@@ -2397,19 +2460,19 @@ private struct DailyWorkloadPanel: View {
                 DailyWorkloadDayDetail(day: selectedDay)
             }
 
-            HStack(alignment: .top, spacing: 12) {
+            let bucketLayout: AnyLayout = isCompact
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: SuisuiSpacing.lg))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: SuisuiSpacing.lg))
+            bucketLayout {
                 DailyWorkloadUnscheduledBucket(
                     title: "Unscheduled",
                     count: overview.unscheduledTasks.count,
-                    tasks: overview.unscheduledTasks,
-                    systemImage: "tray.full"
+                    tasks: overview.unscheduledTasks
                 )
                 DailyWorkloadInboxBucket(count: overview.inboxUntriagedCount)
             }
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("schedule-workload-dashboard")
         .accessibilityLabel("Daily Workload")
@@ -2417,26 +2480,25 @@ private struct DailyWorkloadPanel: View {
     }
 }
 
+private extension DailyWorkloadPanel {
+    var isCompact: Bool { widthClass == .compact }
+}
+
 private struct DailyWorkloadAttentionBanner: View {
     let overview: DailyWorkloadOverview
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: overview.attentionSignalCount > 0 ? "exclamationmark.triangle" : "checkmark.circle")
-                .foregroundStyle(overview.attentionSignalCount > 0 ? SuisuiTone.danger.color : .secondary)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(headline)
-                    .font(.caption.weight(.semibold))
+        VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
+            Text(headline)
+                .font(SuisuiTypography.sectionTitle)
+            if overview.attentionSignalCount > 0 {
                 Text(detail)
-                    .font(.caption2)
+                    .font(SuisuiTypography.metadata)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("schedule-workload-attention-banner")
         .accessibilityLabel("Workload attention")
@@ -2464,6 +2526,7 @@ private struct DailyWorkloadAttentionBanner: View {
 private struct DailyWorkloadDayCell: View {
     let day: DailyWorkloadDay
     let isSelected: Bool
+    let isRow: Bool
 
     var body: some View {
         // One headline number per day (open tasks) plus a status line that
@@ -2471,90 +2534,83 @@ private struct DailyWorkloadDayCell: View {
         // column never truncates them. A quiet day renders as
         // "0 Open" — never a grid of six labeled zeros. The cell has no
         // fixed maximum height, so content is never cut mid-line.
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text(shortDateLabel)
-                    .font(.caption.weight(.semibold))
-                Spacer(minLength: 4)
-                if day.overdueTaskCount > 0 {
-                    Image(systemName: "clock.badge.exclamationmark")
-                        .foregroundStyle(SuisuiTone.danger.color)
-                        .accessibilityHidden(true)
-                }
-            }
+        let layout: AnyLayout = isRow
+            ? AnyLayout(HStackLayout(alignment: .center, spacing: SuisuiSpacing.md))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: SuisuiSpacing.sm))
+        layout {
+            Text(shortDateLabel)
+                .font(.body.weight(.semibold))
+                .lineLimit(1)
+                .frame(width: isRow ? 88 : nil, alignment: .leading)
 
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text("\(day.openTaskCount)")
-                    .font(.title3.monospacedDigit().weight(.semibold))
-                    .accessibilityIdentifier("schedule-workload-count-badge-\(day.dateKey)-open")
-                Text("Open")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 4)
-                // Avoid repeating the same count in a 96pt day card. Show the
-                // total only when completed work makes it meaningfully
-                // different from the open count.
-                if day.totalTaskCount > 0, day.totalTaskCount != day.openTaskCount {
-                    Text(String(format: String(localized: "%d tasks"), day.totalTaskCount))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("schedule-workload-count-badge-\(day.dateKey)-total")
-                }
-            }
+            openCount
+                .frame(width: isRow ? 88 : nil, alignment: .leading)
 
             if day.totalTaskCount > 0 {
                 ProgressView(value: day.progress)
                     .accessibilityIdentifier("schedule-workload-progress-\(day.dateKey)")
                     .accessibilityLabel("Daily progress")
                     .accessibilityValue("\(Int((day.progress * 100).rounded()))%")
+            } else if isRow {
+                Spacer(minLength: 0)
             }
 
             if hasSecondaryMetrics {
-                VStack(alignment: .leading, spacing: 4) {
+                let metricLayout: AnyLayout = isRow
+                    ? AnyLayout(HStackLayout(spacing: SuisuiSpacing.md))
+                    : AnyLayout(VStackLayout(alignment: .leading, spacing: SuisuiSpacing.xs))
+                metricLayout {
                     if day.inProgressTaskCount > 0 {
-                        secondaryMetric(
-                            String(format: String(localized: "%d doing"), day.inProgressTaskCount),
-                            systemImage: "arrow.triangle.2.circlepath",
-                            tint: SuisuiBrand.soloBlue
-                        )
+                        secondaryMetric(String(format: String(localized: "%d doing"), day.inProgressTaskCount))
                             .accessibilityIdentifier("schedule-workload-count-badge-\(day.dateKey)-in-progress")
                     }
                     if day.blockedTaskCount > 0 {
-                        secondaryMetric(
-                            String(format: String(localized: "%d blocked"), day.blockedTaskCount),
-                            systemImage: "exclamationmark.octagon.fill",
-                            tint: SuisuiTone.danger.color
-                        )
+                        secondaryMetric(String(format: String(localized: "%d blocked"), day.blockedTaskCount))
                             .accessibilityIdentifier("schedule-workload-count-badge-\(day.dateKey)-blocked")
                     }
                     if day.overdueTaskCount > 0 {
                         secondaryMetric(
                             String(format: String(localized: "%d missed"), day.overdueTaskCount),
-                            systemImage: "clock.badge.exclamationmark",
                             tint: SuisuiTone.danger.color
                         )
-                            .accessibilityIdentifier("schedule-workload-count-badge-\(day.dateKey)-missed")
+                        .accessibilityIdentifier("schedule-workload-count-badge-\(day.dateKey)-missed")
                     }
                     if day.doneTaskCount > 0 {
-                        secondaryMetric(
-                            String(format: String(localized: "%d done"), day.doneTaskCount),
-                            systemImage: "checkmark.circle",
-                            tint: .secondary
-                        )
+                        secondaryMetric(String(format: String(localized: "%d done"), day.doneTaskCount))
                             .accessibilityIdentifier("schedule-workload-count-badge-\(day.dateKey)-done")
                     }
                 }
+                .fixedSize(horizontal: isRow, vertical: false)
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading)
+        .padding(SuisuiSpacing.md)
+        .frame(maxWidth: .infinity, minHeight: isRow ? 44 : 132, maxHeight: .infinity, alignment: isRow ? .leading : .topLeading)
         .background(
-            isSelected ? SuisuiSurface.elevatedSelection : SuisuiSurface.groupedContent,
-            in: RoundedRectangle(cornerRadius: SuisuiRadius.card)
+            isSelected ? AnyShapeStyle(SuisuiBrand.soloBlue.opacity(0.14)) : SuisuiSurface.groupedContent,
+            in: RoundedRectangle(cornerRadius: SuisuiRadius.control, style: .continuous)
         )
-        .overlay {
-            RoundedRectangle(cornerRadius: SuisuiRadius.card)
-                .stroke(isSelected ? SuisuiBorder.selected : SuisuiBorder.subtle)
+        .contentShape(Rectangle())
+    }
+
+    private var openCount: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: SuisuiSpacing.xs) {
+                Text("\(day.openTaskCount)")
+                    .font(.title2.monospacedDigit().weight(.semibold))
+                    .accessibilityIdentifier("schedule-workload-count-badge-\(day.dateKey)-open")
+                Text("Open")
+                    .font(SuisuiTypography.compactLabel)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            // Show the total only when completed work makes it different from
+            // the open count; the same number twice says nothing.
+            if day.totalTaskCount > 0, day.totalTaskCount != day.openTaskCount {
+                Text(String(format: String(localized: "of %d"), day.totalTaskCount))
+                    .font(SuisuiTypography.compactLabel)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("schedule-workload-count-badge-\(day.dateKey)-total")
+            }
         }
     }
 
@@ -2577,8 +2633,8 @@ private struct DailyWorkloadDayCell: View {
         )
     }
 
-    private func secondaryMetric(_ label: String, systemImage: String, tint: Color) -> some View {
-        Label(label, systemImage: systemImage)
+    private func secondaryMetric(_ label: String, tint: Color = Color(nsColor: .secondaryLabelColor)) -> some View {
+        Text(label)
             .font(SuisuiTypography.compactLabel.monospacedDigit())
             .foregroundStyle(tint)
             .fixedSize(horizontal: false, vertical: true)
@@ -2589,23 +2645,27 @@ private struct DailyWorkloadDayDetail: View {
     let day: DailyWorkloadDay
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Selected Day", systemImage: "list.bullet.rectangle")
-                .font(.subheadline.weight(.semibold))
+        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
+            Text(SuisuiTimestampDisplay.weekdayAndDay(
+                day.date,
+                calendar: VisualEvidenceRuntimeContext.runtimeCalendar(),
+                locale: localizedDisplayLocale()
+            ))
+            .font(SuisuiTypography.cardTitle)
 
             if day.projectContributions.isEmpty {
                 Text("No scheduled tasks for this day.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(day.projectContributions) { contribution in
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
                         HStack {
                             Text(contribution.projectTitle)
-                                .font(.caption.weight(.semibold))
-                            Spacer(minLength: 8)
+                                .font(.body.weight(.semibold))
+                            Spacer(minLength: SuisuiSpacing.sm)
                             Text(String(format: String(localized: "%d open / %d done"), contribution.openTaskCount, contribution.doneTaskCount))
-                                .font(.caption2)
+                                .font(SuisuiTypography.metadata)
                                 .foregroundStyle(.secondary)
                         }
                         ForEach(contribution.tasks) { task in
@@ -2615,11 +2675,11 @@ private struct DailyWorkloadDayDetail: View {
                                     .frame(width: 18)
                                     .accessibilityHidden(true)
                                 Text(task.title)
-                                    .font(.caption)
-                                    .lineLimit(1)
-                                Spacer(minLength: 8)
+                                    .font(SuisuiTypography.body)
+                                    .lineLimit(2)
+                                Spacer(minLength: SuisuiSpacing.sm)
                                 Text(LocalizedStringKey(task.status.title))
-                                    .font(.caption2)
+                                    .font(SuisuiTypography.metadata)
                                     .foregroundStyle(.secondary)
                             }
                             .accessibilityElement(children: .combine)
@@ -2627,11 +2687,10 @@ private struct DailyWorkloadDayDetail: View {
                             .accessibilityLabel(String(format: String(localized: "%@ task %@"), task.status.title, task.title))
                         }
                     }
-                    .padding(8)
-                    .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
                 }
             }
         }
+        .soloCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("schedule-workload-day-detail")
         .accessibilityLabel("Selected workload day detail")
@@ -2642,24 +2701,21 @@ private struct DailyWorkloadUnscheduledBucket: View {
     let title: LocalizedStringKey
     let count: Int
     let tasks: [ProjectBoardTask]
-    let systemImage: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: systemImage)
-                .font(.subheadline.weight(.semibold))
+            Text(title)
+                .font(SuisuiTypography.cardTitle)
             Text(String(format: String(localized: "%d tasks"), count))
-                .font(.caption)
+                .font(SuisuiTypography.metadata)
                 .foregroundStyle(.secondary)
             ForEach(tasks.prefix(4)) { task in
                 Text(task.title)
-                    .font(.caption)
+                    .font(.body)
                     .lineLimit(1)
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
+        .soloCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("schedule-workload-unscheduled-bucket")
         .accessibilityLabel("Unscheduled tasks")
@@ -2672,19 +2728,17 @@ private struct DailyWorkloadInboxBucket: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Inbox Triage", systemImage: "tray")
-                .font(.subheadline.weight(.semibold))
+            Text("Inbox Triage")
+                .font(SuisuiTypography.cardTitle)
             Text(String(format: String(localized: "%d captures waiting"), count))
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
             Text("Inbox captures are shown separately until moved into a project.")
-                .font(.caption2)
+                .font(SuisuiTypography.metadata)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
+        .soloCard()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("schedule-workload-inbox-bucket")
         .accessibilityLabel("Inbox triage captures")
@@ -2718,13 +2772,13 @@ private struct ScheduleQuickDraftComposer: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label(selection.isExistingDraft ? "Edit Schedule Draft" : "Add to Schedule Draft", systemImage: "calendar.badge.plus")
-                .font(.headline)
+        VStack(alignment: .leading, spacing: SuisuiSpacing.lg) {
+            Text(selection.isExistingDraft ? "Edit Schedule Draft" : "Add to Schedule Draft")
+                .font(SuisuiTypography.sectionTitle)
 
             if tasks.isEmpty {
                 Text("Create an active task before placing work on the calendar.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             } else {
                 Picker("Task", selection: $selectedTaskID) {
@@ -2739,19 +2793,16 @@ private struct ScheduleQuickDraftComposer: View {
             DatePicker("Starts", selection: $startAt, displayedComponents: [.date, .hourAndMinute])
             DatePicker("Ends", selection: $endAt, in: startAt..., displayedComponents: [.date, .hourAndMinute])
 
-            HStack(spacing: 8) {
+            HStack(spacing: SuisuiSpacing.sm) {
                 ForEach([30, 60, 90], id: \.self) { minutes in
                     Button(String(format: String(localized: "%d min"), minutes)) {
                         endAt = startAt.addingTimeInterval(TimeInterval(minutes * 60))
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(.suisuiSecondary)
                 }
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Duration")
-
-            Divider()
 
             HStack {
                 if selection.isExistingDraft, let taskID = selection.taskID {
@@ -2767,17 +2818,18 @@ private struct ScheduleQuickDraftComposer: View {
                     guard let selectedTaskID else { return }
                     save(selectedTaskID, startAt, endAt)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.suisuiPrimary)
                 .keyboardShortcut(.return, modifiers: [])
                 .disabled(selectedTaskID == nil || endAt <= startAt)
                 .accessibilityIdentifier("schedule-quick-draft-save")
             }
 
-            Label("Calendar is updated only after review in Pending Actions.", systemImage: "lock.shield")
-                .font(.caption2)
+            Text("Calendar is updated only after review in Pending Actions.")
+                .font(.body)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(16)
+        .padding(SuisuiSpacing.lg)
         .frame(width: 340)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("schedule-quick-draft-composer")
@@ -2788,17 +2840,18 @@ private struct ScheduleDraftApprovalControls: View {
     let queueCalendarApply: () -> Void
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
             Button {
                 queueCalendarApply()
             } label: {
-                Label("Queue Calendar Apply", systemImage: "tray.and.arrow.down")
+                Text("Queue Calendar Apply")
             }
+            .buttonStyle(.suisuiPrimary)
             .accessibilityIdentifier("schedule-apply-calendar")
             .accessibilityHint("Adds reviewed schedule blocks to Pending Actions before any external Calendar write.")
 
             Text("External Calendar writes run from Pending Actions after approval.")
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("schedule-queue-approval-note")
@@ -2819,14 +2872,14 @@ private struct ScheduleCalendarApplyStatusCard: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.caption.weight(.semibold))
+                    .font(.body.weight(.semibold))
                 if let reason, !reason.isEmpty {
                     Text(reason)
-                        .font(.caption)
+                        .font(.body)
                         .accessibilityIdentifier("schedule-calendar-apply-status-reason")
                 }
                 Text(nextStep)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("schedule-calendar-apply-status-next-step")
             }
@@ -2932,55 +2985,42 @@ private struct ScheduleSuggestionsPanel: View {
     let suggestTask: (ProjectBoardTask) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Today's Suggestions", systemImage: "sparkles")
-                .font(.subheadline.weight(.semibold))
+        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
+            Text("Today's Suggestions")
+                .font(SuisuiTypography.cardTitle)
             if tasks.isEmpty {
                 Text("No unscheduled tasks to suggest today.")
-                    .font(.caption)
+                    .font(SuisuiTypography.metadata)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(tasks.prefix(itemLimit)) { task in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .top, spacing: 7) {
-                            Image(systemName: "sparkles")
-                                .foregroundStyle(SuisuiBrand.soloBlue)
-                                .accessibilityHidden(true)
-                            Text(task.title)
-                                .font(.caption.weight(.semibold))
-                                .lineLimit(2)
-                                .accessibilityIdentifier("schedule-unscheduled-task-\(task.id)")
-                            Spacer(minLength: 0)
-                        }
+                    VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                        Text(task.title)
+                            .font(SuisuiTypography.body)
+                            .lineLimit(2)
+                            .accessibilityIdentifier("schedule-unscheduled-task-\(task.id)")
                         Text(suggestionReason(for: task))
-                            .font(.caption2)
+                            .font(SuisuiTypography.metadata)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         Button {
                             suggestTask(task)
                         } label: {
                             Label("Add", systemImage: "calendar.badge.plus")
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(.suisuiSecondary)
                         .accessibilityIdentifier("schedule-unscheduled-add-draft-\(task.id)")
                         .accessibilityLabel(String(format: String(localized: "Add %@ to Draft"), task.title))
                         .accessibilityHint("Opens a reviewable time selection without writing Calendar.")
                     }
-                    .padding(9)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(SuisuiSurface.assistantSignal, in: RoundedRectangle(cornerRadius: SuisuiRadius.control))
                     .accessibilityElement(children: .contain)
                 }
             }
             ScheduleStatusBanner(result: applyResult)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
-        .overlay {
-            RoundedRectangle(cornerRadius: SuisuiRadius.card)
-                .stroke(SuisuiBorder.subtle, lineWidth: 1)
-        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .soloCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("schedule-suggestions")
     }
@@ -3007,7 +3047,7 @@ private struct ScheduleStatusBanner: View {
             Text(label)
             Spacer(minLength: 0)
         }
-            .font(.caption)
+            .font(.body)
             .foregroundStyle(.secondary)
             .padding(.top, 2)
             .frame(maxWidth: .infinity, alignment: .leading)

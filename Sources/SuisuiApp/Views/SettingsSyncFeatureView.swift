@@ -60,7 +60,7 @@ struct GoogleCalendarSettingsSaveControls: View {
                 .accessibilityHint("Loads writable Google Calendars for the connected OAuth account.")
 
                 Text("Save Calendar before checking readiness; load calendars after OAuth is connected.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-google-calendar-id-save-note")
@@ -81,7 +81,7 @@ struct SettingsSyncFeatureView: View {
             if case .loaded(let loadedSyncViewModel) = context.loadState {
                 Form {
                     Section("Sync") {
-                        LabeledContent("Plan", value: loadedSyncViewModel.planLabel)
+                        LabeledContent("Current Plan", value: loadedSyncViewModel.planLabel)
                         LocalizedValueLabeledContent("Status", value: loadedSyncViewModel.statusLabel)
                         LocalizedValueLabeledContent("Last Attempt", value: loadedSyncViewModel.lastAttemptLabel)
                         LocalizedValueLabeledContent("Data Included", value: loadedSyncViewModel.dataIncludedLabel)
@@ -109,20 +109,20 @@ struct SettingsSyncFeatureView: View {
                         .disabled(!loadedSyncViewModel.canEnableSync)
                         if let syncUnavailableLabel = loadedSyncViewModel.syncUnavailableLabel {
                             Label(localizedSettingsDisplay(syncUnavailableLabel), systemImage: "lock")
-                                .font(.caption)
+                                .font(.body)
                                 .foregroundStyle(.secondary)
                         }
                         if let errorMessage = loadedSyncViewModel.errorMessage {
                             Label(localizedSettingsDisplay(errorMessage), systemImage: "exclamationmark.triangle")
-                                .font(.caption)
-                                .foregroundStyle(.orange)
+                                .font(.body)
+                                .foregroundStyle(SuisuiTone.caution.color)
                         }
                     }
 
                     if context.isGoogleCalendarRuntimeEnabled {
                         Section("External Task Tools") {
                             Text("Pro unlocks external sync; import/export JSON stays local.")
-                                .font(.caption)
+                                .font(.body)
                                 .foregroundStyle(.secondary)
                             GoogleCalendarSettingsSaveControls(
                                 calendarID: Binding(
@@ -166,12 +166,12 @@ struct SettingsSyncFeatureView: View {
                             .accessibilityHint("Deletes local Google Calendar OAuth metadata and Keychain tokens without changing tasks.")
                             if let googleCalendarSetupMessage = context.googleCalendarSetupMessage {
                                 Label(localizedSettingsDisplay(googleCalendarSetupMessage), systemImage: "info.circle")
-                                    .font(.caption)
+                                    .font(.body)
                                     .foregroundStyle(.secondary)
                                     .accessibilityIdentifier("settings-google-calendar-oauth-setup-message")
                             }
                             Label(context.hiddenConnectorPolicySummary, systemImage: "eye.slash")
-                                .font(.caption)
+                                .font(.body)
                                 .foregroundStyle(.secondary)
                                 .accessibilityIdentifier("settings-external-connector-policy-boundary")
                         }
@@ -236,7 +236,7 @@ struct SettingsSyncDependencies {
 private extension SettingsSyncFeatureView {
     func settingsLazyLoadUnavailableHint(message: String) -> some View {
         Label(localizedDisplay(message), systemImage: "clock")
-            .font(.caption)
+            .font(.body)
             .foregroundStyle(.secondary)
             .lineLimit(2)
             .accessibilityIdentifier("settings-tab-lazy-load-hint")
@@ -259,24 +259,24 @@ struct SyncValueStatusRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(localizedDisplay("%@ Sync", planLabel))
-                    .font(.subheadline.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.tail)
 
                 Text(localizedSettingsDisplay(statusLabel))
-                    .font(.caption.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(tone.color)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
                 Text(localizedSettingsDisplay(valueLabel))
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Label(localizedSettingsDisplay(boundaryLabel), systemImage: "lock.shield")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -335,20 +335,20 @@ struct ExternalConnectorScopeRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(name)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.body.weight(.semibold))
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .help(name)
 
                     Text(localizedSettingsDisplay(status))
-                        .font(.caption.weight(.semibold))
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(tone.color)
                         .lineLimit(1)
                         .accessibilityIdentifier(name == "Google Calendar" ? "settings-google-calendar-readiness-status" : "settings-external-connector-status")
                 }
 
                 Text(localizedSettingsDisplay(detail))
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -356,7 +356,7 @@ struct ExternalConnectorScopeRow: View {
 
                 if let nextAction {
                     Label(localizedSettingsDisplay(nextAction), systemImage: "arrow.right.circle")
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -364,7 +364,7 @@ struct ExternalConnectorScopeRow: View {
 
                 if let privacyBoundary {
                     Label(localizedSettingsDisplay(privacyBoundary), systemImage: "key.horizontal")
-                        .font(.caption2)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -375,7 +375,7 @@ struct ExternalConnectorScopeRow: View {
                 Button(statusActionLabel) {
                     onStatusAction()
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.suisuiSecondary)
                 .accessibilityIdentifier(name == "Google Calendar" ? "settings-google-calendar-readiness-check" : "settings-external-connector-readiness-check")
             }
 

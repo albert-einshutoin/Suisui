@@ -22,6 +22,7 @@ struct OnboardingWelcomeView: View {
     @State private var todayPreferencesSaveError: String?
     @State private var manualLatitudeText: String
     @State private var manualLongitudeText: String
+    @State private var isPersonalizingToday = false
     @Environment(\.openWindow) private var openWindow
 
     init(
@@ -58,15 +59,17 @@ struct OnboardingWelcomeView: View {
         VStack(spacing: 0) {
             stepContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(28)
+                .padding(.horizontal, SuisuiSpacing.xl)
+                .padding(.vertical, SuisuiSpacing.lg)
 
             Divider()
 
             footer
-                .padding(.horizontal, 20)
-                .padding(.vertical, 14)
+                .padding(.horizontal, SuisuiSpacing.xl)
+                .padding(.vertical, SuisuiSpacing.md)
         }
         .frame(minWidth: 520, idealWidth: 560, minHeight: 460, idealHeight: 500)
+        .background(SuisuiSurface.canvas)
         .accessibilityIdentifier("onboarding-welcome")
     }
 
@@ -91,64 +94,58 @@ struct OnboardingWelcomeView: View {
         }
     }
 
+    /// One question first. Name, working hours and weather stay folded so a new
+    /// user can start without reading a form.
     private var welcomeStep: some View {
         onboardingStep(
             systemImage: "waveform.badge.mic",
             title: "Welcome to Suisui"
         ) {
-            Text("Speak it. Review it. Move it.")
-                .font(.headline)
-                .multilineTextAlignment(.center)
-
             Text("Talk to Suisui. Review the draft, then move your work forward.")
+                .font(.title3)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             firstCaptureSection
 
-            HStack(spacing: SuisuiSpacing.sm) {
-                onboardingFlowPill(systemImage: "person.crop.circle", title: "Secretary")
-                flowArrow
-                onboardingFlowPill(systemImage: "checkmark.shield", title: "Pending Actions")
-                flowArrow
-                onboardingFlowPill(systemImage: "sun.max", title: "Today")
-            }
-            .padding(.top, SuisuiSpacing.sm)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("onboarding-flow-pills")
-
             if let sampleProjectErrorMessage {
                 Text(verbatim: sampleProjectErrorMessage)
-                    .font(.caption)
-                    .foregroundStyle(.red)
+                    .font(.body)
+                    .foregroundStyle(SuisuiTone.danger.color)
                     .accessibilityIdentifier("onboarding-create-sample-error")
             }
 
             if todayPreferences.shouldAsk {
-                todayPreferencesForm
+                todayPreferencesSection
             }
         }
+    }
+
+    private var hasFirstCapture: Bool {
+        !firstCaptureTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var firstCaptureSection: some View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
             Text("Start with one request")
-                .font(.headline)
+                .font(.title3.weight(.semibold))
             Text("Tell Secretary one thing to handle. You review before anything changes.")
-                .font(.subheadline)
+                .font(.body)
                 .foregroundStyle(.secondary)
             TextField("What should Suisui remember?", text: $firstCaptureTitle)
                 .textFieldStyle(.roundedBorder)
+                .controlSize(.large)
                 .accessibilityIdentifier("onboarding-first-capture-input")
             Button("Open as Draft in Secretary", action: sendFirstCaptureToSecretary)
-                .buttonStyle(.borderedProminent)
-                .disabled(firstCaptureTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .onboardingAction(isMain: hasFirstCapture)
+                .disabled(!hasFirstCapture)
                 .accessibilityIdentifier("onboarding-first-capture-send")
                 .accessibilityHint("Opens Secretary with this text as a draft. Nothing is sent until you choose Send for review.")
             if let firstCaptureErrorMessage {
                 Text(verbatim: firstCaptureErrorMessage)
-                    .font(.caption)
-                    .foregroundStyle(.red)
+                    .font(.body)
+                    .foregroundStyle(SuisuiTone.danger.color)
                     .accessibilityIdentifier("onboarding-first-capture-error")
             }
         }
@@ -157,10 +154,48 @@ struct OnboardingWelcomeView: View {
         .accessibilityIdentifier("onboarding-first-capture")
     }
 
+    private var todayPreferencesSection: some View {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
+            Button {
+                isPersonalizingToday.toggle()
+            } label: {
+                HStack(spacing: SuisuiSpacing.sm) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Make Today yours")
+                            .font(.title3.weight(.semibold))
+                        Text("You can change these later in Settings.")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: SuisuiSpacing.sm)
+                    Image(systemName: isPersonalizingToday ? "chevron.up" : "chevron.down")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(localizedDisplay(isPersonalizingToday ? "Expanded" : "Collapsed"))
+            .accessibilityIdentifier("onboarding-today-preferences-toggle")
+
+            if isPersonalizingToday {
+                todayPreferencesForm
+            }
+
+            if let todayPreferencesSaveError {
+                Text(todayPreferencesSaveError)
+                    .font(.body)
+                    .foregroundStyle(SuisuiTone.danger.color)
+                    .accessibilityIdentifier("onboarding-today-preferences-error")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .soloCard()
+        .accessibilityIdentifier("onboarding-today-preferences")
+    }
+
     private var todayPreferencesForm: some View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
-            Text("Make Today yours")
-                .font(.headline)
             TextField("What should Suisui call you?", text: $todayPreferences.displayName)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("onboarding-profile-display-name")
@@ -196,44 +231,10 @@ struct OnboardingWelcomeView: View {
                 .accessibilityIdentifier("onboarding-weather-coordinates")
             }
             Text("Weather uses your choice only while showing Today and does not keep a location history.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text("You can change these later in Settings.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if let todayPreferencesSaveError {
-                Text(todayPreferencesSaveError)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .accessibilityIdentifier("onboarding-today-preferences-error")
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .soloCard()
-        .accessibilityIdentifier("onboarding-today-preferences")
-    }
-
-    private var flowArrow: some View {
-        Image(systemName: "chevron.right")
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.tertiary)
-            .accessibilityHidden(true)
-    }
-
-    private func onboardingFlowPill(systemImage: String, title: LocalizedStringKey) -> some View {
-        VStack(spacing: SuisuiSpacing.xs) {
-            Image(systemName: systemImage)
                 .font(.body)
-                .foregroundStyle(.tint)
-            Text(title)
-                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(minWidth: 72)
-        .padding(.vertical, SuisuiSpacing.sm)
-        .background(
-            RoundedRectangle(cornerRadius: SuisuiRadius.card, style: .continuous)
-                .fill(.quaternary.opacity(0.5))
-        )
     }
 
     private var aiProviderStep: some View {
@@ -248,9 +249,9 @@ struct OnboardingWelcomeView: View {
             if let row = selectedProviderRow {
                 VStack(spacing: SuisuiSpacing.xs) {
                     Text(localizedDisplay("Selected provider: %@", row.provider.displayName))
-                        .font(.headline)
+                        .font(.title3.weight(.semibold))
                     Text(localizedSettingsDisplay(row.statusLabel))
-                        .font(.subheadline)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
@@ -265,6 +266,7 @@ struct OnboardingWelcomeView: View {
             } label: {
                 Label("Open Settings", systemImage: "gearshape")
             }
+            .buttonStyle(.suisuiSecondary)
             .accessibilityIdentifier("onboarding-open-settings")
             .accessibilityHint("Opens Settings to choose an AI provider and store its API key in Keychain.")
         }
@@ -284,28 +286,6 @@ struct OnboardingWelcomeView: View {
                 .foregroundStyle(.secondary)
 
             readinessList
-
-            Button {
-                if displayedPlanningState.isReady {
-                    completeOnboarding()
-                    ProjectBoardSceneCoordinator.shared.openInActiveSceneOrRequestNew(route: .voiceCommand) {
-                        openWindow(id: "project-board")
-                    }
-                } else {
-                    completeOnboarding()
-                }
-            } label: {
-                Label(
-                    displayedPlanningState.isReady ? "Open Secretary" : "Finish Setup Later",
-                    systemImage: displayedPlanningState.isReady ? "mic.circle" : "arrow.right.circle"
-                )
-            }
-            .accessibilityIdentifier("onboarding-open-secretary")
-            .accessibilityHint(
-                displayedPlanningState.isReady
-                    ? "Finishes setup and opens Secretary."
-                    : "Closes setup. You can run setup again from Settings."
-            )
 
             Button("Review Calendar (Optional)", action: openCalendarSettings)
                 .buttonStyle(.borderless)
@@ -337,13 +317,13 @@ struct OnboardingWelcomeView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: SuisuiSpacing.xs) {
                             Text(localizedSettingsDisplay(item.title))
-                                .font(.subheadline.weight(.medium))
+                                .font(.body.weight(.medium))
                             Text(localizedSettingsDisplay(item.requirement == .required ? "Required" : "Optional"))
-                                .font(.caption)
+                                .font(.body)
                                 .foregroundStyle(.secondary)
                         }
                         Text(readinessLabel(for: item.state))
-                            .font(.caption)
+                            .font(.body)
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
@@ -381,11 +361,11 @@ struct OnboardingWelcomeView: View {
     private func readinessColor(for state: OnboardingReadinessState) -> Color {
         switch state {
         case .ready:
-            .green
+            SuisuiTone.positive.color
         case .needsAction:
-            .orange
+            SuisuiTone.attention.color
         case .unavailable:
-            .red
+            SuisuiTone.danger.color
         case .unknown, .checking:
             .secondary
         }
@@ -432,32 +412,31 @@ struct OnboardingWelcomeView: View {
         VStack(spacing: SuisuiSpacing.lg) {
             Spacer(minLength: 0)
             Image(systemName: systemImage)
-                .font(.system(size: 34, weight: .medium))
-                .foregroundStyle(.tint)
-                .frame(width: 76, height: 76)
-                .background(
-                    Circle()
-                        .fill(.tint.opacity(0.12))
-                )
+                .font(.largeTitle)
+                .imageScale(.large)
+                .foregroundStyle(SuisuiBrand.soloBlue)
                 .accessibilityHidden(true)
             Text(title)
-                .font(.title2.weight(.semibold))
+                .font(.title.weight(.semibold))
             content()
             Spacer(minLength: 0)
         }
-        .frame(maxWidth: 420)
+        .frame(maxWidth: 440)
         .frame(maxWidth: .infinity)
     }
 
     private var footer: some View {
-        HStack {
-            Button("Skip Setup") {
-                completeOnboarding()
+        HStack(spacing: SuisuiSpacing.sm) {
+            // The last step already closes setup with its main button.
+            if !flow.isLastStep {
+                Button("Skip Setup") {
+                    completeOnboarding()
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("onboarding-skip")
+                .accessibilityHint("Closes setup. You can configure everything later in Settings.")
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .accessibilityIdentifier("onboarding-skip")
-            .accessibilityHint("Closes setup. You can configure everything later in Settings.")
 
             Spacer()
 
@@ -470,13 +449,13 @@ struct OnboardingWelcomeView: View {
                         }
                     }
                 }
+                .buttonStyle(.suisuiSecondary)
                 .accessibilityIdentifier("onboarding-set-up-ai")
 
                 Button("Try Suisui now") {
                     saveTodayPreferencesThen(createSampleProject)
                 }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
+                .onboardingAction(isMain: !hasFirstCapture)
                 .disabled(isCreatingSampleProject || sampleProjectAction == nil)
                 .accessibilityIdentifier("onboarding-try-suisui")
                 .accessibilityHint("Creates or reuses Learn Suisui, opens Today, and selects the first lesson.")
@@ -484,21 +463,31 @@ struct OnboardingWelcomeView: View {
                 Button("Back") {
                     flow.goBack()
                 }
+                .buttonStyle(.suisuiSecondary)
                 .accessibilityIdentifier("onboarding-back")
 
                 if flow.isLastStep {
-                    Button(readinessSnapshot.planningState.isReady ? "Start Using Suisui" : "Finish Setup Later") {
+                    Button(displayedPlanningState.isReady ? "Open Secretary" : "Finish Setup Later") {
+                        let opensSecretary = displayedPlanningState.isReady
                         completeOnboarding()
+                        if opensSecretary {
+                            ProjectBoardSceneCoordinator.shared.openInActiveSceneOrRequestNew(route: .voiceCommand) {
+                                openWindow(id: "project-board")
+                            }
+                        }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("onboarding-finish")
+                    .onboardingAction(isMain: true)
+                    .accessibilityIdentifier("onboarding-open-secretary")
+                    .accessibilityHint(
+                        displayedPlanningState.isReady
+                            ? "Finishes setup and opens Secretary."
+                            : "Closes setup. You can run setup again from Settings."
+                    )
                 } else {
                     Button("Continue") {
                         flow.advance()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
+                    .onboardingAction(isMain: true)
                     .accessibilityIdentifier("onboarding-continue")
                 }
             }
@@ -633,5 +622,17 @@ struct OnboardingWelcomeView: View {
 
     private func completeOnboarding() {
         onFinish()
+    }
+}
+
+private extension View {
+    /// Each step has one main button, and Return always presses that one.
+    @ViewBuilder
+    func onboardingAction(isMain: Bool) -> some View {
+        if isMain {
+            buttonStyle(.suisuiPrimary).keyboardShortcut(.defaultAction)
+        } else {
+            buttonStyle(.suisuiSecondary)
+        }
     }
 }

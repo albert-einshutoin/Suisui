@@ -135,7 +135,8 @@ final class LocalizedDisplayTests: XCTestCase {
                 }
             }
         }
-        XCTAssertGreaterThan(sentences.count, 30)
+        // Only proves the scan still finds literals; the screens hold 27 today.
+        XCTAssertGreaterThan(sentences.count, 20)
         XCTAssertEqual(sentences.filter { !known.contains($0) }.sorted(), [])
     }
 }
