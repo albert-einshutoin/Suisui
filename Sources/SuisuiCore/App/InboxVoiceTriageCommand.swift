@@ -90,6 +90,7 @@ public struct InboxVoiceTriageCommandParser: Sendable {
         "inboxtriage",
         "inbox",
         "triage",
+        "受信箱",
         "インボックス",
         "仕分け"
     ]
@@ -101,6 +102,7 @@ public struct InboxVoiceTriageCommandParser: Sendable {
         "次": .selectNext,
         "次へ": .selectNext,
         "次のタスク": .selectNext,
+        "次の受信箱": .selectNext,
         "次のインボックス": .selectNext,
         "today": .scheduleToday,
         "dotoday": .scheduleToday,

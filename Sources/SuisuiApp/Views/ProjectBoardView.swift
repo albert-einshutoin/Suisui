@@ -23,8 +23,8 @@ enum ProjectBoardLayoutMetrics {
     // Kanban columns, inspector, and inline composer are tuned as one surface.
     // Keeping the numbers named makes UI review catch accidental magic values
     // without forcing a premature app-wide design system abstraction.
-    // Sidebar bounds keep every fixed destination label ("Assistant Queue" is
-    // the widest at ~105pt for 15 characters of 13pt SF Pro, plus ~24pt icon
+    // Sidebar bounds keep every fixed destination label ("Pending Actions"
+    // is the widest at ~105pt for 15 characters of 13pt SF Pro, plus ~24pt icon
     // column, 8pt gap, and a ~16pt count badge ≈ 185pt with row insets)
     // readable without truncation at the 1024pt canonical window width. The
     // Native NavigationSplitView otherwise expands the ideal width to roughly
@@ -43,7 +43,7 @@ enum ProjectBoardLayoutMetrics {
     static let terminalPanelMinHeight: CGFloat = 220
     static let terminalPanelIdealHeight: CGFloat = 280
     static let terminalPanelMaxHeight: CGFloat = 360
-    static let portfolioCardMinHeight: CGFloat = 230
+    static let portfolioCardMinHeight: CGFloat = 150
     static let overviewPanelMinHeight: CGFloat = 170
     static let displayModePickerWidth: CGFloat = 336
     // 204pt columns keep two full Kanban columns reachable beside the compact
@@ -172,25 +172,26 @@ struct ProjectBoardView: View {
         projectBoardOverlayChrome
     }
 
-    @ViewBuilder
     private var projectBoardNavigationShell: some View {
-        let sidebarMetrics = viewModel.derivedReadModels.sidebarMetrics
         NavigationSplitView(columnVisibility: $columnVisibility) {
             ProjectBoardSidebarView(
                 route: boardRouteBinding,
                 counts: ProjectBoardSidebarCounts(
-                    today: sidebarMetrics.todayCount,
-                    inbox: sidebarMetrics.inboxCount,
-                    projects: sidebarMetrics.projectsCount,
-                    schedule: sidebarMetrics.scheduleCount,
-                    completed: sidebarMetrics.doneCount,
+                    inbox: viewModel.derivedReadModels.sidebarMetrics.inboxCount,
                     needsAttention: viewModel.assistantQueueSnapshot.needsAttentionCount
                 ),
-                profileDisplayName: appSettings().normalizedForRuntime.profileDisplayName ?? "",
-                planLabel: nil,
+                projects: sidebarProjects,
+                smartLists: allSmartLists,
+                showsArchivedProjects: viewModel.showsArchivedProjects,
                 onOpenSearch: { isCommandPaletteVisible = true },
                 onAddTask: beginInboxQuickAddFromSidebar,
-                onBlockTime: prepareScheduleDraftFromSidebar
+                onCreateProject: createAndOpenProject,
+                onSetShowsArchivedProjects: viewModel.setShowsArchivedProjects,
+                onMoveDroppedTasks: { rawIDs, projectID in
+                    viewModel.moveDroppedTasks(ids: rawIDs, toProjectID: projectID)
+                },
+                onCreateSmartList: { isPresentingSmartListEditor = true },
+                onDeleteSmartList: requestSmartListDeletion
             )
             .id(toolbarLayoutRefreshToken)
             .projectBoardSynchronizedColumnBounds()
@@ -669,37 +670,10 @@ struct ProjectBoardView: View {
         switch currentBoardRoute {
         case .review(.schedule):
             ScheduleWorkflowView(viewModel: viewModel)
-        case .primary(.today), .primary(.inbox), .primary(.projects), .primary(.review),
-             .project, .smartList, .review(.completed), .review(.assistantQueue),
-             .review(.automationActivity):
-            ProjectBoardWorkHubView(
-                route: boardRouteBinding,
-                projects: sidebarProjects,
-                smartLists: allSmartLists,
-                assistantQueueCount: viewModel.assistantQueueSnapshot.needsAttentionCount,
-                showsArchivedProjects: viewModel.showsArchivedProjects,
-                onCreateProject: createAndOpenProject,
-                onToggleArchivedProjects: {
-                    viewModel.setShowsArchivedProjects(!viewModel.showsArchivedProjects)
-                },
-                onMoveDroppedTasks: { rawIDs, projectID in
-                    viewModel.moveDroppedTasks(ids: rawIDs, toProjectID: projectID)
-                },
-                onCreateSmartList: { isPresentingSmartListEditor = true },
-                onDeleteSmartList: requestSmartListDeletion
-            ) {
-                workHubContent(todaySettings: todaySettings)
-            }
         case .settings:
             embeddedSettingsWorkspace
         case .voiceCommand:
             embeddedVoiceWorkspace
-        }
-    }
-
-    @ViewBuilder
-    private func workHubContent(todaySettings: AppSettings) -> some View {
-        switch currentBoardRoute {
         case .primary(.today):
             TodayWorkflowView(
                 viewModel: viewModel,
@@ -748,11 +722,13 @@ struct ProjectBoardView: View {
         case .review(.completed):
             DoneWorkflowView(viewModel: viewModel, appSettings: appSettings())
         case .review(.automationActivity):
-            ProjectWorkflowAutomationActivityView(viewModel: viewModel, appSettings: appSettings())
+            ProjectWorkflowAutomationActivityView(viewModel: viewModel, appSettings: appSettings(), onReturnToPendingActions: {
+                navigateWithinScene(to: .review(.assistantQueue))
+            })
         case .review(.assistantQueue), .primary(.review):
-            AssistantQueueWorkflowView(viewModel: viewModel)
-        case .review(.schedule), .settings, .voiceCommand:
-            EmptyView()
+            AssistantQueueWorkflowView(viewModel: viewModel, onOpenAutomationActivity: {
+                navigateWithinScene(to: .review(.automationActivity))
+            })
         }
     }
 
@@ -818,11 +794,6 @@ struct ProjectBoardView: View {
     private func beginInboxQuickAddFromSidebar() {
         requestsInboxQuickAddFocus = true
         navigateWithinScene(to: .primary(.inbox))
-    }
-
-    private func prepareScheduleDraftFromSidebar() {
-        navigateWithinScene(to: .review(.schedule))
-        _ = viewModel.prepareScheduleDraft(on: VisualEvidenceRuntimeContext.referenceDate())
     }
 
     private func createAndOpenProject() {

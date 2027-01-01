@@ -4,9 +4,10 @@ import SwiftUI
 struct TodayDashboardHeaderView: View {
     let header: TodayDashboardHeaderSnapshot
     let weather: TodayWeatherSnapshot
+    let overdueCount: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
             HStack(alignment: .top, spacing: SuisuiSpacing.lg) {
                 HStack(alignment: .firstTextBaseline, spacing: SuisuiSpacing.md) {
                     Text("Today")
@@ -18,15 +19,19 @@ struct TodayDashboardHeaderView: View {
                 }
                 TodayDashboardWeatherView(weather: weather)
             }
-            Divider()
-            VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
-                Text(header.greeting)
-                    .font(.title3.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("\(localizedTaskCount(header.taskCount)) · \(scheduledTodayLabel)")
-                    .font(.caption.weight(.medium))
+            // One line carries the whole day at a glance. Only overdue work gets
+            // color, because it is the only count that asks for a decision.
+            HStack(alignment: .firstTextBaseline, spacing: SuisuiSpacing.xs) {
+                Text(verbatim: "\(header.greeting) · \(localizedTaskCount(header.taskCount)) · \(scheduledTodayLabel)")
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if overdueCount > 0 {
+                    Text(verbatim: "· \(overdueLabel)")
+                        .foregroundStyle(Color(nsColor: .systemRed))
+                        .fixedSize()
+                }
             }
+            .font(.callout)
         }
         // Keep weather attribution/retry as separate VoiceOver controls. A
         // combined parent would swallow those actions into the header label.
@@ -34,14 +39,19 @@ struct TodayDashboardHeaderView: View {
         .accessibilityIdentifier("today-dashboard-header")
         .accessibilityLabel(
             String(
-                format: String(localized: "Suisui Today: %@. %@. %@. %@. %@"),
+                format: String(localized: "Suisui Today: %@. %@. %@. %@. %@. %@"),
                 header.title,
                 header.greeting,
                 localizedTaskCount(header.taskCount),
                 scheduledTodayLabel,
+                overdueLabel,
                 weather.accessibilityLabel
             )
         )
+    }
+
+    private var overdueLabel: String {
+        localizedDisplay("%d overdue", overdueCount)
     }
 
     private var scheduledTodayLabel: String {

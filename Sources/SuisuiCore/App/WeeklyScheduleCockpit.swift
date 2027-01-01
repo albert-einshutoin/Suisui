@@ -42,6 +42,7 @@ public struct WeeklyScheduleBlock: Identifiable, Equatable, Sendable {
     // Keep the machine-readable hour separate from localized timeLabel so views never parse presentation text.
     public var startHour: Int?
     public var timeLabel: String
+    public var isAllDay: Bool { startAt == nil }
     public var overlapLane: Int
     public var overlapGroupSize: Int
 

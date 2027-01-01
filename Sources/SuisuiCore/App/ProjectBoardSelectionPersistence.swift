@@ -15,7 +15,7 @@ public enum ProjectBoardSidebarDestination: Hashable, Sendable {
         case .inbox:
             "Inbox"
         case .assistantQueue:
-            "Assistant Queue"
+            "Pending Actions"
         case .today:
             "Today"
         case .catchUp:
@@ -23,9 +23,9 @@ public enum ProjectBoardSidebarDestination: Hashable, Sendable {
         case .schedule:
             "Schedule"
         case .done:
-            "Done"
+            "Completed"
         case .projects:
-            "Projects"
+            "All Projects"
         case .project:
             "Project"
         }
@@ -36,7 +36,7 @@ public enum ProjectBoardSidebarDestination: Hashable, Sendable {
         case .inbox:
             "tray"
         case .assistantQueue:
-            "tray.full"
+            "checkmark.shield"
         case .today:
             "sun.max"
         case .catchUp:
@@ -46,7 +46,7 @@ public enum ProjectBoardSidebarDestination: Hashable, Sendable {
         case .done:
             "checkmark.circle"
         case .projects:
-            "folder.circle"
+            "square.grid.2x2"
         case .project:
             "folder"
         }

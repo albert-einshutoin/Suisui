@@ -57,22 +57,26 @@ struct VoiceTaskConversationWorkspaceView: View {
                             HStack(alignment: .top, spacing: SuisuiSpacing.md) {
                                 conversationColumn(presentation)
                                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
-                                VoiceTaskConversationUnderstandingView(
-                                    presentation: presentation,
-                                    isCompact: false,
-                                    onOpenAssistantQueue: onOpenAssistantQueue
-                                )
-                                .cockpitSplitSecondaryRail(width: understandingWidth)
+                                if presentation.hasUnderstanding {
+                                    VoiceTaskConversationUnderstandingView(
+                                        presentation: presentation,
+                                        isCompact: false,
+                                        onOpenAssistantQueue: onOpenAssistantQueue
+                                    )
+                                    .cockpitSplitSecondaryRail(width: understandingWidth)
+                                }
                             }
                             .frame(width: max(layoutWidth - CGFloat(SuisuiSpacing.lg) * 2, 1), alignment: .topLeading)
                         case .compact:
                             VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
                                 conversationColumn(presentation)
-                                VoiceTaskConversationUnderstandingView(
-                                    presentation: presentation,
-                                    isCompact: true,
-                                    onOpenAssistantQueue: onOpenAssistantQueue
-                                )
+                                if presentation.hasUnderstanding {
+                                    VoiceTaskConversationUnderstandingView(
+                                        presentation: presentation,
+                                        isCompact: true,
+                                        onOpenAssistantQueue: onOpenAssistantQueue
+                                    )
+                                }
                             }
                         }
                     }
@@ -122,7 +126,9 @@ struct VoiceTaskConversationWorkspaceView: View {
                     onCancel: viewModel.cancelClarification
                 )
             }
-            VoiceTaskConversationCloseout(closeout: presentation.closeout)
+            if !presentation.closeout.isEmpty {
+                VoiceTaskConversationCloseout(closeout: presentation.closeout)
+            }
         }
     }
 
@@ -223,9 +229,15 @@ private struct VoiceTaskConversationWorkspaceHeader: View {
         }
     }
 
+    private var title: String {
+        presentation.scope.isGeneral
+            ? localizedDisplay("Secretary")
+            : presentation.scope.sessionTitle
+    }
+
     private var sessionRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: SuisuiSpacing.sm) {
-            Label(presentation.scope.sessionTitle, systemImage: presentation.sessionState.systemImage)
+            Label(title, systemImage: presentation.sessionState.systemImage)
                 .font(.headline)
                 .accessibilityLabel("Voice conversation session")
                 .accessibilityValue(presentation.scope.accessibilityValue)
@@ -279,6 +291,7 @@ private struct VoiceTaskConversationTurnList: View {
                     "Start a conversation",
                     systemImage: "mic",
                     description: Text("Record or type a request. Your confirmed text appears here."))
+                    .frame(maxWidth: .infinity)
             case .loaded(let hasMore):
                 turns
                 if hasMore {
@@ -404,8 +417,8 @@ private struct VoiceTaskConversationComposer: View {
 
             TextField(
                 viewModel.clarificationQuestion == nil
-                    ? "Type a voice task request"
-                    : "Answer the clarification",
+                    ? localizedDisplay("Type a voice task request")
+                    : localizedDisplay("Answer the clarification"),
                 text: Binding(
                     get: {
                         viewModel.clarificationQuestion == nil

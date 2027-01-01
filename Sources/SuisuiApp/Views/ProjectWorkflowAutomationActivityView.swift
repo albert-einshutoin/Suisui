@@ -9,17 +9,32 @@ import UniformTypeIdentifiers
 struct ProjectWorkflowAutomationActivityView: View {
     @ObservedObject var viewModel: ProjectBoardViewModel
     let appSettings: AppSettings
+    let onReturnToPendingActions: () -> Void
     @State private var isExportingExecutionReceipts = false
     @State private var executionReceiptExportDocument = ExecutionReceiptHistoryFileDocument(data: Data())
 
-    init(viewModel: ProjectBoardViewModel, appSettings: AppSettings = .default) {
+    init(
+        viewModel: ProjectBoardViewModel,
+        appSettings: AppSettings = .default,
+        onReturnToPendingActions: @escaping () -> Void
+    ) {
         self.viewModel = viewModel
         self.appSettings = appSettings
+        self.onReturnToPendingActions = onReturnToPendingActions
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                // The history has no sidebar row of its own, so the way back to
+                // the list it was opened from stays on the page.
+                Button(action: onReturnToPendingActions) {
+                    Label("Pending Actions", systemImage: "chevron.backward")
+                }
+                .buttonStyle(.link)
+                .accessibilityIdentifier("automation-activity-back")
+                .accessibilityHint("Returns to Pending Actions.")
+
                 Label("Automation Activity", systemImage: "bolt.horizontal.circle")
                     .font(.title2.weight(.semibold))
 
@@ -141,7 +156,7 @@ struct ProjectWorkflowAutomationActivityView: View {
                         )
                     } else {
                         ForEach(viewModel.executionReceiptHistorySnapshot.rows) { row in
-                            ExecutionReceiptHistoryRowView(row: row)
+                            ExecutionReceiptHistoryRowView(row: row, showsAuditDetail: true)
                         }
                     }
                 }
@@ -191,7 +206,7 @@ struct ProjectWorkflowAutomationActivityView: View {
         }
         switch referenceKind {
         case .unknown: return "Unknown"
-        case .assistantQueue: return "Assistant Queue"
+        case .assistantQueue: return "Pending Actions"
         case .actionPlan: return "Action Plan"
         case .reviewSession: return "Review Session"
         case .task: return "Task"

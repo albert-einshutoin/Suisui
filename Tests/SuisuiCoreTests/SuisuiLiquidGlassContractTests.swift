@@ -21,9 +21,10 @@ final class SuisuiLiquidGlassContractTests: XCTestCase {
     func testSidebarControlLayerUsesLiquidGlassSurfaces() throws {
         let source = try readSource("Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift")
 
-        XCTAssertTrue(source.contains(".suisuiLiquidGlassControlSurface(cornerRadius: 12)"))
-        XCTAssertTrue(source.contains(".suisuiLiquidGlassControlSurface("))
-        XCTAssertTrue(source.contains(".suisuiLiquidGlassControlGroup(spacing: SuisuiSpacing.sm)"))
+        // Only the two controls above the list carry glass; the rows use the system sidebar style.
+        XCTAssertTrue(source.contains(".suisuiLiquidGlassControlSurface(cornerRadius: SuisuiRadius.card)"))
+        XCTAssertTrue(source.contains(".suisuiLiquidGlassControlSurface(cornerRadius: SuisuiRadius.card, interactive: true)"))
+        XCTAssertTrue(source.contains(".listStyle(.sidebar)"))
         XCTAssertFalse(source.contains(".background(.background, in: RoundedRectangle(cornerRadius: 12"))
     }
 

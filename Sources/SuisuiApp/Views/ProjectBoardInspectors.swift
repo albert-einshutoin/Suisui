@@ -92,20 +92,11 @@ struct ProjectInspectorView: View {
                 ProjectInspectorMetadataSummary(project: project)
             }
 
-            Section("Project AI Activity") {
-                ExecutionReceiptHistoryInspectorSection(
-                    snapshot: viewModel.executionReceiptHistorySnapshot(forProjectID: project.id),
-                    emptyTitle: "No AI activity for this project yet",
-                    emptyDescription: "AI activity appears here after approved AI work references this project.",
-                    accessibilityIdentifier: "project-execution-receipts"
-                )
-            }
-
             Section("Edit") {
                 TextField("Title", text: $title)
                     .accessibilityIdentifier("project-inspector-title")
-                LabeledContent("Status", value: project.status.capitalized)
-                LabeledContent("Tasks", value: project.subtitle)
+                LabeledContent("Status", value: localizedDisplay(project.status.capitalized))
+                LabeledContent("Tasks", value: localizedProjectTaskCounts(project))
                 LabeledContent("Artifacts", value: "\(project.artifacts.count)")
             }
 
@@ -192,6 +183,15 @@ struct ProjectInspectorView: View {
                     .accessibilityIdentifier("project-inspector-complete")
                     .accessibilityHint("Completes the selected project in the local Suisui database.")
                 }
+            }
+
+            Section("Project AI Activity") {
+                ExecutionReceiptHistoryInspectorSection(
+                    snapshot: viewModel.executionReceiptHistorySnapshot(forProjectID: project.id),
+                    emptyTitle: "No AI activity for this project yet",
+                    emptyDescription: "AI activity appears here after approved AI work references this project.",
+                    accessibilityIdentifier: "project-execution-receipts"
+                )
             }
 
             Section("Danger Zone") {
@@ -699,7 +699,8 @@ private struct ProjectDevelopmentAutomationPanel: View {
                             .foregroundStyle(queueHandoff.canRun ? .green : .secondary)
 
                         ForEach(Array(queueHandoff.capabilityLabels.enumerated()), id: \.offset) { index, capability in
-                            Text(verbatim: capability)
+                            Text(verbatim: localizedCapabilityLabel(capability))
+                                .help(capability)
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -1042,7 +1043,7 @@ private struct ProjectInspectorMetadataSummary: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Project summary")
-        .accessibilityValue("\(statusLabel), \(openTaskCount) open tasks, \(project.taskCount) total tasks, \(project.artifacts.count) artifacts")
+        .accessibilityValue("\(localizedDisplay(statusLabel)), \(openTaskCount) open tasks, \(project.taskCount) total tasks, \(project.artifacts.count) artifacts")
         .accessibilityIdentifier("project-inspector-metadata-summary")
     }
 
@@ -1461,10 +1462,10 @@ private struct InspectorDestructiveConfirmation: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: "exclamationmark.triangle.fill")
+            Label(localizedDisplay(title), systemImage: "exclamationmark.triangle.fill")
                 .font(.headline)
                 .foregroundStyle(.red)
-            Text(message)
+            Text(localizedDisplay(message))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1472,14 +1473,14 @@ private struct InspectorDestructiveConfirmation: View {
             HStack(spacing: 8) {
                 Button("Cancel", role: .cancel, action: cancelAction)
                     .accessibilityIdentifier("\(accessibilityIdentifier)-cancel")
-                    .accessibilityLabel("Cancel \(confirmTitle)")
-                    .accessibilityHint("Cancels \(confirmTitle) and returns to the inspector.")
+                    .accessibilityLabel(localizedDisplay("Cancel \(confirmTitle)"))
+                    .accessibilityHint("Closes this confirmation and changes nothing.")
                 Button(role: .destructive, action: confirmAction) {
-                    Label(confirmTitle, systemImage: confirmSystemImage)
+                    Label(localizedDisplay(confirmTitle), systemImage: confirmSystemImage)
                 }
                 .accessibilityIdentifier("\(accessibilityIdentifier)-confirm")
-                .accessibilityLabel("Confirm \(confirmTitle)")
-                .accessibilityHint("Confirms \(confirmTitle).")
+                .accessibilityLabel(localizedDisplay("Confirm \(confirmTitle)"))
+                .accessibilityHint(localizedDisplay(message))
             }
         }
         .padding(.vertical, 4)
@@ -1503,7 +1504,7 @@ private struct TaskInspectorMetadataSummary: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Task summary")
         .accessibilityValue(
-            "\(task.status.title), \(task.priority.label), \(dueValue), \(projectTitle)"
+            "\(localizedDisplay(task.status.title)), \(localizedDisplay(task.priority.label)), \(dueValue), \(projectTitle)"
         )
         .accessibilityIdentifier("task-inspector-metadata-summary")
     }
@@ -1608,10 +1609,10 @@ private struct InspectorMetadataPill: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(tint.opacity(0.22), lineWidth: 1)
         }
-        .help("\(label): \(value)")
+        .help("\(localizedDisplay(label)): \(localizedDisplay(value))")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityValue(value)
+        .accessibilityLabel(localizedDisplay(label))
+        .accessibilityValue(localizedDisplay(value))
     }
 }
 
@@ -1795,19 +1796,14 @@ private struct TaskInspectorAutomationSection: View {
 
     private func documentSourceAccessibilityValue(_ source: TaskAutomationDocumentSourceReview) -> String {
         [
-            "Title \(source.title)",
-            "Summary \(source.redactedSummary)",
-            "Reason \(source.inclusionReason)"
+            localizedDisplay("Title: %@", source.title),
+            localizedDisplay("Summary: %@", source.redactedSummary),
+            localizedDisplay("Reason: %@", source.inclusionReason)
         ].joined(separator: ", ")
     }
 
     private func approvedExecutionReceiptView(_ receipt: ApprovedAutomationExecutionReceipt) -> some View {
-        let statusText = [
-            "Status: \(localizedDisplay(receipt.statusBefore.title))",
-            "to \(localizedDisplay(receipt.statusAfter.title))"
-        ].joined(separator: " ")
-
-        return VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
             Label("Approved execution receipt", systemImage: "checkmark.seal")
                 .font(.caption.weight(.semibold))
 
@@ -1815,7 +1811,7 @@ private struct TaskInspectorAutomationSection: View {
                 .lineLimit(2)
             Text("Reviewed detail: \(receipt.redactedTaskDetail)")
                 .lineLimit(3)
-            Text(statusText)
+            Text(statusChangeText(receipt))
             Text("Reason: \(receipt.reviewReason)")
                 .lineLimit(2)
         }
@@ -1831,12 +1827,20 @@ private struct TaskInspectorAutomationSection: View {
         .accessibilityHint("Shows the redacted task title and detail that were approved and executed.")
     }
 
+    private func statusChangeText(_ receipt: ApprovedAutomationExecutionReceipt) -> String {
+        localizedDisplay(
+            "Status: %@ to %@",
+            localizedDisplay(receipt.statusBefore.title),
+            localizedDisplay(receipt.statusAfter.title)
+        )
+    }
+
     private func approvedExecutionReceiptAccessibilityValue(_ receipt: ApprovedAutomationExecutionReceipt) -> String {
         [
-            "Task \(receipt.redactedTaskTitle)",
-            "Reviewed detail \(receipt.redactedTaskDetail)",
-            "Status \(localizedDisplay(receipt.statusBefore.title)) to \(localizedDisplay(receipt.statusAfter.title))",
-            "Reason \(receipt.reviewReason)"
+            localizedDisplay("Task: %@", receipt.redactedTaskTitle),
+            localizedDisplay("Reviewed detail: %@", receipt.redactedTaskDetail),
+            statusChangeText(receipt),
+            localizedDisplay("Reason: %@", receipt.reviewReason)
         ].joined(separator: ", ")
     }
 }

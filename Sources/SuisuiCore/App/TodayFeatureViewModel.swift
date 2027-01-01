@@ -41,21 +41,15 @@ public final class TodayFeatureViewModel: ObservableObject {
     public let focusSession: TodayFocusSessionStore
 
     private let board: ProjectBoardViewModel
-    private let runtimeReferenceDate: () -> Date
-    private let runtimeCalendar: () -> Calendar
     private var observations: Set<AnyCancellable> = []
     private var featureActionDepth = 0
     private var hasScheduledSynchronization = false
 
     public init(
         board: ProjectBoardViewModel,
-        runtimeReferenceDate: @escaping () -> Date = { VisualEvidenceRuntimeContext.referenceDate() },
-        runtimeCalendar: @escaping () -> Calendar = { VisualEvidenceRuntimeContext.runtimeCalendar() },
         focusSessionRegistry: TodayFocusSessionStoreRegistry = .shared
     ) {
         self.board = board
-        self.runtimeReferenceDate = runtimeReferenceDate
-        self.runtimeCalendar = runtimeCalendar
         self.focusSession = focusSessionRegistry.focusSession
         self.state = Self.makeState(from: board)
 
@@ -136,8 +130,6 @@ public final class TodayFeatureViewModel: ObservableObject {
     public convenience init(board: ProjectBoardViewModel) {
         self.init(
             board: board,
-            runtimeReferenceDate: { VisualEvidenceRuntimeContext.referenceDate() },
-            runtimeCalendar: { VisualEvidenceRuntimeContext.runtimeCalendar() }
         )
     }
 
@@ -181,10 +173,6 @@ public final class TodayFeatureViewModel: ObservableObject {
         performFeatureAction { board.submitTodayCommand(title) }
     }
 
-    public func suggestBreak() {
-        performFeatureAction { board.suggestTodayBreak() }
-    }
-
     public func setShowsCompletedWorkflowTasks(_ isShown: Bool) {
         performFeatureAction { board.setShowsCompletedWorkflowTasks(isShown) }
     }
@@ -192,17 +180,6 @@ public final class TodayFeatureViewModel: ObservableObject {
     @discardableResult
     public func prepareTodayScheduleDraft(prioritizing taskID: Int64? = nil) -> TodayScheduleDraft? {
         performFeatureAction { board.prepareTodayScheduleDraft(prioritizing: taskID) }
-    }
-
-    @discardableResult
-    public func addUnscheduledTaskToScheduleDraft(taskID: Int64) -> Bool {
-        let referenceDate = runtimeReferenceDate()
-        let calendar = runtimeCalendar()
-        // Capture rendering and draft placement use the same runtime context so
-        // visual-evidence runs cannot add a task to a different local day.
-        return performFeatureAction {
-            board.addUnscheduledTaskToScheduleDraft(taskID: taskID, on: referenceDate, calendar: calendar)
-        }
     }
 
     public func enqueueTodayReminderDraft(for taskID: Int64) {

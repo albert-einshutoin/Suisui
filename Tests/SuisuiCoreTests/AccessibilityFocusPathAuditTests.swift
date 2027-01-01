@@ -202,18 +202,16 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditAcceptsCompleteTodayCockpitPath() {
         let nodes = [
-            node("work-destination-today", role: .button, label: "Today, 3 open due or overdue tasks", help: "Opens Today cockpit."),
+            node("sidebar-destination-today", role: .button, label: "Today, 3 open due or overdue tasks", help: "Opens Today cockpit."),
             node("today-workflow", role: .group, label: "Today"),
             node("today-briefing-panel", role: .group, label: "Today briefing"),
+            node("today-plan-summary", role: .group, label: "Today plan"),
             node("today-focus-recommendation", role: .group, label: "Ship release"),
-            node("today-primary-action", role: .button, label: "Start Focus", help: "Starts local focus without changing task status."),
-            node("today-command-capture-field", role: .textField, label: "Today command title"),
-            node("today-secondary-actions-menu", role: .button, label: "More Today actions", help: "Open secondary actions."),
-            node("today-flow-strip", role: .group, label: "Today flow"),
-            node("today-assistant-rail", role: .group, label: "Today assistant rail"),
-            node("today-rail-next-action", role: .group, label: "Start recommended task"),
             node("today-rail-task-detail", role: .group, label: "Task detail"),
-            node("today-rail-actions-menu", role: .button, label: "Task actions", help: "Opens contextual task actions.")
+            node("today-primary-action", role: .button, label: "Start Focus", help: "Starts local focus without changing task status."),
+            node("today-rail-actions-menu", role: .button, label: "Task actions", help: "Opens contextual task actions."),
+            node("today-command-capture-field", role: .textField, label: "Today command title"),
+            node("today-secondary-actions-menu", role: .button, label: "More Today actions", help: "Open secondary actions.")
         ]
 
         let result = AccessibilityFocusPathAudit().audit(
@@ -227,16 +225,14 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditRequiresTodayRailActionsNotOnlyScreenshotMarkers() {
         let nodes = [
-            node("work-destination-today", role: .button, label: "Today", help: "Opens Today cockpit."),
+            node("sidebar-destination-today", role: .button, label: "Today", help: "Opens Today cockpit."),
             node("today-workflow", role: .group, label: "Today"),
             node("today-briefing-panel", role: .group, label: "Today briefing"),
+            node("today-plan-summary", role: .group, label: "Today plan"),
             node("today-focus-recommendation", role: .group, label: "Ship release"),
             node("today-primary-action", role: .button, label: "Start Focus", help: "Starts local focus."),
             node("today-command-capture-field", role: .textField, label: "Today command title"),
             node("today-secondary-actions-menu", role: .button, label: "More Today actions", help: "Open secondary actions."),
-            node("today-flow-strip", role: .group, label: "Today flow"),
-            node("today-assistant-rail", role: .group, label: "Today assistant rail"),
-            node("today-rail-next-action", role: .group, label: "Start recommended task"),
             node("today-rail-task-detail", role: .group, label: "Task detail")
         ]
 
@@ -250,17 +246,14 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditAcceptsEmptyTodayCockpitWithoutRailActions() {
         let nodes = [
-            node("work-destination-today", role: .button, label: "Today, 0 open due or overdue tasks", help: "Opens Today cockpit."),
+            node("sidebar-destination-today", role: .button, label: "Today, 0 open due or overdue tasks", help: "Opens Today cockpit."),
             node("today-workflow", role: .group, label: "Today"),
             node("today-briefing-panel", role: .group, label: "Today briefing"),
+            node("today-plan-summary", role: .group, label: "Today plan"),
             node("today-focus-recommendation", role: .group, label: "No focus task"),
             node("today-primary-action", role: .button, label: "Add a task for today", help: "Prepare a new local Inbox task."),
             node("today-command-capture-field", role: .textField, label: "Today command title"),
-            node("today-secondary-actions-menu", role: .button, label: "More Today actions", help: "Open secondary actions."),
-            node("today-flow-strip", role: .group, label: "Today flow"),
-            node("today-assistant-rail", role: .group, label: "Today assistant rail"),
-            node("today-rail-next-action", role: .group, label: "Capture the next task"),
-            node("today-rail-task-detail", role: .group, label: "No due task selected")
+            node("today-secondary-actions-menu", role: .button, label: "More Today actions", help: "Open secondary actions.")
         ]
 
         let result = AccessibilityFocusPathAudit().audit(
@@ -609,12 +602,12 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
             node("inbox-selected-context", role: .group, label: "Selected Item"),
             node("inbox-action-grid", role: .group, label: "Inbox classification actions"),
             node(
-                "work-hub-compact-navigation",
+                "sidebar-destination-pending-actions",
                 role: .button,
-                label: "Work view chooser",
-                help: "Choose Work destination."
+                label: "Pending Actions",
+                help: "Open Pending Actions."
             ),
-            node("assistant-queue-workflow", role: .group, label: "Assistant Queue"),
+            node("assistant-queue-workflow", role: .group, label: "Pending Actions"),
             node(
                 primaryID,
                 role: .button,

@@ -26,7 +26,6 @@ import Foundation
 /// | --- | --- |
 /// | Today / Projects / Done / Voice Quick Command | fixed `railWidth` (240) |
 /// | Inbox | fixed `inboxRailWidth` (280) |
-/// | Settings Overview / AI | fixed `settingsRailWidth` (280) |
 /// | Voice conversation understanding | fixed `conversationUnderstandingRailWidth` (330) |
 /// | Schedule | expands `scheduleRailMinimumWidth`→`scheduleRailMaximumWidth` above the split floor |
 public enum CockpitLayoutPolicy {
@@ -40,8 +39,6 @@ public enum CockpitLayoutPolicy {
     /// Details stay readable at the 1024×676 contract without truncating the
     /// sample's voice-memo density. Other workflows keep `railWidth`.
     public static let inboxRailWidth = 280.0
-    /// Overview / AI readiness copy needs slightly more than workflow rails.
-    public static let settingsRailWidth = 280.0
     /// Conversation Understanding column stays fixed so chat + plan stay readable.
     public static let conversationUnderstandingRailWidth = 330.0
     public static let scheduleRailMinimumWidth = 240.0
@@ -49,10 +46,8 @@ public enum CockpitLayoutPolicy {
     /// Growth starts once content clears the split floor (730).
     public static let scheduleRailGrowthRate = 0.12
     public static let splitSpacing = 12.0
-    /// Keep the 1024pt board detail column (≈784pt) and slightly padded Settings
-    /// surfaces above this floor, while the 960pt minimum window (720pt content)
-    /// still stacks rails. 730 leaves headroom for scene padding without losing
-    /// the Overview/AI desk split in visual evidence.
+    /// Keep the 1024pt board detail column (≈784pt) above this floor, while the
+    /// 960pt minimum window (720pt content) still stacks rails.
     public static let splitMinimumContentWidth = 730.0
     /// Soft floor for the primary column beside a fixed 240pt rail at the split
     /// threshold. Desks apply `minWidth: 0` so SwiftUI can still compress under
@@ -67,7 +62,6 @@ public enum CockpitLayoutPolicy {
         case done
         case voiceQuickCommand
         case voiceConversation
-        case settings
     }
 
     public enum NarrowSecondaryPlacement: Equatable, Sendable {
@@ -147,8 +141,6 @@ public enum CockpitLayoutPolicy {
             return railWidth
         case .inbox:
             return inboxRailWidth
-        case .settings:
-            return settingsRailWidth
         case .voiceConversation:
             return conversationUnderstandingRailWidth
         case .schedule:

@@ -21,6 +21,9 @@ final class InboxVoiceTriageCommandTests: XCTestCase {
         XCTAssertEqual(parser.parseVoiceCommand("inbox today")?.action, .scheduleToday)
         XCTAssertEqual(parser.parseVoiceCommand("Inbox: done")?.action, .complete)
         XCTAssertEqual(parser.parseVoiceCommand("インボックス 優先度 高")?.action, .setPriority(.high))
+        // 受信箱 is the name the Japanese UI shows, so it has to work when spoken.
+        XCTAssertEqual(parser.parseVoiceCommand("受信箱 優先度 高")?.action, .setPriority(.high))
+        XCTAssertEqual(parser.parse("次の受信箱")?.action, .selectNext)
         XCTAssertEqual(parser.parseVoiceCommand("仕分け 次")?.action, .selectNext)
         XCTAssertNil(parser.parseVoiceCommand("today"))
         XCTAssertNil(parser.parseVoiceCommand("完了"))

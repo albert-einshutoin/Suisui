@@ -53,9 +53,7 @@ struct MenuBarPanel: View {
             Spacer()
 
             Button {
-                sceneCoordinator.openInActiveSceneOrRequestNew(route: .settings) {
-                    openWindow(id: "project-board")
-                }
+                open(.settings)
             } label: {
                 Label("Settings", systemImage: "gearshape")
                     .labelStyle(.iconOnly)
@@ -102,9 +100,9 @@ struct MenuBarPanel: View {
     }
 
     private var summarySection: some View {
-        // The summary is work context, so it opens the Work surface while
-        // retaining the existing Today child route.
-        Button(action: openBoardOnWork) {
+        Button {
+            open(.primary(.today))
+        } label: {
             VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
                 ForEach(viewModel.rows) { row in
                     SummaryRow(row: row)
@@ -117,7 +115,7 @@ struct MenuBarPanel: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Label("Open Work", systemImage: "chevron.right.circle")
+                Label("Open Today", systemImage: "chevron.right.circle")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Color.accentColor)
             }
@@ -126,17 +124,17 @@ struct MenuBarPanel: View {
         }
         .buttonStyle(.plain)
         .soloCard()
-        .help("Open Work")
+        .help("Open Today")
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("menu-bar-open-work")
-        .accessibilityLabel("Open Work")
-        .accessibilityHint("Opens Work with Today selected.")
+        .accessibilityLabel("Open Today")
+        .accessibilityHint("Opens the Today list on the Project Board.")
     }
 
-    private func openBoardOnWork() {
+    private func open(_ route: BoardRoute) {
         // A broadcast is claimed atomically by one registered board. The
         // persisted value remains only the initial route for a new window.
-        sceneCoordinator.openInActiveSceneOrRequestNew(route: .primary(.today)) {
+        sceneCoordinator.openInActiveSceneOrRequestNew(route: route) {
             openWindow(id: "project-board")
         }
     }
@@ -144,32 +142,27 @@ struct MenuBarPanel: View {
     private var windowShortcutsRow: some View {
         HStack(spacing: SuisuiSpacing.sm) {
             Button {
-                sceneCoordinator.openInActiveSceneOrRequestNew(route: .voiceCommand) {
-                    openWindow(id: "project-board")
-                }
+                open(.voiceCommand)
             } label: {
                 Label("Secretary", systemImage: "person.crop.circle")
                     .frame(maxWidth: .infinity)
             }
 
             Button {
-                sceneCoordinator.openInActiveSceneOrRequestNew(route: .review(.schedule)) {
-                    openWindow(id: "project-board")
-                }
+                open(.review(.schedule))
             } label: {
                 Label("Schedule", systemImage: "calendar")
                     .frame(maxWidth: .infinity)
             }
 
             Button {
-                sceneCoordinator.openInActiveSceneOrRequestNew(route: .primary(.today)) {
-                    openWindow(id: "project-board")
-                }
+                open(.review(.assistantQueue))
             } label: {
-                Label("Work", systemImage: "checklist")
+                Label("Pending", systemImage: "checkmark.shield")
                     .frame(maxWidth: .infinity)
             }
-            .help("Opens Work from this menu.")
+            .help("Open Pending Actions")
+            .accessibilityLabel("Pending Actions")
         }
         .controlSize(.large)
     }
@@ -180,12 +173,20 @@ struct MenuBarPanel: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
 
-            ForEach(viewModel.summary.recentProjectTitles, id: \.self) { title in
-                Label(title, systemImage: "folder")
-                    .font(.callout)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .help(title)
+            ForEach(viewModel.summary.recentProjects) { project in
+                Button {
+                    open(.project(project.id))
+                } label: {
+                    Label(project.title, systemImage: "folder")
+                        .font(.callout)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(project.title)
+                .accessibilityIdentifier("menu-bar-recent-project-\(project.id)")
             }
         }
     }

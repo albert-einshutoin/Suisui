@@ -11,7 +11,7 @@ struct CodexAccountSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            LabeledContent("Codex Account", value: model.statusLabel)
+            LabeledContent("Codex Account", value: localizedDisplay(model.statusLabel))
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Button("Check Account") {
@@ -289,11 +289,11 @@ private final class CodexAccountSettingsViewModel: ObservableObject {
 
     private func present(_ readiness: CodexAccountReadiness) {
         switch readiness {
-        case let .ready(plan): statusLabel = "Connected (\(plan.rawValue))"
+        case let .ready(plan): statusLabel = localizedDisplay("Connected (%@)", plan.rawValue)
         case .signedOut: statusLabel = "Signed out"
         case .authenticating: statusLabel = "Signing in"
         case let .usageLimited(resetAt):
-            statusLabel = resetAt.map { "Usage limit reached until \($0.formatted())" } ?? "Usage limit reached"
+            statusLabel = resetAt.map { localizedDisplay("Usage limit reached until %@", $0.formatted()) } ?? "Usage limit reached"
         case .workspaceDisabled: statusLabel = "Disabled by workspace administrator"
         case .notInstalled: statusLabel = "Codex is not installed"
         case .unsupportedVersion: statusLabel = "Codex update required"

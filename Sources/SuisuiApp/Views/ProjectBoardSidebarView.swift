@@ -1,341 +1,312 @@
-import AppKit
 import SuisuiCore
 import SwiftUI
 
+/// Only work that waits for the user is counted; every other row stays quiet.
 struct ProjectBoardSidebarCounts: Equatable {
-    let today: Int
     let inbox: Int
-    let projects: Int
-    let schedule: Int
-    let completed: Int
     let needsAttention: Int
 
-    init(
-        today: Int,
-        inbox: Int,
-        projects: Int,
-        schedule: Int,
-        completed: Int,
-        needsAttention: Int
-    ) {
-        self.today = today
-        self.inbox = inbox
-        self.projects = projects
-        self.schedule = schedule
-        self.completed = completed
-        self.needsAttention = needsAttention
-    }
-
-    func count(for itemID: ProjectBoardSidebarItemID) -> Int? {
+    func count(for itemID: ProjectBoardSidebarItemID) -> Int {
         switch itemID {
-        case .schedule: schedule
-        // Approvals live inside Work, so their count has to be visible before Work opens.
-        case .work: needsAttention
-        case .secretary, .settings: nil
+        case .inbox: inbox
+        case .pendingActions: needsAttention
+        case .secretary, .today, .schedule, .completed, .projects, .settings: 0
         }
     }
 }
 
+/// The only navigation list. A native `List` provides arrow-key movement,
+/// type-to-select and row semantics that a stack of buttons does not.
 struct ProjectBoardSidebarView: View {
-    @Binding private var route: BoardRoute
-    private let counts: ProjectBoardSidebarCounts
-    private let profileDisplayName: String
-    private let planLabel: String?
-    private let onOpenSearch: () -> Void
-    private let onAddTask: () -> Void
-    private let onBlockTime: () -> Void
+    @Binding var route: BoardRoute
+    let counts: ProjectBoardSidebarCounts
+    let projects: [ProjectBoardProject]
+    let smartLists: [SmartList]
+    /// Also the expansion state of the group that holds archived projects:
+    /// they are loaded only while that group is open.
+    let showsArchivedProjects: Bool
+    let onOpenSearch: () -> Void
+    let onAddTask: () -> Void
+    let onCreateProject: () -> Void
+    let onSetShowsArchivedProjects: (Bool) -> Void
+    let onMoveDroppedTasks: ([String], Int64) -> Bool
+    let onCreateSmartList: () -> Void
+    let onDeleteSmartList: (SmartList) -> Void
 
-    init(
-        route: Binding<BoardRoute>,
-        counts: ProjectBoardSidebarCounts,
-        profileDisplayName: String = "",
-        planLabel: String? = nil,
-        onOpenSearch: @escaping () -> Void,
-        onAddTask: @escaping () -> Void,
-        onBlockTime: @escaping () -> Void
-    ) {
-        _route = route
-        self.counts = counts
-        self.profileDisplayName = profileDisplayName
-        self.planLabel = planLabel
-        self.onOpenSearch = onOpenSearch
-        self.onAddTask = onAddTask
-        self.onBlockTime = onBlockTime
-    }
-
-    private var resolvedProfileDisplayName: String {
-        let trimmed = profileDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? localizedDisplay("Local profile") : trimmed
-    }
-
-    private var profileInitial: String {
-        let trimmed = profileDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let first = trimmed.first {
-            return String(first).uppercased()
-        }
-        return "L"
-    }
+    @AppStorage("projectBoard.sidebar.projectsExpanded") private var isProjectsExpanded = true
+    // Collapsed until used, so people who never open a smart list see one line.
+    @AppStorage("projectBoard.sidebar.smartListsExpanded") private var isSmartListsExpanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
-            HStack(spacing: 8) {
-                Image(nsImage: NSApplication.shared.applicationIconImage)
-                    .resizable()
-                    .frame(width: 28, height: 28)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .accessibilityHidden(true)
-                Text(LocalizedStringKey("Suisui"))
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
+        VStack(spacing: 0) {
+            HStack(spacing: SuisuiSpacing.sm) {
+                searchButton
+                addTaskButton
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(LocalizedStringKey("Suisui")))
+            .padding(.horizontal, SuisuiSpacing.md)
+            .padding(.vertical, SuisuiSpacing.sm)
 
-            // Search, primary destinations, and Quick Actions share one Liquid
-            // Glass sampling region. The three primary items stay outside a
-            // ScrollView so the product grouping remains visible at compact widths.
-            VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
-                Button(action: onOpenSearch) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass")
-                            .accessibilityHidden(true)
-                        Text(LocalizedStringKey("Search"))
-                        Spacer()
-                        Text(LocalizedStringKey("⌘K"))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32, alignment: .leading)
-                    .suisuiLiquidGlassControlSurface(cornerRadius: 12)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(LocalizedStringKey("Search")))
-                .accessibilityIdentifier("sidebar-open-search")
-                .accessibilityHint(Text(LocalizedStringKey("Opens the command palette.")))
-                .help(LocalizedStringKey("Opens the command palette."))
+            navigationList
 
-                VStack(alignment: .leading, spacing: 1) {
-                    ForEach(ProjectBoardSidebarPresentation.items, id: \.id) { item in
-                        sidebarRow(item)
-                    }
-                }
-                .layoutPriority(1)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(LocalizedStringKey("Quick Actions"))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-
-                    quickAction(.addTask, handler: onAddTask)
-                    quickAction(.blockTime, handler: onBlockTime)
-                }
-                .padding(SuisuiSpacing.sm)
-                .suisuiLiquidGlassControlSurface(cornerRadius: 12)
-            }
-            .suisuiLiquidGlassControlGroup(spacing: SuisuiSpacing.sm)
-
-            VStack(alignment: .leading, spacing: 1) {
-                ForEach(ProjectBoardSidebarPresentation.utilityItems, id: \.id) { item in
-                    sidebarRow(item)
-                }
-            }
-
-            Spacer(minLength: 0)
-
-            profileFooter
+            settingsButton
+                .padding(.horizontal, SuisuiSpacing.sm)
+                .padding(.vertical, SuisuiSpacing.sm)
         }
-        .padding(.horizontal, SuisuiSpacing.md)
-        .padding(.vertical, SuisuiSpacing.sm)
+        // Runs only when the route changes, so a group the user collapses stays collapsed.
+        .onChange(of: route, initial: true) { revealSelectedRow() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("project-board-sidebar")
         .accessibilityLabel(Text(LocalizedStringKey("Primary navigation")))
-        .accessibilityHint(Text(LocalizedStringKey("Navigate secretary, schedule, or work.")))
+        .accessibilityHint(Text(LocalizedStringKey("Moves between your work, projects, and smart lists.")))
     }
 
-    private var profileFooter: some View {
-        HStack(spacing: 10) {
-            Text(profileInitial)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 32, height: 32)
-                .background(Color.accentColor.opacity(0.14), in: Circle())
-                .accessibilityHidden(true)
+    private var navigationList: some View {
+        List(selection: selection) {
+            Section {
+                ForEach(ProjectBoardSidebarPresentation.items, id: \.id) { item in
+                    destinationRow(item)
+                }
+            }
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(resolvedProfileDisplayName)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                if let planLabel, !planLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text(planLabel)
-                        .font(.caption)
+            Section(isExpanded: $isProjectsExpanded) {
+                destinationRow(ProjectBoardSidebarPresentation.allProjects)
+                projectRows(projects.filter { !$0.isCompleted && !$0.isArchived })
+                DisclosureGroup(isExpanded: finishedProjectsExpansion) {
+                    projectRows(projects.filter { $0.isCompleted || $0.isArchived })
+                } label: {
+                    Text("Completed and Archived")
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
                 }
+                .accessibilityIdentifier("project-board-show-archived")
+                .accessibilityHint("Shows archived projects in the sidebar without deleting local data.")
+            } header: {
+                sectionHeader(
+                    "Projects",
+                    addLabel: "Add Project",
+                    addHint: "Creates a new local project and selects it.",
+                    addIdentifier: "project-board-add-project",
+                    onAdd: onCreateProject
+                )
             }
-            Spacer(minLength: 0)
+
+            Section(isExpanded: $isSmartListsExpanded) {
+                ForEach(smartLists) { smartListRow($0) }
+            } header: {
+                sectionHeader(
+                    "Smart Lists",
+                    addLabel: "New Smart List…",
+                    addHint: "Creates a saved filter for tasks.",
+                    addIdentifier: "sidebar-add-smart-list",
+                    onAdd: onCreateSmartList
+                )
+            }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityIdentifier("sidebar-profile")
-        .accessibilityLabel(Text(resolvedProfileDisplayName))
-        .accessibilityValue(
-            planLabel.flatMap { label in
-                let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
-                return trimmed.isEmpty ? nil : trimmed
-            } ?? ""
-        )
+        .listStyle(.sidebar)
+        .accessibilityIdentifier("project-board-sidebar-list")
+        .accessibilityLabel(Text(LocalizedStringKey("Primary navigation")))
     }
 
-    @ViewBuilder
-    private func sidebarRow(
-        _ item: ProjectBoardSidebarItemPresentation
-    ) -> some View {
-        destinationSidebarRow(item)
-    }
-
-    private func destinationSidebarRow(
-        _ item: ProjectBoardSidebarItemPresentation
-    ) -> some View {
-        let isSelected = ProjectBoardSidebarPresentation.selectedItemID(for: route) == item.id
-
-        return sidebarRowButton(
-            item,
-            isSelected: isSelected,
-            hintKey: "Opens this section."
-        )
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private func sidebarRowButton(
-        _ item: ProjectBoardSidebarItemPresentation,
-        isSelected: Bool,
-        hintKey: String
-    ) -> some View {
-        let count = counts.count(for: item.id)
-
-        return Button {
-            perform(item.behavior)
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: item.systemImage)
-                    .frame(width: 20)
+    private var searchButton: some View {
+        Button(action: onOpenSearch) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
                     .accessibilityHidden(true)
-                Text(LocalizedStringKey(item.title))
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                if let count, count > 0 {
-                    Text("\(count)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(isSelected ? Color.white.opacity(0.9) : Color.accentColor)
-                        .monospacedDigit()
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            isSelected ? Color.white.opacity(0.16) : Color.accentColor.opacity(0.12),
-                            in: Capsule()
-                        )
-                }
+                Text(LocalizedStringKey("Search"))
+                Spacer(minLength: 4)
+                Text(verbatim: "⌘K")
+                    .font(.caption)
             }
+            .foregroundStyle(.secondary)
             .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-            .foregroundStyle(isSelected ? Color.white : Color.primary)
-            .background {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isSelected ? Color.accentColor : .clear)
-            }
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .suisuiLiquidGlassControlSurface(cornerRadius: SuisuiRadius.card)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(LocalizedStringKey(item.title)))
-        .accessibilityValue(countAccessibilityValue(for: item.id))
-        .accessibilityIdentifier(accessibilityIdentifier(for: item.id))
-        .accessibilityHint(Text(LocalizedStringKey(hintKey)))
-        .help(LocalizedStringKey(hintKey))
+        .accessibilityLabel(Text(LocalizedStringKey("Search")))
+        .accessibilityIdentifier("sidebar-open-search")
+        .accessibilityHint(Text(LocalizedStringKey("Opens the command palette.")))
+        .help(LocalizedStringKey("Opens the command palette."))
     }
 
-    private func quickAction(
-        _ action: ProjectBoardSidebarQuickAction,
-        handler: @escaping () -> Void
-    ) -> some View {
-        Button(action: handler) {
-            HStack(spacing: 8) {
-                Image(systemName: action.systemImage)
-                    .frame(width: 20)
-                    .accessibilityHidden(true)
-                Text(LocalizedStringKey(action.title))
-                Spacer(minLength: 8)
-                Image(systemName: "plus")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
-                .padding(.horizontal, 8)
+    private var addTaskButton: some View {
+        Button(action: onAddTask) {
+            Image(systemName: "square.and.pencil")
+                .frame(width: 30, height: 30)
+                .suisuiLiquidGlassControlSurface(cornerRadius: SuisuiRadius.card, interactive: true)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(LocalizedStringKey("Add Task")))
+        .accessibilityIdentifier("sidebar-quick-add-task")
+        .accessibilityHint(Text(LocalizedStringKey("Opens the inline composer for a new local task.")))
+        .help(LocalizedStringKey("Add Task"))
+    }
+
+    private var settingsButton: some View {
+        let item = ProjectBoardSidebarPresentation.settings
+        let isSelected = route == item.route
+        return Button {
+            route = item.route
+        } label: {
+            Label(LocalizedStringKey(item.title), systemImage: item.systemImage)
+                .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-                .suisuiLiquidGlassControlSurface(
-                    cornerRadius: 10,
-                    interactive: true
+                .background(
+                    isSelected ? SuisuiSurface.elevatedSelection : AnyShapeStyle(.clear),
+                    in: RoundedRectangle(cornerRadius: SuisuiRadius.control, style: .continuous)
                 )
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(LocalizedStringKey(action.title)))
-        .accessibilityIdentifier(quickActionAccessibilityIdentifier(for: action))
-        .accessibilityHint(Text(LocalizedStringKey(accessibilityHintKey(for: action))))
-        .help(LocalizedStringKey(accessibilityHintKey(for: action)))
+        .accessibilityIdentifier("sidebar-action-settings")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .help(LocalizedStringKey("Opens this section."))
     }
 
-    private func perform(_ behavior: ProjectBoardSidebarItemBehavior) {
-        switch behavior {
-        case .route(let destination):
-            route = destination
+    private func sectionHeader(
+        _ title: LocalizedStringKey,
+        addLabel: LocalizedStringKey,
+        addHint: LocalizedStringKey,
+        addIdentifier: String,
+        onAdd: @escaping () -> Void
+    ) -> some View {
+        HStack {
+            Text(title)
+            Spacer(minLength: 8)
+            Button(action: onAdd) {
+                Image(systemName: "plus")
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .help(addLabel)
+            .accessibilityLabel(addLabel)
+            .accessibilityIdentifier(addIdentifier)
+            .accessibilityHint(addHint)
         }
     }
 
-    private func countAccessibilityValue(for itemID: ProjectBoardSidebarItemID) -> String {
-        guard let count = counts.count(for: itemID) else {
-            return ""
-        }
-        guard count > 0 else {
-            return switch itemID {
-            case .schedule: localizedDisplay("No scheduled items")
-            case .secretary, .work, .settings: ""
+    private func destinationRow(_ item: ProjectBoardSidebarItemPresentation) -> some View {
+        let count = counts.count(for: item.id)
+        return Label(LocalizedStringKey(item.title), systemImage: item.systemImage)
+            .badge(count)
+            .sidebarRow(item.route, selection: $route)
+            .accessibilityLabel(Text(LocalizedStringKey(item.title)))
+            .accessibilityValue(
+                count > 0
+                    ? localizedCount(count, one: "%d item needs attention", other: "%d items need attention")
+                    : ""
+            )
+            .accessibilityIdentifier(accessibilityIdentifier(for: item.id))
+            .accessibilityHint(Text(LocalizedStringKey("Opens this section.")))
+    }
+
+    private func projectRows(_ projects: [ProjectBoardProject]) -> some View {
+        ForEach(projects) { project in
+            Label {
+                Text(verbatim: project.title)
+                    .lineLimit(1)
+                    .help(project.title)
+            } icon: {
+                Image(
+                    systemName: project.isArchived
+                        ? "archivebox"
+                        : project.isCompleted ? "checkmark.circle" : "folder"
+                )
+            }
+            .sidebarRow(.project(project.id), selection: $route)
+            .accessibilityLabel(project.sidebarAccessibilityLabel)
+            .accessibilityIdentifier("project-sidebar-row-\(project.id)")
+            .dropDestination(for: String.self) { rawIDs, _ in
+                onMoveDroppedTasks(rawIDs, project.id)
             }
         }
-        if itemID == .work {
-            return localizedCount(count, one: "%d item needs attention", other: "%d items need attention")
-        }
-        return localizedCount(count, one: "%d item", other: "%d items")
     }
 
-    private func accessibilityHintKey(
-        for action: ProjectBoardSidebarQuickAction
-    ) -> String {
-        switch action {
-        case .addTask:
-            "Opens the inline composer for a new local task."
-        case .blockTime:
-            "Creates a local schedule draft without writing Calendar."
+    private func smartListRow(_ smartList: SmartList) -> some View {
+        // Fixed names stay localizable; user-authored names stay verbatim.
+        let title = smartList.isPreset ? localizedDisplay(smartList.name) : smartList.name
+        return Label {
+            Text(verbatim: title)
+                .lineLimit(1)
+        } icon: {
+            Image(systemName: "line.3.horizontal.decrease.circle")
+        }
+        .sidebarRow(.smartList(smartList.id), selection: $route)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("sidebar-smart-list-row-\(smartList.id)")
+        .contextMenu {
+            if !smartList.isPreset {
+                Button(role: .destructive) {
+                    onDeleteSmartList(smartList)
+                } label: {
+                    Label("Delete Smart List", systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    private var selection: Binding<BoardRoute?> {
+        Binding(
+            get: { ProjectBoardSidebarPresentation.selectedRoute(for: route) },
+            // Clicking empty space clears a List selection; the board always shows something.
+            set: { route = $0 ?? route }
+        )
+    }
+
+    private var finishedProjectsExpansion: Binding<Bool> {
+        Binding(get: { showsArchivedProjects }, set: onSetShowsArchivedProjects)
+    }
+
+    private func revealSelectedRow() {
+        switch route {
+        case .project(let id):
+            isProjectsExpanded = true
+            if !showsArchivedProjects, projects.contains(where: { $0.id == id && $0.isCompleted }) {
+                onSetShowsArchivedProjects(true)
+            }
+        case .primary(.projects):
+            isProjectsExpanded = true
+        case .smartList:
+            isSmartListsExpanded = true
+        case .primary, .review, .settings, .voiceCommand:
+            break
         }
     }
 
     private func accessibilityIdentifier(for itemID: ProjectBoardSidebarItemID) -> String {
         switch itemID {
         case .secretary: "sidebar-destination-secretary"
+        case .today: "sidebar-destination-today"
+        case .inbox: "sidebar-destination-inbox"
         case .schedule: "sidebar-destination-schedule"
-        case .work: "sidebar-destination-work"
+        case .pendingActions: "sidebar-destination-pending-actions"
+        case .completed: "sidebar-destination-completed"
+        case .projects: "sidebar-destination-projects"
         case .settings: "sidebar-action-settings"
         }
     }
+}
 
-    private func quickActionAccessibilityIdentifier(
-        for action: ProjectBoardSidebarQuickAction
-    ) -> String {
-        switch action {
-        case .addTask: "sidebar-quick-add-task"
-        case .blockTime: "sidebar-quick-block-time"
-        }
+private extension View {
+    /// A List row is static text to assistive technology. Making it a button
+    /// with a default action lets VoiceOver, Voice Control and UI scripts open
+    /// it directly instead of moving the table selection.
+    func sidebarRow(_ destination: BoardRoute, selection route: Binding<BoardRoute>) -> some View {
+        tag(destination)
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAddTraits(
+                ProjectBoardSidebarPresentation.selectedRoute(for: route.wrappedValue) == destination ? .isSelected : []
+            )
+            .accessibilityAction { route.wrappedValue = destination }
+    }
+}
+
+private extension ProjectBoardProject {
+    var sidebarAccessibilityLabel: String {
+        let state = localizedDisplay(isArchived ? "Archived" : isCompleted ? "Completed" : "Active")
+        return "\(title), \(state), \(localizedTaskCount(taskCount))"
     }
 }

@@ -108,12 +108,12 @@ struct SettingsPrivacyFeatureView: View {
                 .disabled(!context.canToggleLaunchAtLogin)
                 LocalizedValueLabeledContent("Login Item", value: context.launchAtLoginStatusLabel)
                 if let statusDetail = context.launchAtLoginStatusDetail {
-                    Label(statusDetail, systemImage: "info.circle")
+                    Label(localizedSettingsDisplay(statusDetail), systemImage: "info.circle")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 if let errorMessage = context.launchAtLoginErrorMessage {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle")
+                    Label(localizedSettingsDisplay(errorMessage), systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
@@ -209,13 +209,13 @@ struct SettingsPrivacyFeatureView: View {
                 .accessibilityIdentifier("settings-backup-restore")
                 .accessibilityHint("Opens a backup file and asks for confirmation before adding its items.")
                 if let backupStatusMessage = context.backupStatusMessage {
-                    Label(backupStatusMessage, systemImage: "checkmark.circle")
+                    Label(localizedSettingsDisplay(backupStatusMessage), systemImage: "checkmark.circle")
                         .font(.caption)
                         .foregroundStyle(.green)
                         .accessibilityIdentifier("settings-backup-status")
                 }
                 if let backupErrorMessage = context.backupErrorMessage {
-                    Label(backupErrorMessage, systemImage: "exclamationmark.triangle")
+                    Label(localizedSettingsDisplay(backupErrorMessage), systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundStyle(.red)
                         .accessibilityIdentifier("settings-backup-error")
@@ -233,22 +233,12 @@ struct SettingsPrivacyFeatureView: View {
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("settings-export-diagnostics-caption")
                 if let diagnosticsExportErrorMessage = context.diagnosticsExportErrorMessage {
-                    Label(diagnosticsExportErrorMessage, systemImage: "exclamationmark.triangle")
+                    Label(localizedSettingsDisplay(diagnosticsExportErrorMessage), systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundStyle(.red)
                         .accessibilityIdentifier("settings-export-diagnostics-error")
                 }
                 settingsSaveButton
-                if let errorMessage = settingsViewModel.errorMessage {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-                if let successMessage = settingsViewModel.successMessage {
-                    Label(successMessage, systemImage: "checkmark.circle")
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                }
             }
 
             // Optional measurement must not displace the established privacy controls.
@@ -283,7 +273,7 @@ struct SettingsPrivacyFeatureView: View {
                     LabeledContent("Next Check", value: diagnosticDateLabel(diagnosticsSnapshot.nextCheckAt))
                     LocalizedValueLabeledContent("Notifications", value: permissionLabel(diagnosticsSnapshot.notificationPermissionStatus))
                     if let errorMessage = diagnosticsSnapshot.errorMessage {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle")
+                        Label(localizedSettingsDisplay(errorMessage), systemImage: "exclamationmark.triangle")
                             .font(.caption)
                             .foregroundStyle(.red)
                     }

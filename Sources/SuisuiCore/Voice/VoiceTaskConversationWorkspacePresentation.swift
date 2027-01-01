@@ -83,6 +83,12 @@ public struct VoiceTaskConversationWorkspacePresentation: Equatable, Sendable {
                 ?? String(localized: "Voice conversation")
         }
 
+        /// No Project or Task is attached, so the surface is the Secretary itself
+        /// and carries the same name as its sidebar entry.
+        public var isGeneral: Bool {
+            projectName == nil && taskName == nil
+        }
+
         public var accessibilityValue: String {
             [projectName, taskName, sessionTitle]
                 .compactMap { $0 }
@@ -219,6 +225,10 @@ public struct VoiceTaskConversationWorkspacePresentation: Equatable, Sendable {
             self.pendingCount = max(0, pendingCount)
             self.unresolvedCount = max(0, unresolvedCount)
         }
+
+        public var isEmpty: Bool {
+            self == Closeout()
+        }
     }
 
     public let scope: Scope
@@ -254,6 +264,15 @@ public struct VoiceTaskConversationWorkspacePresentation: Equatable, Sendable {
         self.factCandidates = factCandidates
         self.queueHandoff = queueHandoff
         self.closeout = closeout
+    }
+
+    /// Whether the understanding panel has anything to say. An empty panel
+    /// would only push the conversation aside.
+    public var hasUnderstanding: Bool {
+        resolvedTarget != nil
+            || proposal != nil
+            || !factCandidates.isEmpty
+            || queueHandoff != nil
     }
 
     public static func make(

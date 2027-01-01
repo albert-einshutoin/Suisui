@@ -113,7 +113,7 @@ struct SettingsSyncFeatureView: View {
                                 .foregroundStyle(.secondary)
                         }
                         if let errorMessage = loadedSyncViewModel.errorMessage {
-                            Label(errorMessage, systemImage: "exclamationmark.triangle")
+                            Label(localizedSettingsDisplay(errorMessage), systemImage: "exclamationmark.triangle")
                                 .font(.caption)
                                 .foregroundStyle(.orange)
                         }
@@ -235,7 +235,7 @@ struct SettingsSyncDependencies {
 
 private extension SettingsSyncFeatureView {
     func settingsLazyLoadUnavailableHint(message: String) -> some View {
-        Label(message, systemImage: "clock")
+        Label(localizedDisplay(message), systemImage: "clock")
             .font(.caption)
             .foregroundStyle(.secondary)
             .lineLimit(2)

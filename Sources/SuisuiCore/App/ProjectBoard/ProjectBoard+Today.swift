@@ -126,13 +126,6 @@ extension ProjectBoardViewModel {
         return task
     }
 
-    /// Records a local break suggestion for the Today review surface. This is
-    /// deliberately feedback-only: it does not create a task or write to any
-    /// Calendar/Reminder provider from a recommendation card.
-    public func suggestTodayBreak() {
-        todayCommandFeedback = String(localized: "Take a short break before the next task.")
-    }
-
     public func todayRecommendationChips(
         on referenceDate: Date = Date(),
         calendar: Calendar = .current

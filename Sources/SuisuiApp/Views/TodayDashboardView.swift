@@ -10,8 +10,6 @@ enum TodayDashboardLayoutMetrics {
     static let sectionSpacing = SuisuiSpacing.lg
     static let widgetSpacing = SuisuiSpacing.md
     static let railWidgetMinHeight: CGFloat = 168
-    static let recommendationCardMinHeight: CGFloat = 102
-    static let recommendationCardStackedMinHeight: CGFloat = 72
     static let horizontalInsets: CGFloat = 18
     // 900pt windows leave 864pt after the dashboard's horizontal insets.
     static let compactRailCardsMinimumWidth: CGFloat = 864
@@ -48,10 +46,6 @@ extension View {
             }
             .shadow(color: .black.opacity(0.045), radius: 5, y: 2)
     }
-
-    func todayDashboardFillRow() -> some View {
-        frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
 }
 
 struct TodayDashboardView<CatchUpContent: View>: View {
@@ -67,17 +61,14 @@ struct TodayDashboardView<CatchUpContent: View>: View {
     let selectTodayTask: (ProjectBoardTask) -> Void
     let openInspectorForTodayRailTask: (Int64) -> Void
     let playDailyPlanningReadout: () -> Void
-    let openCatchUp: () -> Void
     /// When set, prefer this over GeometryReader width. NavigationSplitView can
     /// under-report the detail column during the first layout passes, which would
     /// otherwise keep the continuous rail stacked below the fold at 1024×676.
     let prefersContinuousRail: Bool?
     @ViewBuilder let catchUpContent: () -> CatchUpContent
-    @AccessibilityFocusState private var isReviewFocused: Bool
-    @AccessibilityFocusState private var isReviewActionsFocused: Bool
-    @State private var focusTaskPendingReplacement: Int64?
-    @State private var isWideReviewActionsExpanded = true
+    @FocusState private var isCaptureFocused: Bool
     @Environment(\.cockpitAuthoritativeContentWidth) private var authoritativeContentWidth
+
     private func makeDashboard(now: Date, calendar: Calendar, locale: Locale) -> TodayDashboardSnapshot {
         TodayDashboardSnapshotBuilder.make(
             today: snapshot,
@@ -89,8 +80,7 @@ struct TodayDashboardView<CatchUpContent: View>: View {
             calendar: calendar,
             locale: locale,
             weatherState: weatherState,
-            integrationsState: integrationsState,
-            catchUpCount: viewModel.catchUpCount
+            integrationsState: integrationsState
         )
     }
 
@@ -113,147 +103,73 @@ struct TodayDashboardView<CatchUpContent: View>: View {
             let isWide = resolvedPrefersContinuousRail(boardWidth: boardWidth)
             let presentsCompactRailCardsHorizontally = !isWide
                 && proposedWidth >= TodayDashboardLayoutMetrics.compactRailCardsMinimumWidth
-            ScrollViewReader { scrollProxy in
-                let openReview = {
-                    // These summaries come from Today planning and Catch Up,
-                    // so keep users in that workflow instead of routing to the
-                    // unrelated global Review overview.
-                    withAnimation {
-                        scrollProxy.scrollTo("today-review-actions", anchor: .top)
-                    }
-                    DispatchQueue.main.async {
-                        isReviewActionsFocused = true
-                    }
-                }
-                Group {
-                    if isWide {
-                        // Keep the rail outside the primary ScrollView so vertical
-                        // scrolling cannot let maxWidth: .infinity children clip it.
-                        // Pin the HStack to the GeometryReader proposal: recommendation
-                        // cards otherwise publish a ~1050pt ideal width that expands the
-                        // reader and clips Workload/Focus/Assistant off the visible desk.
-                        let railSpan = TodayDashboardLayoutMetrics.railMinimumWidth + 18
-                        let primaryWidth = max(
-                            boardWidth
-                                - railSpan
-                                - TodayDashboardLayoutMetrics.columnSpacing,
-                            1
-                        )
-                        // Three recommendation cards need room beside the rail; when the
-                        // primary column is too tight, stack them so none sit under the
-                        // column scroller / rail edge.
-                        let stacksRecommendations = primaryWidth < 560
-                        HStack(alignment: .top, spacing: TodayDashboardLayoutMetrics.columnSpacing) {
-                            ScrollView(.vertical) {
-                                VStack(alignment: .leading, spacing: TodayDashboardLayoutMetrics.sectionSpacing) {
-                                    TodayDashboardHeaderView(header: dashboard.header, weather: dashboard.weather)
-                                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                                    mainContent(
-                                        dashboard: dashboard,
-                                        isWide: true,
-                                        stacksRecommendations: stacksRecommendations,
-                                        openReview: openReview
-                                    )
-                                    reviewActionsCard(isWide: true)
-                                    HStack(alignment: .top, spacing: TodayDashboardLayoutMetrics.columnSpacing) {
-                                        TodayIntegrationCard(integration: dashboard.integrations.calendar)
-                                            .todayDashboardFillRow()
-                                        TodayIntegrationCard(integration: dashboard.integrations.slack)
-                                            .todayDashboardFillRow()
-                                    }
-                                }
+            Group {
+                if isWide {
+                    // Keep the rail outside the primary ScrollView so vertical
+                    // scrolling cannot let maxWidth: .infinity children clip it.
+                    // Pin the HStack to the GeometryReader proposal so a wide
+                    // ideal width cannot push the rail off the visible desk.
+                    let railSpan = TodayDashboardLayoutMetrics.railMinimumWidth + 18
+                    let primaryWidth = max(
+                        boardWidth
+                            - railSpan
+                            - TodayDashboardLayoutMetrics.columnSpacing,
+                        1
+                    )
+                    HStack(alignment: .top, spacing: TodayDashboardLayoutMetrics.columnSpacing) {
+                        ScrollView(.vertical) {
+                            mainContent(dashboard: dashboard)
                                 .padding(.leading, 18)
                                 .padding(.trailing, 8)
                                 .padding(.vertical, 18)
                                 .frame(width: max(primaryWidth - 8, 1), alignment: .topLeading)
-                            }
-                            .scrollIndicators(.never)
-                            .frame(width: primaryWidth, alignment: .topLeading)
-                            .clipped()
+                        }
+                        .scrollIndicators(.never)
+                        .frame(width: primaryWidth, alignment: .topLeading)
+                        .clipped()
 
-                            ScrollView(.vertical) {
-                                rail(
-                                    dashboard: dashboard,
-                                    presentsCardsHorizontally: false,
-                                    showsSecondaryIntegrations: false,
-                                    availableWidth: TodayDashboardLayoutMetrics.railMinimumWidth
-                                )
+                        ScrollView(.vertical) {
+                            TodayDashboardRailView(dashboard: dashboard, presentsCardsHorizontally: false)
                                 .padding(.trailing, 18)
                                 .padding(.vertical, 18)
                                 .frame(
                                     width: TodayDashboardLayoutMetrics.railMinimumWidth,
                                     alignment: .topLeading
                                 )
-                            }
-                            .scrollIndicators(.never)
-                            .cockpitSplitSecondaryRail(width: railSpan)
                         }
-                        .frame(
-                            width: boardWidth,
-                            height: proxy.size.height,
-                            alignment: .topLeading
-                        )
-                        .clipped()
-                        .accessibilityElement(children: .contain)
-                        .accessibilityIdentifier("today-wide-board")
-                    } else {
-                        ScrollView(.vertical) {
-                            VStack(alignment: .leading, spacing: TodayDashboardLayoutMetrics.sectionSpacing) {
-                                TodayDashboardHeaderView(header: dashboard.header, weather: dashboard.weather)
-                                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                                mainContent(dashboard: dashboard, isWide: false, stacksRecommendations: true, openReview: openReview)
-                                reviewActionsCard(isWide: false)
-                                rail(
-                                    dashboard: dashboard,
-                                    presentsCardsHorizontally: presentsCompactRailCardsHorizontally,
-                                    showsSecondaryIntegrations: false,
-                                    availableWidth: max(boardWidth - (TodayDashboardLayoutMetrics.horizontalInsets * 2), 1)
-                                )
-                                .frame(maxWidth: .infinity, alignment: .topLeading)
-                                HStack(alignment: .top, spacing: TodayDashboardLayoutMetrics.columnSpacing) {
-                                    TodayIntegrationCard(integration: dashboard.integrations.calendar)
-                                        .todayDashboardFillRow()
-                                    TodayIntegrationCard(integration: dashboard.integrations.slack)
-                                        .todayDashboardFillRow()
-                                }
-                            }
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 18)
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                        }
-                        .frame(width: boardWidth, alignment: .topLeading)
-                        .frame(maxHeight: .infinity, alignment: .topLeading)
-                        .clipped()
-                        .accessibilityElement(children: .contain)
-                        .accessibilityIdentifier("today-compact-board")
+                        .scrollIndicators(.never)
+                        .cockpitSplitSecondaryRail(width: railSpan)
                     }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("today-briefing-panel")
-                .accessibilityLabel("Today briefing")
-            }
-            .alert(
-                "Replace active Focus?",
-                isPresented: Binding(
-                    get: { focusTaskPendingReplacement != nil },
-                    set: { isPresented in
-                        if !isPresented {
-                            focusTaskPendingReplacement = nil
+                    .frame(
+                        width: boardWidth,
+                        height: proxy.size.height,
+                        alignment: .topLeading
+                    )
+                    .clipped()
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("today-wide-board")
+                } else {
+                    ScrollView(.vertical) {
+                        VStack(alignment: .leading, spacing: TodayDashboardLayoutMetrics.sectionSpacing) {
+                            mainContent(dashboard: dashboard)
+                            TodayDashboardRailView(
+                                dashboard: dashboard,
+                                presentsCardsHorizontally: presentsCompactRailCardsHorizontally
+                            )
                         }
+                        .padding(TodayDashboardLayoutMetrics.horizontalInsets)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
-                )
-            ) {
-                Button("Replace", role: .destructive) {
-                    guard let taskID = focusTaskPendingReplacement else { return }
-                    _ = viewModel.startFocusSession(taskID: taskID, replaceExisting: true)
-                    focusTaskPendingReplacement = nil
+                    .frame(width: boardWidth, alignment: .topLeading)
+                    .frame(maxHeight: .infinity, alignment: .topLeading)
+                    .clipped()
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("today-compact-board")
                 }
-                Button("Cancel", role: .cancel) {
-                    focusTaskPendingReplacement = nil
-                }
-            } message: {
-                Text("Starting a new Focus ends the active local session. It does not change task status or Calendar.")
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("today-briefing-panel")
+            .accessibilityLabel("Today briefing")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -268,136 +184,54 @@ struct TodayDashboardView<CatchUpContent: View>: View {
         return TodayDashboardLayoutMetrics.prefersContinuousRail(boardWidth: boardWidth)
     }
 
-    private func mainContent(
-        dashboard: TodayDashboardSnapshot,
-        isWide: Bool,
-        stacksRecommendations: Bool,
-        openReview: @escaping () -> Void
-    ) -> some View {
-        VStack(alignment: .leading, spacing: SuisuiSpacing.lg) {
-            TodayDashboardRecommendationCards(
-                recommendations: dashboard.recommendations,
-                onAction: performRecommendationAction,
-                stacksVertically: stacksRecommendations
+    /// Top to bottom this is the order of a visit: what to do now, capture what
+    /// just came up, clear what slipped, then the full list and the plan.
+    private func mainContent(dashboard: TodayDashboardSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: TodayDashboardLayoutMetrics.sectionSpacing) {
+            TodayDashboardHeaderView(
+                header: dashboard.header,
+                weather: dashboard.weather,
+                overdueCount: snapshot.plan.overdueCount
             )
-            // Keep Needs Review above the long task list so the first viewport
-            // still surfaces catch-up pressure when the continuous rail is beside.
-            TodayDashboardReviewCard(
-                review: dashboard.review,
-                externalActivity: dashboard.externalActivity,
-                openReview: openReview
-            )
-            .accessibilityFocused($isReviewFocused)
-            taskList(dashboard: dashboard, isWide: isWide)
-            TodayDashboardWeeklyScheduleCard(schedule: dashboard.weeklySchedule)
-        }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-    }
-
-    private func taskList(dashboard: TodayDashboardSnapshot, isWide: Bool) -> some View {
-        TodayDashboardTaskListView(
-            tasks: snapshot.plan.tasks,
-            rows: dashboard.tasks,
-            selectedTaskID: viewModel.selectedTaskID,
-            isWide: isWide,
-            toggleCompletion: viewModel.toggleTaskCompletion,
-            selectTask: selectTodayTask,
-            addTask: {
-                commandTitle = String(localized: "New task: ")
-                isReviewFocused = true
-            }
-        )
-    }
-
-    private func reviewActionsCard(isWide: Bool) -> some View {
-        Group {
-            if isWide {
-                DisclosureGroup(isExpanded: $isWideReviewActionsExpanded) {
-                    reviewActionsContent
-                } label: {
-                    Label("Planning & commands", systemImage: "checklist")
-                        .font(SuisuiTypography.sectionTitle)
-                }
-            } else {
-                VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
-                    Label("Review actions", systemImage: "checklist")
-                        .font(SuisuiTypography.sectionTitle)
-                    reviewActionsContent
-                }
-            }
-        }
-        .todayDashboardCard()
-        .id("today-review-actions")
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("today-review-actions")
-        .accessibilityFocused($isReviewActionsFocused)
-    }
-
-    private var reviewActionsContent: some View {
-        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
-            TodayCommandPanel(
-                commandTitle: $commandTitle,
-                plan: snapshot.plan,
+            TodayNextActionCard(
+                context: snapshot.assistantContext,
+                tasks: snapshot.plan.tasks,
                 recommendationChips: snapshot.recommendationChips,
                 viewModel: viewModel,
+                session: viewModel.focusSession,
+                openInspector: openInspectorForTodayRailTask,
+                captureTask: { draft in
+                    if let draft {
+                        commandTitle = draft
+                    }
+                    isCaptureFocused = true
+                }
+            )
+            TodayCaptureBar(
+                commandTitle: $commandTitle,
+                isFocused: $isCaptureFocused,
+                viewModel: viewModel
+            )
+            catchUpContent()
+            if !dashboard.externalActivity.rows.isEmpty {
+                TodayExternalActivityCard(externalActivity: dashboard.externalActivity)
+            }
+            TodayDashboardTaskListView(
+                tasks: snapshot.plan.tasks,
+                rows: dashboard.tasks,
+                selectedTaskID: viewModel.selectedTaskID,
+                showsCompletedTasks: viewModel.showsCompletedWorkflowTasks,
+                setShowsCompletedTasks: viewModel.setShowsCompletedWorkflowTasks,
+                toggleCompletion: viewModel.toggleTaskCompletion,
+                selectTask: selectTodayTask
+            )
+            TodayPlanningSection(
+                plan: snapshot.plan,
                 dailyPlanningReview: viewModel.dailyPlanningReview ?? snapshot.dailyPlanningReviewPreview,
+                viewModel: viewModel,
                 playDailyPlanningReadout: playDailyPlanningReadout
             )
-            TodaySuggestionPanel(plan: snapshot.plan, viewModel: viewModel)
-            catchUpContent()
         }
-    }
-
-    private func performRecommendationAction(_ recommendation: TodayRecommendation) {
-        guard let taskID = recommendation.taskID else {
-            switch recommendation.action {
-            case .addTask:
-                commandTitle = String(localized: "New task: ")
-                isReviewFocused = true
-            case .openCatchUp:
-                openCatchUp()
-            case .suggestBreak:
-                viewModel.suggestBreak()
-                isReviewFocused = true
-            case .startFocus, .selectTask, .openReview, .prepareScheduleDraft:
-                break
-            }
-            return
-        }
-        switch recommendation.action {
-        case .startFocus:
-            if case .failure(.requiresReplacement) = viewModel.startFocusSession(taskID: taskID) {
-                focusTaskPendingReplacement = taskID
-            }
-        case .selectTask:
-            viewModel.selectTask(id: taskID)
-        case .openReview:
-            viewModel.selectTask(id: taskID)
-            DispatchQueue.main.async {
-                isReviewFocused = true
-            }
-        case .prepareScheduleDraft:
-            _ = viewModel.addUnscheduledTaskToScheduleDraft(taskID: taskID)
-        case .addTask, .openCatchUp, .suggestBreak:
-            break
-        }
-    }
-
-    private func rail(
-        dashboard: TodayDashboardSnapshot,
-        presentsCardsHorizontally: Bool,
-        showsSecondaryIntegrations: Bool,
-        availableWidth: CGFloat
-    ) -> some View {
-        TodayDashboardRailView(
-            dashboard: dashboard,
-            assistantContext: snapshot.assistantContext,
-            viewModel: viewModel,
-            commandTitle: $commandTitle,
-            openInspector: openInspectorForTodayRailTask,
-            presentsCardsHorizontally: presentsCardsHorizontally,
-            showsSecondaryIntegrations: showsSecondaryIntegrations,
-            availableWidth: availableWidth
-        )
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }

@@ -111,12 +111,11 @@ public enum SuisuiHarnessTodayCockpitOperation: String, Codable, CaseIterable, E
         switch self {
         case .openToday:
             [
-                "work-destination-today",
+                "sidebar-destination-today",
                 "today-workflow"
             ]
         case .captureCommand:
             [
-                "today-primary-action",
                 "today-briefing-panel",
                 "today-command-capture-field"
             ]
@@ -130,13 +129,11 @@ public enum SuisuiHarnessTodayCockpitOperation: String, Codable, CaseIterable, E
             ]
         case .localFocusAndPlanning:
             [
-                "today-primary-action",
-                "today-flow-strip"
+                "today-primary-action"
             ]
         case .railContext:
             [
-                "today-assistant-rail",
-                "today-rail-next-action",
+                "today-plan-summary",
                 "today-rail-task-detail"
             ]
         case .railActions:

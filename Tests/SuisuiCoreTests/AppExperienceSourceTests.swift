@@ -81,130 +81,90 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(source.contains("case board"))
     }
 
-    func testProjectBoardSidebarMatchesSecretaryScheduleWorkStructure() throws {
+    func testProjectBoardSidebarIsOneFlatNativeList() throws {
         let sidebarSource = try readPackageFile(
             "Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift"
         )
-        let requiredMarkers = [
-            "sidebar-destination-secretary",
-            "sidebar-destination-schedule",
-            "sidebar-destination-work",
-            "sidebar-action-settings",
-        ]
 
-        for marker in requiredMarkers {
-            XCTAssertEqual(
-                sidebarSource.components(separatedBy: marker).count - 1,
-                1,
-                "Expected exactly one top-level marker for \(marker)"
-            )
+        // One list, no second navigation column and no launcher section.
+        XCTAssertEqual(sidebarSource.components(separatedBy: "List(selection: selection)").count - 1, 1)
+        XCTAssertTrue(sidebarSource.contains(".listStyle(.sidebar)"))
+        XCTAssertTrue(sidebarSource.contains("ForEach(ProjectBoardSidebarPresentation.items, id: \\.id)"))
+        XCTAssertTrue(sidebarSource.contains("destinationRow(ProjectBoardSidebarPresentation.allProjects)"))
+        for itemID in ProjectBoardSidebarItemID.allCases {
+            let marker = switch itemID {
+            case .secretary: "sidebar-destination-secretary"
+            case .today: "sidebar-destination-today"
+            case .inbox: "sidebar-destination-inbox"
+            case .schedule: "sidebar-destination-schedule"
+            case .pendingActions: "sidebar-destination-pending-actions"
+            case .completed: "sidebar-destination-completed"
+            case .projects: "sidebar-destination-projects"
+            case .settings: "sidebar-action-settings"
+            }
+            XCTAssertTrue(sidebarSource.contains("case .\(itemID.rawValue): \"\(marker)\""), marker)
         }
-        let markerRanges = try requiredMarkers.map { marker in
-            try XCTUnwrap(sidebarSource.range(of: marker))
+        XCTAssertFalse(sidebarSource.contains("sidebar-destination-work"))
+
+        // Search and capture sit above the list; settings stays below it.
+        let search = try XCTUnwrap(sidebarSource.range(of: "                searchButton\n"))
+        let addTask = try XCTUnwrap(sidebarSource.range(of: "                addTaskButton\n"))
+        let list = try XCTUnwrap(sidebarSource.range(of: "            navigationList\n"))
+        let settings = try XCTUnwrap(sidebarSource.range(of: "            settingsButton\n"))
+        XCTAssertLessThan(search.lowerBound, addTask.lowerBound)
+        XCTAssertLessThan(addTask.lowerBound, list.lowerBound)
+        XCTAssertLessThan(list.lowerBound, settings.lowerBound)
+        for marker in ["sidebar-open-search", "sidebar-quick-add-task"] {
+            XCTAssertEqual(sidebarSource.components(separatedBy: marker).count - 1, 1, marker)
         }
-        for (leading, trailing) in zip(markerRanges, markerRanges.dropFirst()) {
-            XCTAssertLessThan(leading.lowerBound, trailing.lowerBound)
+
+        // Each action has one home: voice in Secretary, planning in Schedule,
+        // import in the toolbar menu.
+        for retired in [
+            "sidebar-quick-add-by-voice",
+            "sidebar-quick-block-time",
+            "sidebar-quick-import-tasks",
+            "sidebar-profile",
+            "sidebar-destination-review",
+        ] {
+            XCTAssertFalse(sidebarSource.contains(retired), retired)
         }
-
-        let searchStart = try XCTUnwrap(sidebarSource.range(of: "Button(action: onOpenSearch)"))
-        let searchEnd = try XCTUnwrap(
-            sidebarSource.range(
-                of: "VStack(alignment: .leading, spacing: 1) {",
-                range: searchStart.lowerBound..<sidebarSource.endIndex
-            )
-        )
-        let searchButton = String(sidebarSource[searchStart.lowerBound..<searchEnd.lowerBound])
-        XCTAssertTrue(searchButton.contains(".padding(.horizontal, 10)"))
-        XCTAssertTrue(
-            searchButton.contains(
-                ".frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32, alignment: .leading)"
-            )
-        )
-        XCTAssertTrue(
-            searchButton.contains(
-                ".suisuiLiquidGlassControlSurface(cornerRadius: 12)"
-            )
-        )
-        XCTAssertTrue(searchButton.contains(".contentShape(Rectangle())"))
-        XCTAssertFalse(sidebarSource.contains("ScrollView {"))
-        XCTAssertTrue(sidebarSource.contains("sidebar-destination-secretary"))
-        XCTAssertTrue(sidebarSource.contains("sidebar-destination-work"))
-        XCTAssertTrue(sidebarSource.contains("sidebar-action-settings"))
-        XCTAssertTrue(sidebarSource.contains(".layoutPriority(1)"))
-
-        let quickActionStart = try XCTUnwrap(sidebarSource.range(of: "private func quickAction("))
-        let quickActionEnd = try XCTUnwrap(
-            sidebarSource.range(
-                of: "private func perform",
-                range: quickActionStart.lowerBound..<sidebarSource.endIndex
-            )
-        )
-        let quickAction = String(sidebarSource[quickActionStart.lowerBound..<quickActionEnd.lowerBound])
-        XCTAssertTrue(quickAction.contains(".contentShape(Rectangle())"))
-
-        XCTAssertTrue(sidebarSource.contains("NSApplication.shared.applicationIconImage"))
-        XCTAssertTrue(
-            FileManager.default.fileExists(
-                atPath: packageRoot()
-                    .appendingPathComponent("packaging/Suisui-AppIcon-1024.png")
-                    .path
-            )
-        )
-        XCTAssertTrue(sidebarSource.contains("sidebar-open-search"))
-        XCTAssertTrue(sidebarSource.contains("sidebar-quick-add-task"))
-        // Secretary and Utilities already own these; the sidebar must not repeat them.
-        XCTAssertFalse(sidebarSource.contains("sidebar-quick-add-by-voice"))
-        XCTAssertTrue(sidebarSource.contains("sidebar-quick-block-time"))
-        XCTAssertFalse(sidebarSource.contains("sidebar-quick-import-tasks"))
-        XCTAssertTrue(sidebarSource.contains("sidebar-profile"))
-        XCTAssertFalse(sidebarSource.contains("sidebar-destination-review"))
     }
 
-    func testProjectBoardSidebarButtonsPreserveNativeAccessibilityActions() throws {
+    func testProjectBoardSidebarControlsKeepAnAccessibilityPressAction() throws {
         let sidebarSource = try readPackageFile(
             "Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift"
         )
-
-        let searchStart = try XCTUnwrap(sidebarSource.range(of: "Button(action: onOpenSearch)"))
-        let searchEnd = try XCTUnwrap(
-            sidebarSource.range(
-                of: "VStack(alignment: .leading, spacing: 1) {",
-                range: searchStart.lowerBound..<sidebarSource.endIndex
-            )
-        )
-        let sidebarRowStart = try XCTUnwrap(
-            sidebarSource.range(of: "private func sidebarRowButton(")
-        )
-        let sidebarRowEnd = try XCTUnwrap(
-            sidebarSource.range(
-                of: "private func quickAction(",
-                range: sidebarRowStart.lowerBound..<sidebarSource.endIndex
-            )
-        )
-        let quickActionStart = sidebarRowEnd
-        let quickActionEnd = try XCTUnwrap(
-            sidebarSource.range(
-                of: "private func perform",
-                range: quickActionStart.lowerBound..<sidebarSource.endIndex
-            )
-        )
-
-        let buttonBlocks = [
-            String(sidebarSource[searchStart.lowerBound..<searchEnd.lowerBound]),
-            String(sidebarSource[sidebarRowStart.lowerBound..<sidebarRowEnd.lowerBound]),
-            String(sidebarSource[quickActionStart.lowerBound..<quickActionEnd.lowerBound]),
+        let buttonBlocks = try [
+            sourceBlock(in: sidebarSource, from: "private var searchButton", to: "private var addTaskButton"),
+            sourceBlock(in: sidebarSource, from: "private var addTaskButton", to: "private var settingsButton"),
+            sourceBlock(in: sidebarSource, from: "private var settingsButton", to: "private func sectionHeader("),
+            sourceBlock(in: sidebarSource, from: "private func sectionHeader(", to: "private func destinationRow("),
         ]
         for block in buttonBlocks {
             XCTAssertTrue(block.contains("Button"))
-            XCTAssertTrue(block.contains(".accessibilityHidden(true)"))
-            XCTAssertTrue(block.contains(".accessibilityLabel("))
+            XCTAssertTrue(block.contains(".accessibilityIdentifier("))
             XCTAssertTrue(block.contains(".contentShape(Rectangle())"))
             XCTAssertFalse(
                 block.contains(".accessibilityElement(children: .ignore)"),
                 "Replacing a native Button AX element removes its AXPress action"
             )
         }
-        XCTAssertFalse(sidebarSource.contains(".accessibilityAddTraits(.isButton)"))
+
+        // A List row has no press action of its own, so the shared row modifier adds one.
+        let row = try sourceBlock(
+            in: sidebarSource,
+            from: "func sidebarRow(_ destination: BoardRoute",
+            to: "private extension ProjectBoardProject"
+        )
+        XCTAssertTrue(row.contains("tag(destination)"))
+        XCTAssertTrue(row.contains(".accessibilityAddTraits(.isButton)"))
+        XCTAssertTrue(row.contains(".accessibilityAction { route.wrappedValue = destination }"))
+        XCTAssertEqual(
+            sidebarSource.components(separatedBy: ".sidebarRow(").count - 1,
+            3,
+            "Destinations, projects and smart lists must all use the pressable row"
+        )
     }
 
     func testProjectBoardConnectsSidebarCountsAndActionsToProductBehavior() throws {
@@ -215,20 +175,15 @@ final class AppExperienceSourceTests: XCTestCase {
             "Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift"
         )
 
-        XCTAssertTrue(boardSource.contains("today: sidebarMetrics.todayCount"))
-        XCTAssertTrue(boardSource.contains("inbox: sidebarMetrics.inboxCount"))
-        XCTAssertTrue(boardSource.contains("projects: sidebarMetrics.projectsCount"))
-        XCTAssertTrue(boardSource.contains("schedule: sidebarMetrics.scheduleCount"))
-        XCTAssertTrue(boardSource.contains("completed: sidebarMetrics.doneCount"))
+        XCTAssertTrue(boardSource.contains("inbox: viewModel.derivedReadModels.sidebarMetrics.inboxCount"))
+        XCTAssertTrue(boardSource.contains("needsAttention: viewModel.assistantQueueSnapshot.needsAttentionCount"))
+        // Only work that waits for the user is counted.
+        XCTAssertTrue(sidebarSource.contains("case .secretary, .today, .schedule, .completed, .projects, .settings: 0"))
         XCTAssertTrue(boardSource.contains("onOpenSearch: { isCommandPaletteVisible = true }"))
         XCTAssertTrue(boardSource.contains("onAddTask: beginInboxQuickAddFromSidebar"))
-        XCTAssertTrue(boardSource.contains("onBlockTime: prepareScheduleDraftFromSidebar"))
         XCTAssertTrue(boardSource.contains("onImportTasks: { isImportingTaskInterop = true }"))
-        XCTAssertTrue(boardSource.contains("private func prepareScheduleDraftFromSidebar()"))
+        XCTAssertFalse(boardSource.contains("prepareScheduleDraftFromSidebar"))
         XCTAssertFalse(sidebarSource.contains("review: Int?"))
-        XCTAssertFalse(
-            boardSource.contains("review: viewModel.assistantQueueSnapshot.needsAttentionCount")
-        )
         XCTAssertFalse(sidebarSource.contains("@escaping () -> Void = {}"))
     }
 
@@ -244,18 +199,20 @@ final class AppExperienceSourceTests: XCTestCase {
             "Welcome to Suisui": "Welcome to Suisui",
             "Secretary": "Secretary",
             "Schedule": "Schedule",
-            "Work": "Work",
+            "Today": "Today",
+            "Inbox": "Inbox",
+            "Pending Actions": "Pending Actions",
+            "All Projects": "All Projects",
+            "Completed and Archived": "Completed and Archived",
             "Primary navigation": "Primary navigation",
             "Add Task": "Add Task",
-            "Quick Actions": "Quick Actions",
             "Search": "Search",
             "Completed": "Completed",
-            "Block Time": "Block Time",
-            "Navigate secretary, schedule, or work.": "Navigate secretary, schedule, or work.",
+            "Moves between your work, projects, and smart lists.":
+                "Moves between your work, projects, and smart lists.",
             "Opens the command palette.": "Opens the command palette.",
             "Creates a local schedule draft without writing Calendar.":
                 "Creates a local schedule draft without writing Calendar.",
-            "No scheduled items": "No scheduled items",
             "Opens this section.": "Opens this section.",
         ]
         let expectedJapanese = [
@@ -263,19 +220,20 @@ final class AppExperienceSourceTests: XCTestCase {
             "Welcome to Suisui": "Suisuiへようこそ",
             "Secretary": "秘書",
             "Schedule": "スケジュール",
-            "Work": "仕事",
+            "Today": "今日",
+            "Inbox": "受信箱",
+            "Pending Actions": "確認待ち",
+            "All Projects": "すべてのプロジェクト",
+            "Completed and Archived": "完了・アーカイブ済み",
             "Primary navigation": "メインナビゲーション",
             "Add Task": "タスクを追加",
-            "Quick Actions": "クイックアクション",
             "Search": "検索",
             "Completed": "完了",
-            "Block Time": "時間をブロック",
-            "Navigate secretary, schedule, or work.":
-                "秘書・予定・仕事へ移動します。",
+            "Moves between your work, projects, and smart lists.":
+                "作業、プロジェクト、スマートリストを移動します。",
             "Opens the command palette.": "コマンドパレットを開きます。",
             "Creates a local schedule draft without writing Calendar.":
                 "カレンダーへ書き込まず、ローカルのスケジュール下書きを作成します。",
-            "No scheduled items": "予定項目はありません",
             "Opens this section.": "このセクションを開きます。",
         ]
 
@@ -301,66 +259,21 @@ final class AppExperienceSourceTests: XCTestCase {
         let sidebar = try readPackageFile(
             "Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift"
         )
-        let brand = try sourceBlock(
-            in: sidebar,
-            from: "HStack(spacing: 8) {\n                Image(nsImage:",
-            to: "Button(action: onOpenSearch)"
-        )
         let search = try sourceBlock(
             in: sidebar,
-            from: "Button(action: onOpenSearch)",
-            to: "VStack(alignment: .leading, spacing: 1) {"
-        )
-        let root = try sourceBlock(
-            in: sidebar,
-            from: ".accessibilityIdentifier(\"project-board-sidebar\")",
-            to: "private func sidebarRow("
+            from: "private var searchButton",
+            to: "private var addTaskButton"
         )
         let destinationRow = try sourceBlock(
             in: sidebar,
-            from: "private func destinationSidebarRow(",
-            to: "private func sidebarRowButton("
-        )
-        let sidebarRow = try sourceBlock(
-            in: sidebar,
-            from: "private func sidebarRowButton(",
-            to: "private func quickAction("
-        )
-        let quickAction = try sourceBlock(
-            in: sidebar,
-            from: "private func quickAction(",
-            to: "private func perform"
-        )
-        let countValue = try sourceBlock(
-            in: sidebar,
-            from: "private func countAccessibilityValue(",
-            to: "private func accessibilityHintKey("
-        )
-        let brandText = try sourceBlock(
-            in: brand,
-            from: "Text(LocalizedStringKey(\"Suisui\"))",
-            to: ".accessibilityElement(children: .ignore)"
+            from: "private func destinationRow(",
+            to: "private func projectRows("
         )
         let searchText = try sourceBlock(
             in: search,
             from: "Text(LocalizedStringKey(\"Search\"))",
-            to: "Spacer()"
+            to: "Spacer("
         )
-        let sidebarRowText = try sourceBlock(
-            in: sidebarRow,
-            from: "Text(LocalizedStringKey(item.title))",
-            to: "Spacer(minLength: 8)"
-        )
-        let quickActionText = try sourceBlock(
-            in: quickAction,
-            from: "Text(LocalizedStringKey(action.title))",
-            to: "Spacer(minLength: 8)"
-        )
-
-        XCTAssertTrue(brand.contains("NSApplication.shared.applicationIconImage"))
-        XCTAssertTrue(brand.contains(".accessibilityHidden(true)"))
-        XCTAssertFalse(brandText.contains(".accessibilityHidden(true)"))
-        XCTAssertTrue(brandText.contains(".foregroundStyle(Color.accentColor)"))
 
         XCTAssertTrue(search.contains("Image(systemName: \"magnifyingglass\")"))
         XCTAssertTrue(search.contains(".accessibilityHidden(true)"))
@@ -373,66 +286,20 @@ final class AppExperienceSourceTests: XCTestCase {
         )
         XCTAssertTrue(search.contains(".help(LocalizedStringKey(\"Opens the command palette.\"))"))
 
-        XCTAssertTrue(root.contains(".accessibilityLabel(Text(LocalizedStringKey(\"Primary navigation\")))"))
-        XCTAssertTrue(
-            root.contains(
-                ".accessibilityHint(Text(LocalizedStringKey(\"Navigate secretary, schedule, or work.\")))"
-            )
-        )
-
-        XCTAssertTrue(destinationRow.contains(".accessibilityAddTraits(isSelected ? .isSelected : [])"))
-        XCTAssertTrue(
-            destinationRow.contains(
-                "hintKey: \"Opens this section.\""
-            )
-        )
-        XCTAssertEqual(sidebar.components(separatedBy: "\"Opens this section.\"").count - 1, 1)
-        XCTAssertFalse(destinationRow.contains("Navigate secretary, schedule, or work."))
-        XCTAssertTrue(sidebar.contains("case .route(let destination):"))
-        XCTAssertTrue(sidebar.contains("route = destination"))
-        XCTAssertFalse(sidebar.contains("preconditionFailure"))
-        XCTAssertFalse(sidebarRow.contains(".accessibilityAddTraits"))
-        XCTAssertEqual(sidebar.components(separatedBy: ".accessibilityAddTraits").count - 1, 1)
-
-        XCTAssertTrue(sidebarRow.contains("Image(systemName: item.systemImage)"))
-        XCTAssertTrue(sidebarRow.contains(".accessibilityHidden(true)"))
-        XCTAssertFalse(sidebarRowText.contains(".accessibilityHidden(true)"))
-        XCTAssertTrue(sidebarRow.contains(".accessibilityLabel(Text(LocalizedStringKey(item.title)))"))
-        XCTAssertTrue(sidebarRow.contains(".accessibilityValue(countAccessibilityValue(for: item.id))"))
-        XCTAssertTrue(sidebarRow.contains(".accessibilityIdentifier(accessibilityIdentifier(for: item.id))"))
-        XCTAssertTrue(sidebarRow.contains(".accessibilityHint(Text(LocalizedStringKey(hintKey)))"))
-        XCTAssertTrue(sidebarRow.contains(".help(LocalizedStringKey(hintKey))"))
-        XCTAssertTrue(sidebarRow.contains(".foregroundStyle(isSelected ? Color.white : Color.primary)"))
-        XCTAssertTrue(sidebarRow.contains(".fill(isSelected ? Color.accentColor : .clear)"))
-
-        XCTAssertTrue(quickAction.contains("Image(systemName: action.systemImage)"))
-        XCTAssertTrue(quickAction.contains("Image(systemName: \"plus\")"))
-        XCTAssertTrue(quickAction.contains(".accessibilityHidden(true)"))
-        XCTAssertFalse(quickActionText.contains(".accessibilityHidden(true)"))
-        XCTAssertFalse(quickAction.contains(".accessibilityElement(children: .ignore)"))
-        XCTAssertTrue(quickAction.contains(".accessibilityLabel(Text(LocalizedStringKey(action.title)))"))
-        XCTAssertTrue(
-            quickAction.contains(
-                ".accessibilityHint(Text(LocalizedStringKey(accessibilityHintKey(for: action))))"
-            )
-        )
-        XCTAssertTrue(quickAction.contains(".help(LocalizedStringKey(accessibilityHintKey(for: action)))"))
-        XCTAssertFalse(quickAction.contains(".accessibilityAddTraits"))
-        XCTAssertTrue(sidebar.contains("Text(LocalizedStringKey(\"Quick Actions\"))"))
-        XCTAssertTrue(sidebar.contains(".suisuiLiquidGlassControlSurface(cornerRadius: 12)"))
-
+        XCTAssertTrue(sidebar.contains(".accessibilityLabel(Text(LocalizedStringKey(\"Primary navigation\")))"))
         XCTAssertTrue(
             sidebar.contains(
-                "case .blockTime:\n            \"Creates a local schedule draft without writing Calendar.\""
+                ".accessibilityHint(Text(LocalizedStringKey(\"Moves between your work, projects, and smart lists.\")))"
             )
         )
-        for mapping in [
-            "case .schedule: localizedDisplay(\"No scheduled items\")",
-        ] {
-            XCTAssertTrue(countValue.contains(mapping), "Missing zero-count mapping: \(mapping)")
-        }
+
+        XCTAssertTrue(destinationRow.contains(".accessibilityLabel(Text(LocalizedStringKey(item.title)))"))
+        XCTAssertTrue(destinationRow.contains(".accessibilityIdentifier(accessibilityIdentifier(for: item.id))"))
+        XCTAssertTrue(destinationRow.contains(".accessibilityHint(Text(LocalizedStringKey(\"Opens this section.\")))"))
         XCTAssertTrue(
-            countValue.contains("localizedCount(count, one: \"%d item\", other: \"%d items\")")
+            destinationRow.contains(
+                "localizedCount(count, one: \"%d item needs attention\", other: \"%d items need attention\")"
+            )
         )
     }
 
@@ -560,36 +427,6 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertLessThan(focusRequest.lowerBound, navigation.lowerBound)
     }
 
-    func testSidebarBlockTimeOnlyPreparesALocalScheduleDraft() throws {
-        let boardSource = try readPackageFile(
-            "Sources/SuisuiApp/Views/ProjectBoardView.swift"
-        )
-        let start = try XCTUnwrap(
-            boardSource.range(of: "private func prepareScheduleDraftFromSidebar()")
-        )
-        let end = try XCTUnwrap(
-            boardSource.range(
-                of: "private func ",
-                range: start.upperBound..<boardSource.endIndex
-            )
-        )
-        let helper = String(boardSource[start.lowerBound..<end.lowerBound])
-
-        XCTAssertTrue(helper.contains("navigateWithinScene(to: .review(.schedule))"))
-        XCTAssertTrue(
-            helper.contains(
-                "viewModel.prepareScheduleDraft(on: VisualEvidenceRuntimeContext.referenceDate())"
-            )
-        )
-        XCTAssertEqual(
-            helper.components(separatedBy: "viewModel.prepareScheduleDraft(").count - 1,
-            1
-        )
-        XCTAssertEqual(helper.components(separatedBy: "viewModel.").count - 1, 1)
-        XCTAssertFalse(helper.contains("enqueueScheduleDraftCalendarApply"))
-        XCTAssertFalse(helper.contains("applyScheduleDraftToCalendar"))
-    }
-
     func testInboxQuickAddFocusRequestIsConsumedExactlyOnce() throws {
         let boardSource = try readPackageFile(
             "Sources/SuisuiApp/Views/ProjectBoardView.swift"
@@ -671,20 +508,6 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(todaySource.contains(".onChange(of: viewModel.catchUpCount)"))
     }
 
-    func testTodayCatchUpRecommendationLeavesFocusToCatchUpSection() throws {
-        let dashboardSource = try readPackageFile(
-            "Sources/SuisuiApp/Views/TodayDashboardView.swift"
-        )
-        let actionStart = try XCTUnwrap(dashboardSource.range(of: "case .openCatchUp:"))
-        let actionEnd = try XCTUnwrap(
-            dashboardSource.range(of: "case .suggestBreak:", range: actionStart.upperBound..<dashboardSource.endIndex)
-        )
-        let action = dashboardSource[actionStart.lowerBound..<actionEnd.lowerBound]
-
-        XCTAssertTrue(action.contains("openCatchUp()"))
-        XCTAssertFalse(action.contains("isReviewFocused = true"))
-    }
-
     func testLegacyCatchUpFocusIsResolvedAndConsumedWithinOneBoardScene() throws {
         let boardSource = try readPackageFile(
             "Sources/SuisuiApp/Views/ProjectBoardView.swift"
@@ -761,61 +584,41 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertFalse(block.contains("applyLegacyDestinationWithinScene"))
     }
 
-    func testWorkHubIsTheOnlyNestedNavigationList() throws {
-        let work = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift")
+    func testSidebarIsTheOnlyNavigationList() throws {
+        let sidebar = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift")
+        let shell = try readProjectBoardShellImplementation()
 
-        // A second hub inside Work showed Smart Lists twice and added a third column.
-        XCTAssertFalse(
-            FileManager.default.fileExists(
-                atPath: packageRoot()
-                    .appendingPathComponent("Sources/SuisuiApp/Views/ProjectBoardProjectsHubView.swift")
-                    .path
+        // A second list beside the sidebar showed the same places twice and
+        // squeezed every screen into the remaining width.
+        for hub in ["ProjectBoardProjectsHubView", "ProjectBoardWorkHubView"] {
+            XCTAssertFalse(
+                FileManager.default.fileExists(
+                    atPath: packageRoot().appendingPathComponent("Sources/SuisuiApp/Views/\(hub).swift").path
+                ),
+                hub
             )
-        )
-        XCTAssertFalse(try readProjectBoardShellImplementation().contains("ProjectBoardProjectsHubView("))
-        XCTAssertTrue(work.contains("ProjectBoardHubPresentationPolicy.presentation"))
-        XCTAssertTrue(work.contains("case .compact:"))
-        XCTAssertTrue(work.contains("case .wide:"))
-        XCTAssertTrue(work.contains("DisclosureGroup(isExpanded: $isProjectsExpanded)"))
-        XCTAssertTrue(work.contains("@State private var isProjectsExpanded = false"))
-        for identifier in [
-            "work-hub-projects", "work-hub-projects-completed", "work-hub-projects-archived",
-            "work-hub-smart-lists", "work-destination-today", "work-destination-inbox",
-            "work-destination-projects", "work-destination-completed", "work-destination-pending-actions",
-        ] {
-            XCTAssertTrue(work.contains(identifier), identifier)
+            XCTAssertFalse(shell.contains("\(hub)("), hub)
         }
-        XCTAssertFalse(work.contains("review-destination-automation-activity"))
+        XCTAssertEqual(sidebar.components(separatedBy: "List(selection:").count - 1, 1)
+        // The history opens from Pending Actions, so it takes no permanent row.
+        XCTAssertFalse(sidebar.contains("automation-activity"))
     }
 
-    func testCompactWorkMenuKeepsWideNavigationParity() throws {
-        let source = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift")
-        let start = try XCTUnwrap(source.range(of: "private var compactNavigation: some View"))
-        let end = try XCTUnwrap(source.range(of: "private func workRow("))
-        let compact = String(source[start.lowerBound..<end.lowerBound])
+    func testSidebarReachesEveryProjectAndSmartListAction() throws {
+        let sidebar = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift")
 
         for fragment in [
-            "compactDestination(.primary(.projects)",
-            "compactProjects(activeProjects)",
-            "compactProjects(completedProjects)",
-            "compactProjects(archivedProjects)",
-            "ForEach(smartLists)",
-            "route = .smartList(smartList.id)",
+            "onCreateProject",
             "onCreateSmartList",
-            "onToggleArchivedProjects",
-            "\"Hide Archived\" : \"Show Archived\"",
-            "addProjectButton",
-            "if let selectedCustomSmartList",
-            "onDeleteSmartList(selectedCustomSmartList)",
+            "onSetShowsArchivedProjects",
+            "DisclosureGroup(isExpanded: finishedProjectsExpansion)",
+            "projectRows(",
+            "smartListRow(",
+            "if !smartList.isPreset",
+            "onDeleteSmartList(smartList)",
             "role: .destructive",
-            "ProjectBoardCompactNavigationPresentation.work(",
-            "case .localized",
-            "case .verbatim",
-            ".help(\"Choose Work destination.\")",
-            "work-hub-compact-navigation",
-            ".badge(assistantQueueCount)",
         ] {
-            XCTAssertTrue(compact.contains(fragment), fragment)
+            XCTAssertTrue(sidebar.contains(fragment), fragment)
         }
     }
 
@@ -879,23 +682,27 @@ final class AppExperienceSourceTests: XCTestCase {
 
         XCTAssertFalse(commands.contains(".keyboardShortcut(\"0\""))
         XCTAssertFalse(commands.contains(".keyboardShortcut(\"v\""))
-        for title in ["Secretary", "Schedule", "Work"] {
-            XCTAssertEqual(commands.components(separatedBy: "localizedDisplay(\"\(title)\")").count - 1, 1, title)
-        }
+        // The menu is generated from the sidebar, so the two cannot disagree
+        // about which key opens which place.
+        XCTAssertEqual(commands.components(separatedBy: "ProjectBoardSidebarPresentation.shortcutItems").count - 1, 1)
+        XCTAssertEqual(commands.components(separatedBy: "KeyEquivalent(Character(\"\\(index + 1)\"))").count - 1, 1)
         XCTAssertTrue(commands.contains("openInActiveSceneOrRequestNew(route: route)"))
         // A disabled item swallows its shortcut until the menu is next opened.
         XCTAssertFalse(commands.contains(".disabled("))
     }
 
-    func testWorkPreservesReceiptHistoryAndCompactSmartListDeletion() throws {
-        let hub = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift")
+    func testReceiptHistoryAndSmartListDeletionStayReachable() throws {
+        let sidebar = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift")
+        let pendingActions = try readPackageFile("Sources/SuisuiApp/Views/ProjectWorkflowAssistantQueueView.swift")
+        let history = try readPackageFile("Sources/SuisuiApp/Views/ProjectWorkflowAutomationActivityView.swift")
         let board = try readProjectBoardShellImplementation()
-        XCTAssertTrue(hub.contains("compactDestination(.review(.automationActivity), title: \"Automation Activity\")"))
-        XCTAssertTrue(hub.contains("workRow(.review(.automationActivity), title: \"Automation Activity\", systemImage: \"doc.text.magnifyingglass\")"))
-        XCTAssertTrue(hub.contains("work-hub-compact-delete-smart-list"))
-        XCTAssertTrue(hub.contains("smartLists.first(where: { $0.id == id && !$0.isPreset })"))
-        XCTAssertTrue(hub.contains("onDeleteSmartList(selectedCustomSmartList)"))
-        XCTAssertTrue(board.contains("ProjectWorkflowAutomationActivityView(viewModel: viewModel, appSettings: appSettings())"))
+
+        XCTAssertTrue(pendingActions.contains("assistant-queue-open-activity"))
+        XCTAssertTrue(board.contains("onOpenAutomationActivity:"))
+        XCTAssertTrue(history.contains("automation-activity-back"))
+        XCTAssertTrue(board.contains("onReturnToPendingActions:"))
+        XCTAssertTrue(sidebar.contains("if !smartList.isPreset"))
+        XCTAssertTrue(sidebar.contains("onDeleteSmartList(smartList)"))
         XCTAssertFalse(board.contains("case .primary(.review), .review(.automationActivity):"))
     }
 
@@ -975,7 +782,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(source.contains("InlineTaskComposer"))
         XCTAssertTrue(source.contains("TaskInspectorView"))
         XCTAssertTrue(source.contains("Archive Project"))
-        XCTAssertTrue(source.contains("Show Archived"))
+        XCTAssertTrue(source.contains("Completed and Archived"))
         XCTAssertTrue(source.contains("Restore Project"))
         XCTAssertTrue(source.contains("InspectorDestructiveConfirmation"))
         XCTAssertTrue(modelSource.contains("Backlog"))
@@ -1160,28 +967,27 @@ final class AppExperienceSourceTests: XCTestCase {
             [
                 "secretary|secretary|project-board-sidebar-toggle|voice-conversation-workspace",
                 "review-schedule|schedule|project-board-sidebar-toggle|schedule-workflow",
-                "work|work|work-hub-compact-navigation|work-hub",
-                "today|today|work-hub-compact-navigation|today-workflow",
-                "work-inbox|inbox|work-hub-compact-navigation|inbox-workflow",
-                "work-projects|projects|work-hub-compact-navigation|projects-portfolio-overview",
-                "smart-list|smart-list-v1:cHJlc2V0LWR1ZS10aGlzLXdlZWs=|work-hub-compact-navigation|smart-list-workflow",
-                "work-completed|review:completed|work-hub-compact-navigation|done-workflow",
-                "review-assistant-queue|review:assistant-queue|work-hub-compact-navigation|assistant-queue-workflow",
-                "review-automation|review:automation|work-hub-compact-navigation|automation-activity-workflow",
+                "today|today|project-board-sidebar-toggle|today-workflow",
+                "inbox|inbox|project-board-sidebar-toggle|inbox-workflow",
+                "all-projects|projects|project-board-sidebar-toggle|projects-portfolio-overview",
+                "smart-list|smart-list-v1:cHJlc2V0LWR1ZS10aGlzLXdlZWs=|project-board-sidebar-toggle|smart-list-workflow",
+                "review-completed|review:completed|project-board-sidebar-toggle|done-workflow",
+                "review-assistant-queue|review:assistant-queue|project-board-sidebar-toggle|assistant-queue-workflow",
+                "review-automation|review:automation|project-board-sidebar-toggle|automation-activity-workflow",
             ]
         )
-        XCTAssertEqual(routeRows.count, 10)
+        XCTAssertEqual(routeRows.count, 9)
         XCTAssertThrowsError(try bashArrayStringPayloads(in: routesSource + "\n  unquoted-extra"))
         XCTAssertEqual(
             try bashArrayStringPayloads(in: #"  "route-with-\"escaped-quote\"""#),
             [#"route-with-\"escaped-quote\""#]
         )
         XCTAssertTrue(script.contains(#"review-assistant-queue:en) printf '%s' "Pending Actions""#))
-        XCTAssertTrue(script.contains(#"review-assistant-queue:ja) printf '%s' "保留中のアクション""#))
+        XCTAssertTrue(script.contains(#"review-assistant-queue:ja) printf '%s' "確認待ち""#))
         XCTAssertFalse(routeRows.contains { $0.contains("sidebar-destination-review") })
         XCTAssertTrue(script.contains("navigate_to_seed_project()"))
         XCTAssertTrue(script.contains("\"project:$seed_project_id\""))
-        XCTAssertTrue(script.contains("\"work-hub-compact-navigation\""))
+        XCTAssertFalse(script.contains("work-hub"))
         XCTAssertTrue(script.contains("project-sidebar-row-$seed_project_id"))
         XCTAssertTrue(script.contains("route_content_marker=\"project-board-detail\""))
         XCTAssertTrue(script.contains("route_content_marker=\"project-inspector\""))
@@ -1266,7 +1072,7 @@ final class AppExperienceSourceTests: XCTestCase {
 
         XCTAssertTrue(persistenceSource.contains("case assistantQueue"))
         XCTAssertTrue(persistenceSource.contains("return \"assistant-queue\""))
-        XCTAssertTrue(boardSource.contains("work-destination-pending-actions"))
+        XCTAssertTrue(boardSource.contains("sidebar-destination-pending-actions"))
         XCTAssertTrue(boardSource.contains("case .review(.assistantQueue):"))
         XCTAssertTrue(boardSource.contains("AssistantQueueWorkflowView(viewModel: viewModel)"))
         XCTAssertTrue(boardSource.contains("case .primary(.review):"))
@@ -1588,7 +1394,8 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(detailSource.contains("private func startComposingTask(status: ProjectTaskStatus = .backlog)"))
         XCTAssertTrue(detailSource.contains("displayMode = .board"))
         XCTAssertTrue(detailSource.contains("composingStatus = status"))
-        XCTAssertGreaterThanOrEqual(detailSource.components(separatedBy: "onAddTask: { startComposingTask() }").count - 1, 3)
+        // The overview and the flow view. The board and list own their composer.
+        XCTAssertEqual(detailSource.components(separatedBy: "onAddTask: { startComposingTask() }").count - 1, 2)
         XCTAssertFalse(detailSource.contains("onAddTask: { composingStatus = .backlog }"))
     }
 
@@ -1599,10 +1406,10 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(persistenceSource.contains("case projects"))
         XCTAssertTrue(persistenceSource.contains("case .projects:"))
         XCTAssertTrue(persistenceSource.contains("return \"projects\""))
-        XCTAssertTrue(boardSource.contains("work-destination-projects"))
-        XCTAssertTrue(boardSource.contains("workRow(.primary(.projects), title: \"Projects\", systemImage: \"folder\")"))
+        XCTAssertTrue(boardSource.contains("sidebar-destination-projects"))
+        XCTAssertTrue(boardSource.contains("destinationRow(ProjectBoardSidebarPresentation.allProjects)"))
         XCTAssertTrue(boardSource.contains("ProjectsPortfolioOverview("))
-        XCTAssertTrue(boardSource.contains(".tag(BoardRoute.project(project.id))"))
+        XCTAssertTrue(boardSource.contains(".sidebarRow(.project(project.id), selection: $route)"))
         XCTAssertTrue(boardSource.contains("case .project(let projectID):"))
         XCTAssertTrue(boardSource.contains("ProjectBoardDetail("))
         XCTAssertTrue(boardSource.contains("case .overview:"))
@@ -1613,26 +1420,25 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(boardSource.contains(".accessibilityIdentifier(\"project-task-list\")"))
     }
 
-    func testProjectsPortfolioDensifiesCardsAndSummaryRailWithoutFakeProposals() throws {
+    func testProjectsPortfolioOpensFromOneCardWithoutARepeatedSummaryRail() throws {
         let boardDetailSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardDetailViews.swift")
 
-        XCTAssertTrue(boardDetailSource.contains("projects-portfolio-card-milestone"))
+        // One press opens a project. The rail that repeated the selected card
+        // and asked for a second press is gone.
+        XCTAssertTrue(boardDetailSource.contains("projects-portfolio-open-"))
+        XCTAssertFalse(boardDetailSource.contains("ProjectPortfolioSummaryRail"))
+        XCTAssertFalse(boardDetailSource.contains("projects-portfolio-summary-"))
+
+        // What the rail alone used to show has to stay reachable.
         XCTAssertTrue(boardDetailSource.contains("nextMilestoneTitle"))
-        XCTAssertTrue(boardDetailSource.contains("projects-portfolio-summary-priority-tasks"))
-        XCTAssertTrue(boardDetailSource.contains("projects-portfolio-summary-proposal"))
-        XCTAssertTrue(boardDetailSource.contains("projects-portfolio-summary-artifacts"))
-        XCTAssertTrue(boardDetailSource.contains("No linked artifacts yet."))
-        XCTAssertTrue(boardDetailSource.contains("priorityTaskTitles"))
-        XCTAssertTrue(boardDetailSource.contains("proposalTitle"))
         XCTAssertTrue(boardDetailSource.contains("projects-portfolio-global-proposal"))
+        XCTAssertTrue(boardDetailSource.contains("projects-portfolio-global-proposal-open"))
         XCTAssertTrue(boardDetailSource.contains("if let globalProposalTitle"))
+        XCTAssertTrue(boardDetailSource.contains("project-artifact-show-form"))
+
         XCTAssertTrue(boardDetailSource.contains("String(localized: String.LocalizationValue(filter.title))"))
         XCTAssertFalse(boardDetailSource.contains("Proプラン"))
         XCTAssertFalse(boardDetailSource.contains("Pro Plan"))
-        // Artifacts stay framed even when empty; do not hide the whole section.
-        XCTAssertFalse(
-            boardDetailSource.contains("if !artifactTitles.isEmpty {\n                summarySection(\n                    titleKey: \"Artifacts\"")
-        )
     }
 
     func testAppearanceSelectionIsConfiguredOnlyFromSettings() throws {
@@ -1788,9 +1594,9 @@ final class AppExperienceSourceTests: XCTestCase {
         let coreBoardSource = try readProjectBoardImplementation()
         let japaneseKeys = try localizableKeys(in: "Sources/SuisuiApp/Resources/ja.lproj/Localizable.strings")
 
-        XCTAssertTrue(boardSource.contains("localizedTaskCount(project.taskCount)"))
+        XCTAssertTrue(boardSource.contains("localizedTaskCount(taskCount)"))
         XCTAssertTrue(boardSource.contains("localizedDisplay(\"%@ is blocked. Resolve it before adding more work.\", task.title)"))
-        XCTAssertTrue(workflowSource.contains("Text(LocalizedStringKey(plan.recommendationReason))"))
+        XCTAssertTrue(workflowSource.contains("Text(LocalizedStringKey(context.nextActionReason))"))
         XCTAssertTrue(appSource.contains("localizedSettingsDisplay(statusLabel)"))
         XCTAssertTrue(coreBoardSource.contains("String(localized: \"Kept \\\"%@\\\" as a task.\")"))
         XCTAssertTrue(coreBoardSource.contains("String(localized: \"Review unblock plan\")"))
@@ -1891,7 +1697,9 @@ final class AppExperienceSourceTests: XCTestCase {
             "Sources/SuisuiApp/Views/ProjectWorkflowTodayView.swift",
             "Sources/SuisuiApp/Views/ProjectWorkflowScheduleView.swift",
             "Sources/SuisuiApp/Views/ProjectWorkflowDoneView.swift",
-            "Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift",
+            "Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift",
+            "Sources/SuisuiApp/Views/TodayNextActionCard.swift",
+            "Sources/SuisuiApp/Views/TodayCaptureBar.swift",
             "Sources/SuisuiApp/Views/SettingsStatusOverviewView.swift",
             "Sources/SuisuiApp/Views/VoiceCaptureView.swift"
         ]
@@ -2035,31 +1843,33 @@ final class AppExperienceSourceTests: XCTestCase {
 
     func testCalmSignalDeskStatusAndMotionKeepNonColorAccessibilityCues() throws {
         let settingsSource = try readPackageFile("Sources/SuisuiApp/Views/SettingsStatusOverviewView.swift")
-        let todaySource = try readPackageFile("Sources/SuisuiApp/Views/ProjectWorkflowTodayView.swift")
+        let todaySource = try readPackageFile("Sources/SuisuiApp/Views/TodayNextActionCard.swift")
         let scheduleSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectWorkflowScheduleView.swift")
         let doneSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectWorkflowDoneView.swift")
         let voiceSource = try readPackageFile("Sources/SuisuiApp/Views/VoiceCaptureView.swift")
         let commandPaletteSource = try readPackageFile("Sources/SuisuiApp/Views/CommandPaletteView.swift")
-        let workHubSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift")
+        let sidebarSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift")
         let boardDetailSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardDetailViews.swift")
 
         XCTAssertTrue(settingsSource.contains("Image(systemName: row.state.systemImage)"))
         XCTAssertTrue(settingsSource.contains("Text(localizedSettingsDisplay(row.title))"))
-        XCTAssertTrue(todaySource.contains("Label(LocalizedStringKey(label), systemImage: systemImage)"))
+        XCTAssertTrue(todaySource.contains("Label(LocalizedStringKey(heading), systemImage: isFocusActive ? \"target\" : \"sparkles\")"))
         XCTAssertTrue(scheduleSource.contains("Image(systemName: \"clock.badge.exclamationmark\")"))
-        XCTAssertTrue(scheduleSource.contains("Text(day.loadLabel)"))
+        // Status is never color-only: each day names its non-zero metrics once.
+        XCTAssertTrue(scheduleSource.contains("localized: \"%d missed\""))
+        XCTAssertFalse(scheduleSource.contains("loadLabel"))
         XCTAssertTrue(scheduleSource.contains("Label(label, systemImage: systemImage)"))
         XCTAssertTrue(doneSource.contains("Label(row.statusLabel, systemImage: statusSystemImage)"))
         XCTAssertTrue(voiceSource.contains("@Environment(\\.accessibilityReduceMotion)"))
         XCTAssertTrue(voiceSource.contains("SuisuiMotion.animation"))
         XCTAssertTrue(voiceSource.contains("Image(systemName: stateSystemImage)"))
         XCTAssertTrue(commandPaletteSource.contains(".accessibilityAddTraits(isSelected ? .isSelected : [])"))
-        XCTAssertTrue(workHubSource.contains(".accessibilityAddTraits(isSelected ? .isSelected : [])"))
+        XCTAssertTrue(sidebarSource.contains(".accessibilityAddTraits(isSelected ? .isSelected : [])"))
         XCTAssertTrue(boardDetailSource.contains("@Environment(\\.accessibilityReduceMotion) private var reduceMotion"))
         XCTAssertTrue(boardDetailSource.contains("reduceMotion ? nil : .snappy(duration: 0.16)"))
-        XCTAssertTrue(boardDetailSource.contains("GridItem(.adaptive(minimum: 220, maximum: 340), spacing: 12)"))
-        XCTAssertTrue(boardDetailSource.contains("projects-portfolio-summary-milestones"))
-        XCTAssertTrue(boardDetailSource.contains("projects-portfolio-summary-artifacts"))
+        XCTAssertTrue(boardDetailSource.contains("GridItem(.adaptive(minimum: 220), spacing: 12)"))
+        XCTAssertTrue(boardDetailSource.contains("nextMilestoneTitle"))
+        XCTAssertTrue(boardDetailSource.contains("project-artifact-show-form"))
         XCTAssertTrue(doneSource.contains("heatmapMarkerDiameter"))
         XCTAssertTrue(doneSource.contains("done-heatmap-legend"))
 
@@ -2207,10 +2017,11 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(script.contains("inspector-explicit-close"))
         XCTAssertTrue(script.contains("inspector-wide-stays-closed"))
         XCTAssertFalse(script.contains("inspector-wide-restored"))
-        XCTAssertTrue(script.contains("\"sidebar-destination-schedule\" \"Schedule\" \"schedule-workflow\""))
-        XCTAssertTrue(script.contains("\"sidebar-destination-work\" \"Work\" \"work-hub\""))
+        XCTAssertTrue(script.contains("\"destination-secretary\" \"sidebar-destination-secretary\" \"voice-conversation-workspace\""))
+        XCTAssertTrue(script.contains("\"destination-schedule\" \"sidebar-destination-schedule\" \"schedule-workflow\""))
+        XCTAssertTrue(script.contains("\"destination-today\" \"sidebar-destination-today\" \"today-workflow\""))
         XCTAssertFalse(script.contains("sidebar-destination-review"))
-        XCTAssertTrue(script.contains("destination-work"))
+        XCTAssertFalse(script.contains("destination-work"))
         XCTAssertTrue(script.contains("LAYOUT_STABILITY_FRAME_DELTA_THRESHOLD_PX:-0"))
     }
 
@@ -2300,8 +2111,8 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(boardSource.contains(".accessibilityLabel(\"Approved execution receipt\")"))
         XCTAssertTrue(boardSource.contains(".accessibilityValue(approvedExecutionReceiptAccessibilityValue(receipt))"))
         XCTAssertTrue(boardSource.contains(".accessibilityHint(\"Shows the redacted task title and detail that were approved and executed.\")"))
-        XCTAssertTrue(boardSource.contains("\"Task \\(receipt.redactedTaskTitle)\""))
-        XCTAssertTrue(boardSource.contains("\"Reviewed detail \\(receipt.redactedTaskDetail)\""))
+        XCTAssertTrue(boardSource.contains("localizedDisplay(\"Task: %@\", receipt.redactedTaskTitle)"))
+        XCTAssertTrue(boardSource.contains("localizedDisplay(\"Reviewed detail: %@\", receipt.redactedTaskDetail)"))
     }
 
     func testDoneWorkflowShowsRecentAIReceiptsWithoutRawReceiptFields() throws {
@@ -2436,7 +2247,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(source.contains("static let terminalPanelMinHeight: CGFloat = 220"))
         XCTAssertTrue(source.contains("static let terminalPanelIdealHeight: CGFloat = 280"))
         XCTAssertTrue(source.contains("static let terminalPanelMaxHeight: CGFloat = 360"))
-        XCTAssertTrue(source.contains("static let portfolioCardMinHeight: CGFloat = 230"))
+        XCTAssertTrue(source.contains("static let portfolioCardMinHeight: CGFloat = 150"))
         XCTAssertTrue(source.contains("static let overviewPanelMinHeight: CGFloat = 170"))
         XCTAssertTrue(source.contains("static let displayModePickerWidth: CGFloat = 336"))
         XCTAssertTrue(source.contains("static let sidebarColumnMinWidth: CGFloat = 220"))
@@ -2456,7 +2267,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(source.contains("minHeight: ProjectBoardLayoutMetrics.terminalPanelMinHeight"))
         XCTAssertTrue(source.contains("idealHeight: ProjectBoardLayoutMetrics.terminalPanelIdealHeight"))
         XCTAssertTrue(source.contains("maxHeight: ProjectBoardLayoutMetrics.terminalPanelMaxHeight"))
-        XCTAssertTrue(source.contains(".frame(minHeight: ProjectBoardLayoutMetrics.portfolioCardMinHeight, alignment: .topLeading)"))
+        XCTAssertTrue(source.contains("minHeight: ProjectBoardLayoutMetrics.portfolioCardMinHeight,"))
         XCTAssertTrue(source.contains(".frame(maxWidth: .infinity, minHeight: ProjectBoardLayoutMetrics.overviewPanelMinHeight, alignment: .topLeading)"))
         XCTAssertTrue(source.contains(".frame(width: ProjectBoardLayoutMetrics.displayModePickerWidth)"))
         XCTAssertTrue(source.contains(".frame(width: ProjectBoardLayoutMetrics.boardColumnWidth, alignment: .topLeading)"))
@@ -2946,7 +2757,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertFalse(script.contains("exercise_primary_destination_shortcut()"))
         XCTAssertTrue(
             script.contains(
-                "press_keyboard_shortcut 18 \"command\"\n  wait_for_process_ax_identifier \"voice-conversation-workspace\" \"present\"\n  press_keyboard_shortcut 19 \"command\" \"skip-board-focus\"\n  wait_for_process_ax_identifier \"schedule-workflow\" \"present\"\n  wait_for_process_ax_identifier \"voice-conversation-workspace\" \"absent\"\n  press_keyboard_shortcut 20 \"command\" \"skip-board-focus\"\n  wait_for_process_ax_identifier \"today-workflow\" \"present\"\n  wait_for_process_ax_identifier \"work-hub\" \"present\"\n  wait_for_process_ax_identifier \"schedule-workflow\" \"absent\"\n  press_keyboard_shortcut 43 \"command\" \"skip-board-focus\"\n  wait_for_process_ax_identifier \"settings-status-overview\" \"present\""
+                "press_keyboard_shortcut 18 \"command\"\n  wait_for_process_ax_identifier \"voice-conversation-workspace\" \"present\"\n  press_keyboard_shortcut 19 \"command\" \"skip-board-focus\"\n  wait_for_process_ax_identifier \"today-workflow\" \"present\"\n  wait_for_process_ax_identifier \"voice-conversation-workspace\" \"absent\"\n  press_keyboard_shortcut 21 \"command\" \"skip-board-focus\"\n  wait_for_process_ax_identifier \"schedule-workflow\" \"present\"\n  wait_for_process_ax_identifier \"today-workflow\" \"absent\"\n  press_keyboard_shortcut 43 \"command\" \"skip-board-focus\"\n  wait_for_process_ax_identifier \"settings-status-overview\" \"present\""
             )
         )
         XCTAssertTrue(script.contains("press_keyboard_shortcut 40 \"command\"\n  wait_for_process_ax_identifier \"command-palette-input\" \"present\""))
@@ -2997,7 +2808,8 @@ final class AppExperienceSourceTests: XCTestCase {
     func testMenuBarPanelHostsSettingsLinkWithoutThemeControls() throws {
         let panelSource = try readPackageFile("Sources/SuisuiApp/Views/MenuBarPanel.swift")
 
-        XCTAssertTrue(panelSource.contains("sceneCoordinator.openInActiveSceneOrRequestNew(route: .settings)"))
+        XCTAssertTrue(panelSource.contains("open(.settings)"))
+        XCTAssertTrue(panelSource.contains("sceneCoordinator.openInActiveSceneOrRequestNew(route: route)"))
         XCTAssertTrue(panelSource.contains("Label(\"Settings\", systemImage: \"gearshape\")"))
         XCTAssertTrue(panelSource.contains(".help(\"Open Settings\")"))
         XCTAssertTrue(panelSource.contains(".accessibilityIdentifier(\"menu-bar-settings-link\")"))
@@ -3037,7 +2849,7 @@ final class AppExperienceSourceTests: XCTestCase {
         let modelSource = try readPackageFile("Sources/SuisuiCore/WorkManagement/WorkManagementModels.swift")
 
         XCTAssertTrue(persistenceSource.contains("case done"))
-        XCTAssertTrue(boardSource.contains("work-destination-completed"))
+        XCTAssertTrue(boardSource.contains("sidebar-destination-completed"))
         XCTAssertTrue(boardSource.contains("case .review(.completed):"))
         XCTAssertTrue(boardSource.contains("DoneWorkflowView(viewModel: viewModel, appSettings: appSettings())"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"done-workflow\")"))
@@ -3083,10 +2895,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(coreSource.contains("@Published public internal(set) var derivedReadModels"))
         XCTAssertTrue(coreSource.contains("func rebuildDerivedReadModels("))
         XCTAssertTrue(coreSource.contains("public func refreshScheduleReadModel("))
-        XCTAssertTrue(boardSource.contains("let sidebarMetrics = viewModel.derivedReadModels.sidebarMetrics"))
-        XCTAssertTrue(boardSource.contains("today: sidebarMetrics.todayCount"))
-        XCTAssertTrue(boardSource.contains("schedule: sidebarMetrics.scheduleCount"))
-        XCTAssertTrue(boardSource.contains("completed: sidebarMetrics.doneCount"))
+        XCTAssertTrue(boardSource.contains("inbox: viewModel.derivedReadModels.sidebarMetrics.inboxCount"))
         XCTAssertTrue(boardSource.contains("viewModel.derivedReadModels.projectPortfolioSummaries"))
         XCTAssertFalse(boardSource.contains("count: viewModel.todayTasks().count"))
         XCTAssertFalse(boardSource.contains("count: viewModel.missedTaskReview().newlyMissedCount"))
@@ -3253,7 +3062,8 @@ final class AppExperienceSourceTests: XCTestCase {
 
         XCTAssertTrue(source.contains(".keyboardShortcut(\"n\", modifiers: [.command])"))
         XCTAssertTrue(source.contains(".keyboardShortcut(\"n\", modifiers: [.command, .shift])"))
-        XCTAssertTrue(source.contains(".help(\"Add a project\")"))
+        XCTAssertTrue(source.contains("addLabel: \"Add Project\""))
+        XCTAssertTrue(source.contains(".help(addLabel)"))
         XCTAssertFalse(source.contains(".keyboardShortcut(\",\", modifiers: [.command])"))
         XCTAssertTrue(source.contains(".help(\"Open Settings\")"))
         XCTAssertTrue(appSource.contains("CommandGroup(replacing: .appSettings)"))
@@ -3312,8 +3122,8 @@ final class AppExperienceSourceTests: XCTestCase {
         let composerSource = String(source[composerStart.lowerBound..<cardStart.lowerBound])
 
         XCTAssertTrue(composerSource.contains(".accessibilityIdentifier(\"inline-task-composer-\\(status.rawValue)\")"))
-        XCTAssertTrue(composerSource.contains(".accessibilityLabel(\"New task in \\(status.title)\")"))
-        XCTAssertTrue(composerSource.contains(".accessibilityHint(\"Create a local task in the \\(status.title) column without leaving the board.\")"))
+        XCTAssertTrue(composerSource.contains(".accessibilityLabel(\"New task in \\(localizedDisplay(status.title))\")"))
+        XCTAssertTrue(composerSource.contains(".accessibilityHint(\"Create a local task in the \\(localizedDisplay(status.title)) column without leaving the board.\")"))
         XCTAssertTrue(composerSource.contains(".accessibilityIdentifier(\"inline-task-title\")"))
         XCTAssertTrue(composerSource.contains(".accessibilityIdentifier(\"inline-task-detail\")"))
         XCTAssertTrue(composerSource.contains(".accessibilityIdentifier(\"inline-task-priority\")"))
@@ -3406,15 +3216,17 @@ final class AppExperienceSourceTests: XCTestCase {
 
         let inboxActions = try sourceBlock(
             in: workflowSource,
-            from: "private struct InboxProposedActions",
+            from: "private struct InboxTriageActions: View",
             to: "private struct InboxRelatedMaterialsSheet"
         )
-        XCTAssertTrue(inboxActions.contains("accessibilityIdentifier: \"inbox-action-make-task\""))
-        XCTAssertTrue(inboxActions.contains("keyboardShortcut: \"1\""))
-        XCTAssertTrue(inboxActions.contains("accessibilityIdentifier: \"inbox-action-make-project\""))
-        XCTAssertTrue(inboxActions.contains("keyboardShortcut: \"2\""))
-        XCTAssertTrue(inboxActions.contains("accessibilityIdentifier: \"inbox-action-search-related\""))
-        XCTAssertTrue(inboxActions.contains(".accessibilityElement(children: .contain)"))
+        XCTAssertTrue(inboxActions.contains("identifier: \"inbox-action-make-task\""))
+        XCTAssertTrue(inboxActions.contains("shortcut: \"1\""))
+        XCTAssertTrue(inboxActions.contains("identifier: \"inbox-action-make-project\""))
+        XCTAssertTrue(inboxActions.contains("shortcut: \"2\""))
+        XCTAssertTrue(inboxActions.contains(".keyboardShortcut(shortcut, modifiers: [.command, .control])"))
+        XCTAssertTrue(inboxActions.contains("inbox-action-move-to-project"))
+        XCTAssertTrue(workflowSource.contains("inbox-action-search-related"))
+        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"inbox-action-grid\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"inbox-voice-seek\")"))
         XCTAssertTrue(workflowSource.contains("playback.seek(to: $0)"))
         XCTAssertTrue(phase.contains("- [x] Keyboard shortcutがmenu commandまたはfocused actionに接続されていることをsource testで固定する。"))
@@ -3495,11 +3307,11 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(projectInspectorSource.contains("DispatchQueue.main.async"))
         XCTAssertTrue(taskInspectorSource.contains("DispatchQueue.main.async"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"\\(accessibilityIdentifier)-cancel\")"))
-        XCTAssertTrue(source.contains(".accessibilityLabel(\"Cancel \\(confirmTitle)\")"))
-        XCTAssertTrue(source.contains(".accessibilityHint(\"Cancels \\(confirmTitle) and returns to the inspector.\")"))
+        XCTAssertTrue(source.contains(".accessibilityLabel(localizedDisplay(\"Cancel \\(confirmTitle)\"))"))
+        XCTAssertTrue(source.contains(".accessibilityHint(\"Closes this confirmation and changes nothing.\")"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"\\(accessibilityIdentifier)-confirm\")"))
-        XCTAssertTrue(source.contains(".accessibilityLabel(\"Confirm \\(confirmTitle)\")"))
-        XCTAssertTrue(source.contains(".accessibilityHint(\"Confirms \\(confirmTitle).\")"))
+        XCTAssertTrue(source.contains(".accessibilityLabel(localizedDisplay(\"Confirm \\(confirmTitle)\"))"))
+        XCTAssertTrue(source.contains(".accessibilityHint(localizedDisplay(message))"))
         XCTAssertFalse(projectInspectorSource.contains(".confirmationDialog("))
         XCTAssertFalse(taskInspectorSource.contains(".confirmationDialog("))
         XCTAssertFalse(projectInspectorSource.contains("Button(\"Archive Project\", role: .destructive) {\n                viewModel.archiveSelectedProject()\n            }"))
@@ -3536,33 +3348,28 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(audit.contains("Task / Project inspector はcompact summaryを先頭に追加済み"))
     }
 
-    func testProjectBoardGroupsWorkDestinationsUnderWorkHub() throws {
+    func testSidebarListsEveryDestinationWithoutAHub() throws {
         let source = try readProjectBoardSurfaceSources()
         let ownerSource = try readProjectBoardShellImplementation()
-        let workHubSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift")
+        let sidebarSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift")
         let workflowSource = try readProjectWorkflowSources()
         let coreSource = try readProjectBoardImplementation()
 
         XCTAssertTrue(source.contains("ProjectBoardSidebarView("))
-        XCTAssertTrue(source.contains("sidebar-destination-secretary"))
-        XCTAssertTrue(source.contains("sidebar-destination-schedule"))
-        XCTAssertTrue(source.contains("sidebar-destination-work"))
-        XCTAssertTrue(workHubSource.contains("work-destination-today"))
-        XCTAssertTrue(workHubSource.contains("work-destination-inbox"))
-        XCTAssertTrue(workHubSource.contains("work-destination-projects"))
-        XCTAssertTrue(workHubSource.contains("work-destination-completed"))
-        XCTAssertTrue(workHubSource.contains("work-destination-pending-actions"))
-        XCTAssertTrue(workHubSource.contains("work-hub-smart-list"))
+        for destination in [
+            "secretary", "today", "inbox", "schedule", "pending-actions", "completed", "projects",
+        ] {
+            XCTAssertTrue(sidebarSource.contains("\"sidebar-destination-\(destination)\""), destination)
+        }
+        XCTAssertTrue(sidebarSource.contains("sidebar-smart-list-row-"))
+        // Every place is one click away; a hub in between would need a second list.
         XCTAssertFalse(ownerSource.contains("ProjectBoardReviewHubView("))
-        XCTAssertTrue(ownerSource.contains("ProjectBoardWorkHubView("))
-        XCTAssertFalse(
-            try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift")
-                .contains("sidebar-destination-catch-up")
-        )
+        XCTAssertFalse(ownerSource.contains("ProjectBoardWorkHubView("))
+        XCTAssertFalse(sidebarSource.contains("sidebar-destination-catch-up"))
         XCTAssertTrue(source.contains("InboxWorkflowView("))
         XCTAssertTrue(source.contains("TodayWorkflowView("))
         XCTAssertTrue(workflowSource.contains("InboxActionPanel("))
-        XCTAssertTrue(workflowSource.contains("viewModel.convertSelectedTaskToProject()"))
+        XCTAssertTrue(workflowSource.contains("perform: viewModel.convertSelectedTaskToProject"))
         XCTAssertTrue(workflowSource.contains("viewModel.scheduleSelectedTaskForToday()"))
         XCTAssertTrue(workflowSource.contains("viewModel.deferSelectedTaskForLater()"))
         XCTAssertTrue(coreSource.contains("public var inboxTasks"))
@@ -3576,7 +3383,7 @@ final class AppExperienceSourceTests: XCTestCase {
         let boardSource = try readProjectBoardImplementation()
 
         XCTAssertTrue(dashboardSource.contains("today-briefing-panel"))
-        XCTAssertTrue(dashboardSource.contains("@State private var isWideReviewActionsExpanded = true"))
+        XCTAssertTrue(dashboardSource.contains("TodayPlanningSection("))
         XCTAssertFalse(calendarFactorySource.contains("guard (try? credentialStore.loadMetadata()) != nil else { return nil }"))
         XCTAssertTrue(doneWorkflowSource.contains("DoneStatTile(\n                        title: \"Projects\""))
         XCTAssertTrue(doneWorkflowSource.contains("accessibilityTitle: \"Completed Projects\""))
@@ -3612,26 +3419,19 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(persistenceSource.contains("availableProjects.contains(where: { $0.id == projectID }) else {\n                    return .today"))
     }
 
-    func testSidebarShowsSecretaryScheduleWorkInOrder() throws {
+    func testSidebarKeepsEveryDestinationInOneList() throws {
         let sidebarSource = try readPackageFile(
             "Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift"
         )
 
-        let secretaryRow = try XCTUnwrap(sidebarSource.range(of: "sidebar-destination-secretary"))
-        let scheduleRow = try XCTUnwrap(sidebarSource.range(of: "sidebar-destination-schedule"))
-        let workRow = try XCTUnwrap(sidebarSource.range(of: "sidebar-destination-work"))
-
-        XCTAssertLessThan(secretaryRow.lowerBound, scheduleRow.lowerBound)
-        XCTAssertLessThan(scheduleRow.lowerBound, workRow.lowerBound)
-        XCTAssertFalse(sidebarSource.contains("project-sidebar-row-"))
+        XCTAssertEqual(sidebarSource.components(separatedBy: "List(selection:").count - 1, 1)
+        XCTAssertFalse(sidebarSource.contains("sidebar-destination-work"))
         XCTAssertFalse(sidebarSource.contains("sidebar-destination-catch-up"))
         XCTAssertFalse(sidebarSource.contains("sidebar-destination-assistant-queue"))
-        let projectsSource = try readPackageFile(
-            "Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift"
-        )
-        XCTAssertTrue(projectsSource.contains(".tag(BoardRoute.project(project.id))"))
-        XCTAssertTrue(projectsSource.contains("Label(\"Add Project\", systemImage: \"folder.badge.plus\")"))
-        XCTAssertTrue(projectsSource.contains("\"Show Archived\""))
+        XCTAssertFalse(sidebarSource.contains("sidebar-destination-automation"))
+        XCTAssertTrue(sidebarSource.contains("project-sidebar-row-"))
+        XCTAssertTrue(sidebarSource.contains("sidebar-smart-list-row-"))
+        XCTAssertTrue(sidebarSource.contains("\"Completed and Archived\""))
     }
 
     func testPrimaryDestinationsOwnCommandNumberShortcutsAndInboxUsesControlCommand() throws {
@@ -3647,9 +3447,8 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(appSource.contains("projectBoardSceneCoordinator.requestShortcutOrOpenWindow(.commandPalette)"))
         XCTAssertTrue(appSource.contains("CommandMenu(localizedDisplay(\"Primary navigation\"))"))
         XCTAssertFalse(appSource.contains("CommandMenu(\"Navigate\")"))
-        for title in ["Search", "Secretary", "Schedule", "Work"] {
-            XCTAssertTrue(appSource.contains("Button(localizedDisplay(\"\(title)\"))"))
-        }
+        XCTAssertTrue(appSource.contains("Button(localizedDisplay(\"Search\"))"))
+        XCTAssertTrue(appSource.contains("Button(localizedDisplay(item.title))"))
         XCTAssertTrue(coordinatorSource.contains("func requestShortcut(_ action: ProjectBoardShortcutAction)"))
         XCTAssertTrue(coordinatorSource.contains("if activeSceneID == nil"))
         XCTAssertTrue(windowBridgeSource.contains("NSWindow.didBecomeKeyNotification"))
@@ -3664,15 +3463,13 @@ final class AppExperienceSourceTests: XCTestCase {
         let fallbackSource = String(appSource[fallbackStart.lowerBound..<fallbackEnd.lowerBound])
         XCTAssertTrue(fallbackSource.contains("ProjectBoardWindowStateBridge("))
         XCTAssertTrue(appSource.contains(".keyboardShortcut(\"k\", modifiers: [.command])"))
-        XCTAssertTrue(appSource.contains(".keyboardShortcut(\"1\", modifiers: [.command])"))
-        XCTAssertTrue(appSource.contains(".keyboardShortcut(\"2\", modifiers: [.command])"))
-        XCTAssertTrue(appSource.contains(".keyboardShortcut(\"3\", modifiers: [.command])"))
-        XCTAssertFalse(appSource.contains(".keyboardShortcut(\"4\", modifiers: [.command])"))
-        XCTAssertFalse(appSource.contains(".keyboardShortcut(\"5\", modifiers: [.command])"))
-        XCTAssertTrue(workflowSource.contains("keyboardShortcut: \"1\""))
-        XCTAssertTrue(workflowSource.contains("keyboardShortcut: \"2\""))
-        XCTAssertTrue(workflowSource.contains(".keyboardShortcut(\"3\", modifiers: [.command, .control])"))
-        XCTAssertTrue(workflowSource.contains(".keyboardShortcut(\"4\", modifiers: [.command, .control])"))
+        XCTAssertTrue(appSource.contains(
+            ".keyboardShortcut(KeyEquivalent(Character(\"\\(index + 1)\")), modifiers: [.command])"
+        ))
+        for shortcut in 1...4 {
+            XCTAssertTrue(workflowSource.contains("shortcut: \"\(shortcut)\""), "\(shortcut)")
+        }
+        XCTAssertTrue(workflowSource.contains(".keyboardShortcut(shortcut, modifiers: [.command, .control])"))
         XCTAssertFalse(workflowSource.contains(".keyboardShortcut(\"5\", modifiers: [.command])"))
     }
 
@@ -3690,7 +3487,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"inbox-classification-feedback\")"))
 
         let feedbackStart = try XCTUnwrap(workflowSource.range(of: "if let feedback = viewModel.inboxClassificationFeedback"))
-        let feedbackEnd = try XCTUnwrap(workflowSource[feedbackStart.lowerBound...].range(of: "InboxProposedActions("))
+        let feedbackEnd = try XCTUnwrap(workflowSource[feedbackStart.lowerBound...].range(of: "InboxVoiceIntakeDetail("))
         let feedbackBlock = String(workflowSource[feedbackStart.lowerBound..<feedbackEnd.lowerBound])
         XCTAssertTrue(feedbackBlock.contains(".accessibilityElement(children: .contain)"))
         XCTAssertFalse(feedbackBlock.contains(".accessibilityElement(children: .combine)"))
@@ -3702,7 +3499,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(source.contains("private func sortByTitle("))
         XCTAssertTrue(source.contains("localizedStandardCompare"))
         XCTAssertTrue(source.contains("lhs.id < rhs.id"))
-        XCTAssertTrue(source.contains("task?.createdAt ?? task?.updatedAt"))
+        XCTAssertTrue(source.contains("task.createdAt.flatMap { SuisuiTimestampDisplay.parse($0)?.date }"))
         XCTAssertTrue(source.contains("triageAccessibilityValue"))
         XCTAssertTrue(source.contains("summary.accessibilityValue"))
     }
@@ -3714,10 +3511,11 @@ final class AppExperienceSourceTests: XCTestCase {
 
         let context = try XCTUnwrap(source.range(of: "InboxSelectedItemContext("))
         let voice = try XCTUnwrap(source.range(of: "InboxVoiceIntakeDetail("))
-        let actions = try XCTUnwrap(source.range(of: "InboxProposedActions("))
-        XCTAssertLessThan(context.lowerBound, voice.lowerBound)
-        XCTAssertLessThan(voice.lowerBound, actions.lowerBound)
-        let contextCall = String(source[context.lowerBound..<voice.lowerBound])
+        let actions = try XCTUnwrap(source.range(of: "InboxTriageActions(viewModel:"))
+        // Deciding is the job here, so the actions come before the recording.
+        XCTAssertLessThan(context.lowerBound, actions.lowerBound)
+        XCTAssertLessThan(actions.lowerBound, voice.lowerBound)
+        let contextCall = String(source[context.lowerBound..<actions.lowerBound])
         let manualSummaryCondition =
             "manualSummary: task != nil && viewModel.selectedInboxCaptureRecords.isEmpty"
 
@@ -3738,7 +3536,7 @@ final class AppExperienceSourceTests: XCTestCase {
         )
         let actionPanelEnd = try XCTUnwrap(
             source.range(
-                of: "private struct InboxProposedActions",
+                of: "private struct InboxTriageActionButtonStyle",
                 range: actionPanelStart.upperBound..<source.endIndex
             )
         )
@@ -3750,7 +3548,7 @@ final class AppExperienceSourceTests: XCTestCase {
         )
         let selectionChangeEnd = try XCTUnwrap(
             source.range(
-                of: "private func mainSurface",
+                of: "private var mainSurface",
                 range: selectionChangeStart.upperBound..<source.endIndex
             )
         )
@@ -3811,7 +3609,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"inbox-triage-filter\")"))
         XCTAssertTrue(
             workflowSource.contains(
-                "private func mainSurface(referenceContentTopPadding: CGFloat) -> some View"
+                "private var mainSurface: some View"
             )
         )
         XCTAssertTrue(workflowSource.contains("InboxTriageRail("))
@@ -3865,9 +3663,9 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertFalse(inboxWorkflowSource.contains(".accessibilityValue(panelAccessibilityValue)"))
         XCTAssertFalse(inboxWorkflowSource.contains("Voice capture metadata available for \\(task.title)"))
         XCTAssertTrue(inboxWorkflowSource.contains("InboxSelectedItemContext("))
-        XCTAssertTrue(workflowSource.contains("taskTitle: task?.title ?? \"Selected Inbox item\""))
-        XCTAssertTrue(workflowSource.contains("InboxProposedActions("))
-        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"inbox-proposed-actions\")"))
+        XCTAssertTrue(workflowSource.contains("taskTitle: task?.title ?? localizedDisplay(\"Selected Inbox item\")"))
+        XCTAssertTrue(workflowSource.contains("InboxTriageActions("))
+        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"inbox-action-grid\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(accessibilityIdentifier)"))
         let voiceDetailStart = try XCTUnwrap(workflowSource.range(of: "private struct InboxVoiceIntakeDetail"))
         let voiceDetailSource = String(workflowSource[voiceDetailStart.lowerBound...])
@@ -3887,7 +3685,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"inbox-voice-memo\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"inbox-voice-memo-editor\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"inbox-voice-memo-save\")"))
-        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"inbox-voice-source-metadata\")"))
+        XCTAssertFalse(workflowSource.contains("inbox-voice-source-metadata"))
         XCTAssertFalse(workflowSource.contains(".accessibilityIdentifier(\"inbox-voice-review-status\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityElement(children: .contain)"))
         XCTAssertTrue(workflowSource.contains("Voice memo playback"))
@@ -3930,13 +3728,13 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(source.contains("private struct InboxReferenceTaskList"))
         XCTAssertTrue(source.contains("private struct InboxReferenceTaskRow"))
         XCTAssertTrue(source.contains("private struct InboxTriageRail"))
-        XCTAssertTrue(source.contains("Menu(\"Sort\", systemImage: \"arrow.up.arrow.down\")"))
-        XCTAssertTrue(source.contains("Menu(\"Filter\", systemImage: \"line.3.horizontal.decrease\")"))
+        XCTAssertTrue(source.contains("Menu(\"Display Options\", systemImage: \"line.3.horizontal.decrease.circle\")"))
+        XCTAssertTrue(source.contains(".accessibilityIdentifier(\"inbox-display-options\")"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"inbox-reference-header\")"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"inbox-reference-task-list\")"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"inbox-reference-detail\")"))
-        XCTAssertTrue(source.contains("Text(\"Proposed Actions\")"))
-        XCTAssertTrue(source.contains("Text(\"Details Information\")"))
+        XCTAssertFalse(source.contains("Proposed Actions"))
+        XCTAssertFalse(source.contains("Details Information"))
         XCTAssertTrue(source.contains("confirmationDialog("))
         XCTAssertFalse(source.contains("WorkflowTaskSurface("))
     }
@@ -3949,28 +3747,23 @@ final class AppExperienceSourceTests: XCTestCase {
         let actionStyleStart = try XCTUnwrap(
             source.range(of: "private struct InboxTriageActionButtonStyle")
         )
-        let proposedActionsStart = try XCTUnwrap(source.range(of: "private struct InboxProposedActions"))
-        let proposedActionsEnd = try XCTUnwrap(
+        let triageActionsStart = try XCTUnwrap(source.range(of: "private struct InboxTriageActions: View"))
+        let triageActionsEnd = try XCTUnwrap(
             source.range(
                 of: "private struct InboxRelatedMaterialsSheet",
-                range: proposedActionsStart.upperBound..<source.endIndex
+                range: triageActionsStart.upperBound..<source.endIndex
             )
-        )
-        let detailsStart = try XCTUnwrap(source.range(of: "private struct InboxReferenceDetails"))
-        let detailsEnd = try XCTUnwrap(
-            source.range(of: "private func normalizedInboxDetail", range: detailsStart.upperBound..<source.endIndex)
         )
         let voiceStart = try XCTUnwrap(source.range(of: "private struct InboxVoiceIntakeDetail"))
         let copyTranscriptStart = try XCTUnwrap(
             source.range(of: "private func copyTranscript", range: voiceStart.upperBound..<source.endIndex)
         )
 
-        let actionStyle = String(source[actionStyleStart.lowerBound..<proposedActionsStart.lowerBound])
-        let proposedActions = String(source[proposedActionsStart.lowerBound..<proposedActionsEnd.lowerBound])
-        let details = String(source[detailsStart.lowerBound..<detailsEnd.lowerBound])
+        let actionStyle = String(source[actionStyleStart.lowerBound..<triageActionsStart.lowerBound])
+        let triageActions = String(source[triageActionsStart.lowerBound..<triageActionsEnd.lowerBound])
         let transcript = String(source[voiceStart.lowerBound..<copyTranscriptStart.lowerBound])
 
-        XCTAssertTrue(actionStyle.contains(".frame(height: 36)"))
+        XCTAssertTrue(actionStyle.contains(".frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36, alignment: .leading)"))
         XCTAssertTrue(actionStyle.contains("RoundedRectangle(cornerRadius: 10)"))
         XCTAssertFalse(actionStyle.contains("Capsule()"))
         XCTAssertTrue(
@@ -3989,15 +3782,11 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertFalse(
             transcript.contains("DisclosureGroup(\"AI Interpretation\", isExpanded: .constant(true))")
         )
-        XCTAssertTrue(proposedActions.contains(".frame(height: 36)"))
-        XCTAssertFalse(proposedActions.contains(".padding(.vertical, 13)"))
-        XCTAssertTrue(details.contains(".frame(minHeight: 38)"))
-        XCTAssertFalse(details.contains(".padding(.vertical, 14)"))
-        XCTAssertFalse(
-            source.contains(
-                ".accessibilityIdentifier(\"inbox-proposed-actions\")\n            .padding(.bottom, 8)"
-            )
-        )
+        XCTAssertTrue(triageActions.contains("InboxTriageActionButtonStyle("))
+        XCTAssertFalse(triageActions.contains(".padding(.vertical, 13)"))
+        // Each action appears once; the old second list repeated the same four.
+        XCTAssertFalse(source.contains("inbox-proposed-actions"))
+        XCTAssertFalse(source.contains("InboxReferenceDetails"))
         XCTAssertTrue(
             source.contains(".frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32)")
         )
@@ -4022,16 +3811,13 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(seederSource.contains("smoothedPeak += (targetPeak - smoothedPeak) * 0.35"))
         XCTAssertTrue(seederSource.contains("let easedBlend = blend * blend * (3 - 2 * blend)"))
         XCTAssertFalse(seederSource.contains("sin(progress *"))
-        XCTAssertTrue(source.contains("inboxHeader(referenceContentTopPadding: 10)"))
-        XCTAssertTrue(source.contains("mainSurface(referenceContentTopPadding: 0)"))
-        XCTAssertTrue(source.contains(".padding(.bottom, referenceContentTopPadding)"))
         XCTAssertTrue(source.contains("return \"waveform\""))
         XCTAssertTrue(source.contains("return \"sparkle\""))
         XCTAssertFalse(source.contains("return \"arrow.uturn.left\""))
         XCTAssertTrue(japanese.contains("\"Inbox reference presentation metadata\" = \"山田さんからの音声メモ · 今日 10:15\";"))
         XCTAssertTrue(japanese.contains("\"Today %@ · Taro Yamada (you)\" = \"今日 %@ · 山田太郎（あなた）\";"))
         XCTAssertTrue(english.contains("\"Today %@ · Taro Yamada (you)\" = \"Today %@ · Taro Yamada (you)\";"))
-        XCTAssertTrue(english.contains("\"Convert to Task\" = \"Convert\";"))
+        XCTAssertTrue(english.contains("\"Convert to Task\" = \"Convert to Task\";"))
         XCTAssertTrue(japanese.contains("\"Convert to Task\" = \"タスクに変換\";"))
         XCTAssertTrue(english.contains("\"Show Note\" = \"Show Note\";"))
         XCTAssertTrue(japanese.contains("\"Show Note\" = \"メモを表示\";"))
@@ -4094,9 +3880,9 @@ final class AppExperienceSourceTests: XCTestCase {
                 "accessibilityIdentifier: fillsAvailableHeight ? \"inbox-action-panel\" : \"inbox-action-panel-content\""
             )
         )
-        XCTAssertTrue(workflowSource.contains("accessibilityIdentifier: \"inbox-action-make-task\""))
-        XCTAssertTrue(workflowSource.contains("accessibilityIdentifier: \"inbox-action-make-project\""))
-        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"inbox-action-schedule-today\")"))
+        XCTAssertTrue(workflowSource.contains("identifier: \"inbox-action-make-task\""))
+        XCTAssertTrue(workflowSource.contains("identifier: \"inbox-action-make-project\""))
+        XCTAssertTrue(workflowSource.contains("identifier: \"inbox-action-schedule-today\""))
         XCTAssertTrue(
             workflowSource.contains(
                 ".accessibilityElement(children: .contain)\n        .accessibilityIdentifier(\"inbox-selected-context\")"
@@ -4109,17 +3895,19 @@ final class AppExperienceSourceTests: XCTestCase {
         ).count - 1
         XCTAssertEqual(permittedTransparentSliderCount, 1)
         XCTAssertFalse(workflowSource.contains(".frame(width: 1, height: 1)"))
-        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"inbox-action-review-later\")"))
-        XCTAssertTrue(workflowSource.contains("keyboardShortcut: \"1\""))
-        XCTAssertTrue(workflowSource.contains("keyboardShortcut: \"2\""))
-        XCTAssertTrue(workflowSource.contains(".keyboardShortcut(\"3\", modifiers: [.command, .control])"))
-        XCTAssertTrue(workflowSource.contains(".keyboardShortcut(\"4\", modifiers: [.command, .control])"))
+        XCTAssertTrue(workflowSource.contains("identifier: \"inbox-action-review-later\""))
+        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"inbox-action-move-to-project\")"))
+        XCTAssertTrue(workflowSource.contains("shortcut: \"1\""))
+        XCTAssertTrue(workflowSource.contains("shortcut: \"2\""))
+        XCTAssertTrue(workflowSource.contains("shortcut: \"3\""))
+        XCTAssertTrue(workflowSource.contains("shortcut: \"4\""))
+        XCTAssertTrue(workflowSource.contains(".keyboardShortcut(shortcut, modifiers: [.command, .control])"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"inbox-classification-undo\")"))
 
-        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-suggestion-panel\")"))
+        XCTAssertFalse(workflowSource.contains("today-suggestion-panel"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-plan-summary\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-focus-recommendation\")"))
-        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-count-badge-\\(label.lowercased())\")"))
+        XCTAssertFalse(workflowSource.contains("today-count-badge-"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-time-block-list\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-time-block-row-\\(block.id)\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"catch-up-missed-review-panel\")"))
@@ -4416,20 +4204,20 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(source.contains(".accessibilityHint(\"Opens task details in the inspector. Task inspector fields can then be edited without dragging.\")"))
         XCTAssertTrue(source.contains(".accessibilityLabel(\"Status controls for \\(task.title)\")"))
         XCTAssertTrue(source.contains(".accessibilityHint(\"Moves the task between board columns.\")"))
-        XCTAssertTrue(source.contains(".accessibilityLabel(\"Add task to \\(column.title)\")"))
-        XCTAssertTrue(source.contains(".accessibilityLabel(\"Add task to empty \\(column.title) column\")"))
-        XCTAssertGreaterThanOrEqual(source.components(separatedBy: ".accessibilityLabel(\"Add task to \\(project.title)\")").count - 1, 2)
+        XCTAssertTrue(source.contains(".accessibilityLabel(\"Add task to \\(localizedDisplay(column.title))\")"))
+        XCTAssertTrue(source.contains(".accessibilityLabel(\"Add task to empty \\(localizedDisplay(column.title)) column\")"))
+        // A project offers one add button in its header, not a copy per tab.
+        XCTAssertEqual(source.components(separatedBy: ".accessibilityLabel(\"Add task to \\(project.title)\")").count - 1, 1)
         XCTAssertGreaterThanOrEqual(source.components(separatedBy: ".accessibilityHint(\"Opens the inline composer for a new local task.\")").count - 1, 2)
-        XCTAssertTrue(source.contains(".accessibilityLabel(\"Current status: \\(task.status.title)\")"))
+        XCTAssertTrue(source.contains(".accessibilityLabel(\"Current status: \\(localizedDisplay(task.status.title))\")"))
         XCTAssertTrue(source.contains(".accessibilityHint(\"Changes \\(task.title) status.\")"))
-        XCTAssertTrue(source.contains(".help(\"Show archived projects\")"))
+        XCTAssertTrue(source.contains("Text(\"Completed and Archived\")"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"project-board-show-archived\")"))
-        XCTAssertTrue(source.contains(".accessibilityLabel(\"Show archived projects\")"))
-        XCTAssertTrue(source.contains(".accessibilityValue(showsArchivedProjects ? \"On\" : \"Off\")"))
+        XCTAssertTrue(source.contains("DisclosureGroup(isExpanded: finishedProjectsExpansion)"))
         XCTAssertTrue(source.contains(".accessibilityHint(\"Shows archived projects in the sidebar without deleting local data.\")"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"project-board-add-project\")"))
-        XCTAssertTrue(source.contains(".accessibilityLabel(\"Add Project\")"))
-        XCTAssertTrue(source.contains(".accessibilityHint(\"Creates a new local project and selects it.\")"))
+        XCTAssertTrue(source.contains("addLabel: \"Add Project\""))
+        XCTAssertTrue(source.contains("addHint: \"Creates a new local project and selects it.\""))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"project-header-add-task\")"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(targetStatus.map { \"task-status-move-\\($0.rawValue)-\\(task.id)\" } ?? \"task-status-move-disabled-\\(task.id)\")"))
         XCTAssertTrue(source.contains(".help(\"Creates the task in the local Suisui database\")"))
@@ -4459,14 +4247,14 @@ final class AppExperienceSourceTests: XCTestCase {
                 ".accessibilityLabel(Text(LocalizedStringKey(\"Primary navigation\")))"
             )
         )
-        XCTAssertTrue(boardSource.contains("LocalizedStringKey(\"Navigate secretary, schedule, or work.\")"))
+        XCTAssertTrue(boardSource.contains("LocalizedStringKey(\"Moves between your work, projects, and smart lists.\")"))
         XCTAssertTrue(boardSource.contains("sidebar-destination-secretary"))
         XCTAssertTrue(boardSource.contains("sidebar-destination-schedule"))
-        XCTAssertTrue(boardSource.contains("sidebar-destination-work"))
-        XCTAssertTrue(boardSource.contains("work-destination-completed"))
+        XCTAssertTrue(boardSource.contains("sidebar-destination-projects"))
+        XCTAssertTrue(boardSource.contains("sidebar-destination-completed"))
         XCTAssertTrue(boardSource.contains(".accessibilityIdentifier(\"project-sidebar-row-\\(project.id)\")"))
-        XCTAssertTrue(boardSource.contains(".accessibilityLabel(project.accessibilityProjectsHubLabel)"))
-        XCTAssertTrue(boardSource.contains(".tag(BoardRoute.project(project.id))"))
+        XCTAssertTrue(boardSource.contains(".accessibilityLabel(project.sidebarAccessibilityLabel)"))
+        XCTAssertTrue(boardSource.contains(".sidebarRow(.project(project.id), selection: $route)"))
 
         XCTAssertTrue(boardSource.contains(".accessibilityIdentifier(\"project-board-detail\")"))
         XCTAssertTrue(boardSource.contains(".accessibilityLabel(\"Project board for \\(project.title)\")"))
@@ -4515,7 +4303,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(boardSource.contains(".accessibilityIdentifier(\"project-overview-task-open-\\(task.id)\")"))
         XCTAssertTrue(boardSource.contains(".accessibilityLabel(\"Open task \\(task.title)\")"))
         XCTAssertTrue(boardSource.contains(".accessibilityHint(\"Opens the task inspector from the project overview.\")"))
-        XCTAssertTrue(boardSource.contains(".accessibilityIdentifier(\"project-overview-add-task\")"))
+        XCTAssertTrue(boardSource.contains(".accessibilityIdentifier(\"project-overview-progress\")"))
         XCTAssertTrue(boardSource.contains(".accessibilityIdentifier(\"project-local-suggestion-open-task\")"))
         XCTAssertTrue(boardSource.contains(".accessibilityHint(\"Opens the suggested task in the inspector.\")"))
         XCTAssertTrue(boardSource.contains("onOpenTaskInspector(task.id)"))
@@ -4597,15 +4385,15 @@ final class AppExperienceSourceTests: XCTestCase {
         let dailyPlanningDraftSource = try readPackageFile("Sources/SuisuiCore/App/DailyPlanningActionDraft.swift")
         let missedReviewSource = try readPackageFile("Sources/SuisuiCore/App/MissedTaskReview.swift")
 
-        XCTAssertTrue(workflowSource.contains("TodayCommandPanel"))
+        XCTAssertTrue(workflowSource.contains("TodayCaptureBar("))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-command-capture-field\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-primary-action\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-secondary-actions-menu\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-suggestion-chip-"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-schedule-draft-button\")"))
-        XCTAssertTrue(workflowSource.contains("TodayPlanSummary"))
+        XCTAssertTrue(workflowSource.contains("TodayNextActionCard("))
         XCTAssertTrue(workflowSource.contains("TodayTimeBlockList"))
-        XCTAssertTrue(workflowSource.contains("TodayAssistantRail"))
+        XCTAssertFalse(workflowSource.contains("TodayAssistantRail("))
         XCTAssertTrue(workflowSource.contains("TodayDailyPlanningReviewPanel"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-daily-planning-review\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-daily-planning-focus-"))
@@ -4620,8 +4408,9 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(workflowSource.contains("viewModel.enqueueDailyPlanningActionDraft(kind: .deferRecommendedToTomorrow)"))
         XCTAssertTrue(workflowSource.contains("viewModel.enqueueDailyPlanningActionDraft(kind: .moveRecommendedDueDateToToday)"))
         XCTAssertTrue(workflowSource.contains("viewModel.enqueueDailyPlanningActionDraft(kind: .splitRecommendedTask)"))
-        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-assistant-rail\")"))
-        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-rail-next-action\")"))
+        // One card names the next action; the old rail repeated the same task.
+        XCTAssertFalse(workflowSource.contains("today-assistant-rail"))
+        XCTAssertFalse(workflowSource.contains("today-rail-next-action"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-rail-task-detail\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-rail-actions-menu\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-rail-schedule-block\")"))
@@ -4630,7 +4419,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-rail-reminder-draft\")"))
         XCTAssertTrue(workflowSource.contains("viewModel.enqueueTodayReminderDraft(for: task.id)"))
         XCTAssertTrue(workflowSource.contains("plan.overdueCount"))
-        XCTAssertTrue(workflowSource.contains("plan.dueTodayCount"))
+        XCTAssertFalse(workflowSource.contains("plan.dueTodayCount"))
         XCTAssertTrue(workflowSource.contains("viewModel.missedTaskReview"))
         XCTAssertTrue(workflowSource.contains("CatchUpWorkflowView"))
         XCTAssertTrue(workflowSource.contains("CatchUpMissedTaskReviewPanel"))
@@ -4638,7 +4427,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(workflowSource.contains("viewModel.completeMissedTask(id: item.task.id)"))
         XCTAssertTrue(workflowSource.contains("viewModel.rescheduleMissedTaskForToday(id: item.task.id)"))
         XCTAssertTrue(workflowSource.contains("viewModel.deferMissedTaskForLater(id: item.task.id)"))
-        XCTAssertTrue(workflowSource.contains("plan.recommendationReason"))
+        XCTAssertTrue(workflowSource.contains("context.nextActionReason"))
         XCTAssertTrue(workflowSource.contains("ForEach(plan.timeBlocks)"))
         XCTAssertTrue(modelSource.contains("public struct TodayWorkflowPlan"))
         XCTAssertTrue(modelSource.contains("public struct TodayTimeBlock"))
@@ -4675,8 +4464,8 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(coreSource.contains("public func prepareTodayScheduleDraft"))
         XCTAssertTrue(coreSource.contains("public func todayPlan("))
         let reviewPanelStart = try XCTUnwrap(workflowSource.range(of: "private struct TodayDailyPlanningReviewPanel"))
-        let commandPanelStart = try XCTUnwrap(workflowSource.range(of: "struct TodayCommandPanel"))
-        let reviewPanelSource = String(workflowSource[reviewPanelStart.lowerBound..<commandPanelStart.lowerBound])
+        let planningSectionStart = try XCTUnwrap(workflowSource.range(of: "struct TodayPlanningSection"))
+        let reviewPanelSource = String(workflowSource[reviewPanelStart.lowerBound..<planningSectionStart.lowerBound])
         XCTAssertFalse(reviewPanelSource.contains("applyScheduleDraftToCalendar"))
         XCTAssertFalse(reviewPanelSource.contains("startFocus("))
         XCTAssertFalse(reviewPanelSource.contains("AVSpeechSynthesizer"))
@@ -4827,7 +4616,7 @@ final class AppExperienceSourceTests: XCTestCase {
         let workflowSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectWorkflowTodayView.swift")
         let dashboardSource = try readPackageFile("Sources/SuisuiApp/Views/TodayDashboardView.swift")
         let panelStart = try XCTUnwrap(workflowSource.range(of: "private struct TodayDailyPlanningReviewPanel"))
-        let panelEnd = try XCTUnwrap(workflowSource.range(of: "struct TodayCommandPanel"))
+        let panelEnd = try XCTUnwrap(workflowSource.range(of: "struct TodayPlanningSection"))
         let panelSource = String(workflowSource[panelStart.lowerBound..<panelEnd.lowerBound])
 
         XCTAssertFalse(panelSource.contains("makeDailyPlanningReview"))
@@ -4902,33 +4691,31 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertFalse(appSource.contains("ActionReviewPanel(viewModel: AppRuntimeFactory.makeReviewSessionViewModel(plan: plan))"))
     }
 
-    func testTodayWorkflowUsesSampleInspiredBriefingAndFlowRail() throws {
+    func testTodayKeepsOneNextActionSurface() throws {
         let workflowSource = try readProjectWorkflowSources()
         let todayWorkflowSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectWorkflowTodayView.swift")
         let dashboardSource = try readPackageFile("Sources/SuisuiApp/Views/TodayDashboardView.swift")
 
-        XCTAssertTrue(workflowSource.contains("TodayBriefingPanel"))
+        XCTAssertTrue(workflowSource.contains("TodayNextActionCard("))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-briefing-panel\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-command-capture-field\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-secondary-actions-menu\")"))
         XCTAssertTrue(workflowSource.contains("startFocus(taskID: chip.taskID)"))
-        XCTAssertTrue(workflowSource.contains("viewModel.startFocusSession(taskID: taskID)"))
-        XCTAssertTrue(workflowSource.contains("TodayFlowStrip(plan: plan)"))
-        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-flow-strip\")"))
-        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-flow-chip-\\(block.id)\")"))
-        XCTAssertFalse(workflowSource.contains(".accessibilityIdentifier(\"today-flow-optimize\")"))
+        XCTAssertTrue(workflowSource.contains("viewModel.startFocusSession("))
+        XCTAssertFalse(workflowSource.contains("TodayFlowStrip"))
+        XCTAssertFalse(workflowSource.contains("today-flow-"))
         // Today must keep exactly one focal "next action" surface. The old
         // AI suggestion card was a fourth pointer at the same task whose body
         // only said that more options live in the More menu, so it is gone and
         // must not come back.
         XCTAssertFalse(workflowSource.contains("TodayAISuggestionCard"))
         XCTAssertFalse(workflowSource.contains(".accessibilityIdentifier(\"today-ai-suggestion-card\")"))
-        XCTAssertTrue(workflowSource.contains("TodayAssistantRail"))
+        XCTAssertFalse(workflowSource.contains("TodayAssistantRail("))
         XCTAssertTrue(todayWorkflowSource.contains("let snapshot = viewModel.snapshot"))
         XCTAssertTrue(todayWorkflowSource.contains("TodayDashboardView("))
         XCTAssertTrue(todayWorkflowSource.contains("commandTitle: $commandTitle"))
         XCTAssertTrue(todayWorkflowSource.contains("snapshot: snapshot"))
-        XCTAssertTrue(dashboardSource.contains("assistantContext: snapshot.assistantContext"))
+        XCTAssertTrue(dashboardSource.contains("context: snapshot.assistantContext"))
         XCTAssertFalse(todayWorkflowSource.contains("viewModel.todayPlan()"))
         XCTAssertFalse(todayWorkflowSource.contains("viewModel.todayAssistantRailContext()"))
     }
@@ -4939,7 +4726,7 @@ final class AppExperienceSourceTests: XCTestCase {
         let cards = try readPackageFile("Sources/SuisuiApp/Views/TodayDashboardCards.swift")
         let taskList = try readPackageFile("Sources/SuisuiApp/Views/TodayDashboardTaskListView.swift")
         let rail = try readPackageFile("Sources/SuisuiApp/Views/TodayDashboardRailView.swift")
-        let focusCard = try readPackageFile("Sources/SuisuiApp/Views/TodayFocusCard.swift")
+        let nextAction = try readPackageFile("Sources/SuisuiApp/Views/TodayNextActionCard.swift")
         let workload = try readPackageFile("Sources/SuisuiCore/App/TodayWorkloadSnapshot.swift")
         let focusSession = try readPackageFile("Sources/SuisuiCore/App/FocusSession.swift")
         let settings = try readPackageFile("Sources/SuisuiCore/App/AppSettingsModel.swift")
@@ -4954,16 +4741,9 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(dashboard.contains("VisualEvidenceRuntimeContext.runtimeCalendar()"))
         XCTAssertTrue(dashboard.contains("localizedDisplayLocale()"))
         XCTAssertFalse(dashboard.contains("now: Date()"))
-        XCTAssertTrue(
-            dashboard.contains("mainContent(dashboard: dashboard, isWide: true, openReview: openReview)")
-                || dashboard.contains("mainContent(\n                                        dashboard: dashboard,\n                                        isWide: true,\n                                        stacksRecommendations: stacksRecommendations,\n                                        openReview: openReview\n                                    )")
-        )
-        XCTAssertTrue(
-            dashboard.contains("mainContent(dashboard: dashboard, isWide: false, openReview: openReview)")
-                || dashboard.contains("mainContent(dashboard: dashboard, isWide: false, stacksRecommendations: true, openReview: openReview)")
-        )
+        // Wide and compact boards show the same content; only the rail moves.
+        XCTAssertEqual(dashboard.components(separatedBy: "mainContent(dashboard: dashboard)").count - 1, 2)
         XCTAssertTrue(dashboard.contains("presentsCardsHorizontally: presentsCompactRailCardsHorizontally"))
-        XCTAssertTrue(dashboard.contains("showsSecondaryIntegrations: false"))
         XCTAssertTrue(dashboard.contains("displayName: displayName"))
         XCTAssertTrue(dashboard.contains("dailyCapacityMinutes: dailyCapacityMinutes"))
         XCTAssertTrue(todayWorkflow.contains("dashboardDisplayName: String = \"\""))
@@ -4975,7 +4755,6 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertFalse(dashboard.contains("wideBoard(dashboard: dashboard, openReview: openReview)"))
         XCTAssertTrue(dashboard.contains("accessibilityIdentifier(\"today-wide-board\")"))
         XCTAssertTrue(dashboard.contains("presentsCardsHorizontally: false"))
-        XCTAssertTrue(dashboard.contains("showsSecondaryIntegrations: false"))
         XCTAssertTrue(dashboard.contains("compactRailCardsMinimumWidth"))
         XCTAssertTrue(dashboard.contains("presentsCompactRailCardsHorizontally"))
         XCTAssertTrue(dashboard.contains("static let twoColumnMinimumWidth = primaryMinimumWidth + railMinimumWidth + columnSpacing"))
@@ -4994,7 +4773,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(todayWorkflow.contains("prefersContinuousRail: Bool? = nil"))
         XCTAssertTrue(todayWorkflow.contains("prefersContinuousRail: prefersContinuousRail"))
         XCTAssertTrue(dashboard.contains("TodayDashboardHeaderView"))
-        XCTAssertTrue(dashboard.contains("TodayDashboardRecommendationCards"))
+        XCTAssertFalse(dashboard.contains("TodayDashboardRecommendationCards"))
         XCTAssertTrue(dashboard.contains("TodayDashboardTaskListView"))
         XCTAssertTrue(dashboard.contains("TodayDashboardRailView"))
         // Wide rail stays outside the primary vertical ScrollView so it cannot clip.
@@ -5003,29 +4782,13 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(header.contains("Suisui Today: %@. %@. %@. %@. %@"))
         XCTAssertTrue(header.contains("localizedTaskCount(header.taskCount)"))
         XCTAssertTrue(header.contains("scheduledTodayLabel"))
-        XCTAssertTrue(cards.contains("today-recommendations"))
-        XCTAssertTrue(cards.contains("let recommendations: [TodayRecommendation]"))
-        XCTAssertTrue(cards.contains("Recommendation: %@. %@"))
-        XCTAssertTrue(cards.contains("let onAction: (TodayRecommendation) -> Void"))
-        XCTAssertTrue(cards.contains("var stacksVertically: Bool = false"))
-        XCTAssertTrue(cards.contains("onAction(recommendation)"))
-        XCTAssertTrue(cards.contains("accessibilityHint(accessibilityHint(for: recommendation))"))
-        XCTAssertTrue(cards.contains("case .startFocus:"))
-        XCTAssertTrue(cards.contains("case .openReview:"))
-        XCTAssertTrue(cards.contains("case .prepareScheduleDraft:"))
-        XCTAssertTrue(cards.contains("case .selectTask:"))
-        XCTAssertTrue(cards.contains("Starts local focus without changing task status or Calendar."))
-        XCTAssertTrue(cards.contains("moves to the Daily Planning Review"))
-        XCTAssertTrue(cards.contains("Adds this task to the local schedule draft without writing Calendar."))
-        XCTAssertTrue(cards.contains("today-review-card"))
-        XCTAssertTrue(cards.contains("Text(\"Needs Review\")"))
+        // Recommendation and review cards repeated the next action and the
+        // Pending Actions count, so Today no longer renders them.
+        XCTAssertFalse(cards.contains("today-recommendations"))
+        XCTAssertFalse(cards.contains("today-review-card"))
+        XCTAssertFalse(dashboard.contains("today-review-actions"))
         XCTAssertTrue(cards.contains("Text(\"External changes\")"))
-        XCTAssertTrue(cards.contains("ForEach(review.items)"))
-        XCTAssertTrue(cards.contains("today-review-item-"))
-        XCTAssertTrue(cards.contains("View all review items"))
-        XCTAssertTrue(dashboard.contains("review: dashboard.review"))
-        XCTAssertTrue(dashboard.contains("scrollProxy.scrollTo(\"today-review-actions\", anchor: .top)"))
-        XCTAssertTrue(dashboard.contains(".accessibilityFocused($isReviewActionsFocused)"))
+        XCTAssertTrue(cards.contains("today-external-activity"))
         XCTAssertFalse(todayWorkflow.contains("var openReview: () -> Void"))
         XCTAssertFalse(board.contains("openReview: { boardRouteBinding.wrappedValue = .primary(.review) }"))
         XCTAssertTrue(cards.contains("today-weekly-schedule-card"))
@@ -5038,36 +4801,17 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(rail.contains("TodayWorkloadCard(workload: dashboard.workload)"))
         XCTAssertTrue(rail.contains("min(workload.ratio, 1)"))
         XCTAssertTrue(rail.contains("Over capacity by %@."))
-        XCTAssertTrue(rail.contains("TodayFocusCard("))
-        XCTAssertTrue(focusCard.contains("today-focus-card"))
-        XCTAssertTrue(rail.contains("today-assistant-card"))
-        XCTAssertTrue(rail.contains("Suisui Assistant"))
+        XCTAssertFalse(rail.contains("TodayFocusCard("))
+        XCTAssertFalse(rail.contains("today-assistant-card"))
         XCTAssertTrue(rail.contains("let presentsCardsHorizontally: Bool"))
         XCTAssertTrue(rail.contains("AnyLayout"))
         XCTAssertTrue(rail.contains("HStackLayout"))
         XCTAssertTrue(rail.contains("VStackLayout"))
-        XCTAssertTrue(snapshotBuilder.contains("public enum TodayRecommendationAction"))
-        XCTAssertTrue(snapshotBuilder.contains("case startFocus"))
-        XCTAssertTrue(snapshotBuilder.contains("case openReview"))
-        XCTAssertTrue(snapshotBuilder.contains("case prepareScheduleDraft"))
-        XCTAssertTrue(snapshotBuilder.contains("isUnscheduledRecommendationCandidate"))
-        XCTAssertTrue(snapshotBuilder.contains("task.priority == .high"))
-        XCTAssertTrue(snapshotBuilder.contains("lhs.id < rhs.id"))
-        XCTAssertTrue(snapshotBuilder.contains("Needs scheduling"))
         XCTAssertTrue(snapshotBuilder.contains("public struct TodayWeeklyScheduleRow"))
         XCTAssertTrue(snapshotBuilder.contains("todayScheduledTaskCount"))
         XCTAssertTrue(snapshotBuilder.contains("weeklyScheduleRows"))
-        XCTAssertTrue(dashboard.contains("private func performRecommendationAction"))
-        XCTAssertTrue(dashboard.contains("viewModel.startFocusSession(taskID: taskID)"))
-        XCTAssertTrue(dashboard.contains("focusTaskPendingReplacement"))
-        XCTAssertTrue(dashboard.contains("case .openReview:"))
-        XCTAssertTrue(dashboard.contains(".accessibilityFocused($isReviewFocused)"))
-        XCTAssertFalse(dashboard.contains("viewModel.prepareTodayScheduleDraft(prioritizing: taskID)"))
-        XCTAssertTrue(dashboard.contains("viewModel.addUnscheduledTaskToScheduleDraft(taskID: taskID)"))
-        XCTAssertTrue(featureViewModel.contains("public func addUnscheduledTaskToScheduleDraft(taskID: Int64) -> Bool"))
-        XCTAssertTrue(featureViewModel.contains("VisualEvidenceRuntimeContext.referenceDate()"))
-        XCTAssertTrue(featureViewModel.contains("VisualEvidenceRuntimeContext.runtimeCalendar()"))
-        XCTAssertTrue(featureViewModel.contains("board.addUnscheduledTaskToScheduleDraft(taskID: taskID, on: referenceDate, calendar: calendar)"))
+        XCTAssertTrue(nextAction.contains("@State private var focusTaskPendingReplacement: Int64?"))
+        XCTAssertTrue(nextAction.contains("viewModel.prepareTodayScheduleDraft(prioritizing: task.id)"))
         XCTAssertTrue(featureViewModel.contains("public let focusSession: TodayFocusSessionStore"))
         XCTAssertTrue(featureViewModel.contains("public func startFocusSession("))
         XCTAssertTrue(featureViewModel.contains("focusSessionRegistry: TodayFocusSessionStoreRegistry = .shared"))
@@ -5081,18 +4825,17 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(focusSession.contains("case requiresReplacement"))
         XCTAssertFalse(focusSession.contains("ProjectBoard"))
         XCTAssertFalse(focusSession.contains("Calendar"))
-        XCTAssertTrue(focusCard.contains("today-focus-start"))
-        XCTAssertTrue(focusCard.contains("today-focus-pause"))
-        XCTAssertTrue(focusCard.contains("today-focus-resume"))
-        XCTAssertTrue(focusCard.contains("today-focus-end"))
-        XCTAssertTrue(focusCard.contains(".task"))
-        XCTAssertTrue(focusCard.contains("let startFocusSession:"))
-        XCTAssertTrue(focusCard.contains("startFocusSession(taskID, durationMinutes * 60, true)"))
-        XCTAssertFalse(focusCard.contains("session.start(taskID:"))
-        XCTAssertTrue(todayWorkflow.contains("private func startFocus(taskID: Int64)"))
-        XCTAssertTrue(todayWorkflow.contains("startFocus(taskID: chip.taskID)"))
+        XCTAssertTrue(nextAction.contains("today-primary-action"))
+        XCTAssertTrue(nextAction.contains("today-focus-pause"))
+        XCTAssertTrue(nextAction.contains("today-focus-resume"))
+        XCTAssertTrue(nextAction.contains("today-focus-end"))
+        XCTAssertTrue(nextAction.contains(".task"))
+        XCTAssertTrue(nextAction.contains("viewModel.startFocusSession("))
+        XCTAssertTrue(nextAction.contains("replaceExisting: true"))
+        XCTAssertFalse(nextAction.contains("session.start(taskID:"))
+        XCTAssertTrue(nextAction.contains("private func startFocus(taskID: Int64)"))
+        XCTAssertTrue(nextAction.contains("startFocus(taskID: chip.taskID)"))
         XCTAssertFalse(todayWorkflow.contains("viewModel.startFocus(taskID:"))
-        XCTAssertTrue(rail.contains("startFocusSession: viewModel.startFocusSession"))
         XCTAssertTrue(settings.contains("dailyWorkCapacityMinutes"))
         XCTAssertTrue(settingsView.contains("settings-daily-work-capacity"))
         XCTAssertTrue(settingsView.contains("private func dailyWorkCapacityLabel"))
@@ -5106,7 +4849,7 @@ final class AppExperienceSourceTests: XCTestCase {
         let cards = try readPackageFile("Sources/SuisuiApp/Views/TodayDashboardCards.swift")
         let taskList = try readPackageFile("Sources/SuisuiApp/Views/TodayDashboardTaskListView.swift")
         let rail = try readPackageFile("Sources/SuisuiApp/Views/TodayDashboardRailView.swift")
-        let focusCard = try readPackageFile("Sources/SuisuiApp/Views/TodayFocusCard.swift")
+        let nextAction = try readPackageFile("Sources/SuisuiApp/Views/TodayNextActionCard.swift")
         let cardModifierStart = try XCTUnwrap(dashboard.range(of: "func todayDashboardCard()")?.lowerBound)
         let dashboardViewStart = try XCTUnwrap(dashboard.range(of: "struct TodayDashboardView")?.lowerBound)
         let cardModifierScope = String(dashboard[cardModifierStart..<dashboardViewStart])
@@ -5116,23 +4859,18 @@ final class AppExperienceSourceTests: XCTestCase {
             cardModifierScope.contains(".frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)")
                 || cardModifierScope.contains(".frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)")
         )
-        XCTAssertTrue(header.contains("Divider()"))
+        XCTAssertFalse(header.contains("Divider()"))
         XCTAssertTrue(header.contains("HStack(alignment: .firstTextBaseline"))
         XCTAssertTrue(header.contains("TodayDashboardWeatherView(weather: weather)"))
-        XCTAssertTrue(cards.contains("recommendationIcon(for:"))
-        XCTAssertTrue(cards.contains("actionTitle(for:"))
         XCTAssertTrue(cards.contains(".todayDashboardCard()"))
-        XCTAssertTrue(taskList.contains("taskCountBadge"))
-        XCTAssertTrue(taskList.contains("Divider()"))
+        XCTAssertTrue(taskList.contains("localizedTaskCount(tasks.count)"))
         XCTAssertTrue(rail.contains("frame(width: 86, height: 86)"))
         XCTAssertTrue(rail.contains(".todayDashboardCard()"))
-        XCTAssertTrue(focusCard.contains("@State private var durationMinutes = 90"))
-        XCTAssertTrue(focusCard.contains(".pickerStyle(.menu)"))
-        XCTAssertTrue(focusCard.contains(".buttonStyle(.borderedProminent)"))
-        XCTAssertTrue(focusCard.contains("case .idle: durationMinutes * 60"))
+        XCTAssertTrue(nextAction.contains("@State private var durationMinutes = 25"))
+        XCTAssertTrue(nextAction.contains(".pickerStyle(.menu)"))
+        XCTAssertTrue(nextAction.contains(".buttonStyle(.borderedProminent)"))
         XCTAssertFalse(dashboard.contains(".padding(.top, isWide ? 124 : 0)"))
-        XCTAssertTrue(taskList.contains(".frame(width: 280, alignment: .leading)"))
-        XCTAssertTrue(taskList.contains("today-task-list-add"))
+        XCTAssertFalse(taskList.contains("today-task-list-add"))
         XCTAssertTrue(dashboard.contains("VStack(alignment: .leading, spacing: TodayDashboardLayoutMetrics.sectionSpacing)"))
         XCTAssertTrue(dashboard.contains("width: TodayDashboardLayoutMetrics.railMinimumWidth + 18")
             || dashboard.contains("let railSpan = TodayDashboardLayoutMetrics.railMinimumWidth + 18"))
@@ -5142,21 +4880,14 @@ final class AppExperienceSourceTests: XCTestCase {
         )
         XCTAssertTrue(dashboard.contains("CockpitSplitLayout.layoutWidth("))
         XCTAssertTrue(rail.contains("minHeight: TodayDashboardLayoutMetrics.railWidgetMinHeight"))
-        XCTAssertTrue(focusCard.contains("minHeight: TodayDashboardLayoutMetrics.railWidgetMinHeight"))
-        XCTAssertTrue(rail.contains("assistantCard\n                .frame"))
-        XCTAssertTrue(rail.contains("let cardWidth = presentsCardsHorizontally"))
-        XCTAssertTrue(dashboard.contains("availableWidth: max(boardWidth - (TodayDashboardLayoutMetrics.horizontalInsets * 2), 1)"))
-        XCTAssertTrue(dashboard.contains("availableWidth: TodayDashboardLayoutMetrics.railMinimumWidth"))
         XCTAssertFalse(dashboard.contains("TodayWorkloadCard(workload: dashboard.workload)"))
         XCTAssertFalse(dashboard.contains("TodayAssistantCard("))
         XCTAssertTrue(rail.contains("TodayWorkloadCard(workload: dashboard.workload)"))
-        XCTAssertTrue(rail.contains("TodayAssistantCard("))
+        XCTAssertFalse(rail.contains("TodayAssistantCard("))
         XCTAssertTrue(dashboard.contains("today-wide-board"))
         XCTAssertTrue(dashboard.contains(".frame(maxWidth: .infinity, alignment: .topLeading)"))
         XCTAssertTrue(dashboard.contains("width: boardWidth"))
         XCTAssertTrue(dashboard.contains("resolvedPrefersContinuousRail(boardWidth:"))
-        XCTAssertTrue(cards.contains("actionColor(for: recommendation)"))
-        XCTAssertTrue(cards.contains(".foregroundStyle(.white)"))
         XCTAssertFalse(
             cards.contains(
                 ".stroke(SuisuiBrand.soloBlue.opacity(0.28), lineWidth: 1)"
@@ -5169,18 +4900,17 @@ final class AppExperienceSourceTests: XCTestCase {
         let boardSource = try readProjectBoardSurfaceSources()
 
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-secondary-actions-menu\")"))
-        XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-secondary-add-task\")"))
+        XCTAssertFalse(workflowSource.contains("today-secondary-add-task"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-common-chip-plan-tomorrow\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-common-chip-prepare-meeting\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-common-chip-draft-reply\")"))
-        XCTAssertTrue(workflowSource.contains("commandTitle = String(localized: \"New task: \")"))
-        XCTAssertTrue(workflowSource.contains("commandTitle = String(localized: \"Plan tomorrow: \")"))
-        XCTAssertTrue(workflowSource.contains("commandTitle = String(localized: \"Prepare meeting: \")"))
-        XCTAssertTrue(workflowSource.contains("commandTitle = String(localized: \"Draft reply: \")"))
+        XCTAssertTrue(workflowSource.contains("prefill(localizedDisplay(\"Plan tomorrow: \"))"))
+        XCTAssertTrue(workflowSource.contains("prefill(localizedDisplay(\"Prepare meeting: \"))"))
+        XCTAssertTrue(workflowSource.contains("prefill(localizedDisplay(\"Draft reply: \"))"))
         XCTAssertTrue(workflowSource.contains("recommendationChips: snapshot.recommendationChips"))
         XCTAssertTrue(workflowSource.contains("let recommendationChips: [TodayRecommendationChip]"))
-        XCTAssertTrue(workflowSource.contains("ForEach(recommendationChips) { chip in"))
-        XCTAssertTrue(workflowSource.contains("TodayAssistantRail("))
+        XCTAssertTrue(workflowSource.contains("ForEach(alternatives) { chip in"))
+        XCTAssertTrue(workflowSource.contains("TodayNextActionCard("))
         XCTAssertTrue(workflowSource.contains("commandTitle: $commandTitle"))
         XCTAssertTrue(workflowSource.contains("viewModel.prepareTodayScheduleDraft(prioritizing: task.id)"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"today-rail-actions-menu\")"))
@@ -5189,7 +4919,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(workflowSource.contains("!trimmedCommandTitle.hasSuffix(\":\")"))
         XCTAssertTrue(workflowSource.contains("selectTask: selectTodayTask"))
         XCTAssertTrue(workflowSource.contains("openInspector(task.id)"))
-        XCTAssertTrue(workflowSource.contains("commandTitle = String(format: String(localized: \"Subtask for %@: \"), task.title)"))
+        XCTAssertTrue(workflowSource.contains("captureTask(localizedDisplay(\"Subtask for %@: \", task.title))"))
         XCTAssertTrue(boardSource.contains("isInspectorPresented = false"))
         XCTAssertTrue(boardSource.contains("selectTodayTask"))
         XCTAssertTrue(boardSource.contains("openInspectorForTodayRailTask: openInspectorForTodayRailTask"))
@@ -5204,20 +4934,17 @@ final class AppExperienceSourceTests: XCTestCase {
 
         let todayWorkflowScope = dashboardSource
 
-        let todayBriefingStart = try XCTUnwrap(todaySource.range(of: "private struct TodayBriefingPanel"))
-        let todayBriefingEnd = try XCTUnwrap(todaySource.range(of: "struct TodaySuggestionPanel"))
-        let todayBriefingScope = String(todaySource[todayBriefingStart.lowerBound..<todayBriefingEnd.lowerBound])
+        let nextActionSource = try readPackageFile("Sources/SuisuiApp/Views/TodayNextActionCard.swift")
+        let captureSource = try readPackageFile("Sources/SuisuiApp/Views/TodayCaptureBar.swift")
+        let todayBriefingScope = nextActionSource + captureSource
+        let planSummaryScope = nextActionSource
 
-        let primaryActionStart = try XCTUnwrap(todaySource.range(of: "private var primaryAction: some View"))
-        let primaryPresentationStart = try XCTUnwrap(todaySource.range(of: "private var primaryActionPresentation", range: primaryActionStart.upperBound..<todaySource.endIndex))
-        let primaryActionScope = String(todaySource[primaryActionStart.lowerBound..<primaryPresentationStart.lowerBound])
-        let secondaryMenuStart = try XCTUnwrap(todaySource.range(of: "private var secondaryActionsMenu", range: primaryPresentationStart.upperBound..<todaySource.endIndex))
-        let addInboxItemStart = try XCTUnwrap(todaySource.range(of: "private func addInboxItem", range: secondaryMenuStart.upperBound..<todaySource.endIndex))
-        let secondaryMenuScope = String(todaySource[secondaryMenuStart.lowerBound..<addInboxItemStart.lowerBound])
-
-        let planSummaryStart = try XCTUnwrap(todaySource.range(of: "private struct TodayPlanSummary"))
-        let countBadgeStart = try XCTUnwrap(todaySource.range(of: "private struct TodayCountBadge", range: planSummaryStart.upperBound..<todaySource.endIndex))
-        let planSummaryScope = String(todaySource[planSummaryStart.lowerBound..<countBadgeStart.lowerBound])
+        let primaryActionStart = try XCTUnwrap(nextActionSource.range(of: "private var primaryAction: some View"))
+        let focusControlsStart = try XCTUnwrap(nextActionSource.range(of: "private var focusControls: some View", range: primaryActionStart.upperBound..<nextActionSource.endIndex))
+        let primaryActionScope = String(nextActionSource[primaryActionStart.lowerBound..<focusControlsStart.lowerBound])
+        let secondaryMenuStart = try XCTUnwrap(captureSource.range(of: "private var starterMenu"))
+        let addInboxItemStart = try XCTUnwrap(captureSource.range(of: "private func addInboxItem", range: secondaryMenuStart.upperBound..<captureSource.endIndex))
+        let secondaryMenuScope = String(captureSource[secondaryMenuStart.lowerBound..<addInboxItemStart.lowerBound])
 
         let taskSurfaceStart = try XCTUnwrap(sharedSource.range(of: "struct WorkflowTaskSurface"))
         let taskSurfaceBodyStart = try XCTUnwrap(sharedSource.range(of: "\n    var body: some View {", range: taskSurfaceStart.upperBound..<sharedSource.endIndex))
@@ -5255,23 +4982,28 @@ final class AppExperienceSourceTests: XCTestCase {
             try XCTUnwrap(sharedHeaderScope.range(of: "headerAccessory()")).lowerBound
         )
 
-        // The first viewport follows heading/recommendation, reason, primary,
-        // then capture and secondary actions. This is both the visible and AX
-        // order at the 1024pt runtime viewport.
-        let briefingOrderNeedles = [
-            "TodayPlanSummary(plan: plan, viewModel: viewModel)",
-            "primaryAction",
-            "TextField(\"What should move next?\"",
-            "secondaryActionsMenu"
-        ]
-        let briefingOffsets = try briefingOrderNeedles.map { needle in
-            try XCTUnwrap(todayBriefingScope.range(of: needle)?.lowerBound)
+        // Reading order: what day it is, what to do now, how to add something,
+        // then the list and planning. This is also the AX order at 1024pt.
+        let mainContentStart = try XCTUnwrap(dashboardSource.range(of: "private func mainContent(dashboard: TodayDashboardSnapshot) -> some View"))
+        let mainContentScope = dashboardSource[mainContentStart.lowerBound...]
+        let briefingOffsets = try [
+            "TodayDashboardHeaderView(",
+            "TodayNextActionCard(",
+            "TodayCaptureBar(",
+            "TodayDashboardTaskListView(",
+            "TodayPlanningSection("
+        ].map { needle in
+            try XCTUnwrap(mainContentScope.range(of: needle)?.lowerBound, needle)
         }
         for pair in zip(briefingOffsets, briefingOffsets.dropFirst()) {
             XCTAssertLessThan(pair.0, pair.1)
         }
 
-        XCTAssertEqual(todaySource.components(separatedBy: ".buttonStyle(.borderedProminent)").count - 1, 1)
+        // Only the next-action card may use the prominent style, so Today never
+        // shows two competing primary buttons. Its variants are exclusive states.
+        for otherSource in [todaySource, dashboardSource, captureSource] {
+            XCTAssertFalse(otherSource.contains(".buttonStyle(.borderedProminent)"))
+        }
         XCTAssertTrue(primaryActionScope.contains(".accessibilityIdentifier(\"today-primary-action\")"))
         XCTAssertTrue(secondaryMenuScope.contains(".accessibilityIdentifier(\"today-secondary-actions-menu\")"))
         let planMenuIdentifiers = [
@@ -5296,16 +5028,15 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(todaySource.contains("enum TodayDashboardLayoutMetrics"))
         XCTAssertTrue(todaySource.contains("static let twoColumnMinimumWidth = primaryMinimumWidth + railMinimumWidth + columnSpacing"))
         XCTAssertTrue(workflowScope.contains(".frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)"))
-        XCTAssertTrue(workflowScope.contains(".padding(.horizontal, 18)"))
+        XCTAssertTrue(workflowScope.contains(".padding(TodayDashboardLayoutMetrics.horizontalInsets)"))
         XCTAssertTrue(workflowScope.contains(".padding(.vertical, 18)"))
         XCTAssertTrue(workflowScope.contains("TodayDashboardRailView("))
-        XCTAssertTrue(railSource.contains("TodayAssistantRail("))
+        XCTAssertTrue(railSource.contains("TodayWorkloadCard("))
         XCTAssertTrue(sharedSource.contains("let fillsAvailableHeight: Bool"))
         XCTAssertTrue(sharedSource.contains("maxHeight: fillsAvailableHeight ? .infinity : nil"))
 
-        let compactMainContentRange =
-            workflowScope.range(of: "mainContent(dashboard: dashboard, isWide: false, openReview: openReview)")
-            ?? workflowScope.range(of: "mainContent(dashboard: dashboard, isWide: false, stacksRecommendations: true, openReview: openReview)")
+        // The compact board is the last call site, so its rail follows the content.
+        let compactMainContentRange = workflowScope.range(of: "mainContent(dashboard: dashboard)", options: .backwards)
         XCTAssertLessThan(
             try XCTUnwrap(compactMainContentRange).lowerBound,
             try XCTUnwrap(workflowScope.range(of: "presentsCardsHorizontally: presentsCompactRailCardsHorizontally")).lowerBound
@@ -5339,7 +5070,9 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-calendar-apply-status-reason\")"))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-calendar-apply-status-next-step\")"))
         try assertScheduleCalendarApplyApprovedStateDoesNotAskForApprovalAgain(workflowSource)
-        XCTAssertTrue(workflowSource.contains("viewModel.addUnscheduledTaskToScheduleDraft("))
+        XCTAssertTrue(workflowSource.contains("viewModel.placeTaskInScheduleDraft("))
+        // Japanese may fold a mode label inside a word, so labels claim one line.
+        XCTAssertTrue(workflowSource.contains(".lineLimit(1)\n                        .fixedSize(horizontal: true, vertical: false)\n                        .frame(maxWidth: .infinity)"))
         XCTAssertTrue(workflowSource.contains("scheduleReadModel.unscheduledTasks"))
         XCTAssertTrue(workflowSource.contains("viewModel.enqueueScheduleReminderDraft("))
         XCTAssertTrue(workflowSource.contains(".accessibilityIdentifier(\"schedule-unscheduled-add-draft-\\(task.id)\")"))
@@ -5356,14 +5089,22 @@ final class AppExperienceSourceTests: XCTestCase {
         let scheduleWorkflowEnd = try XCTUnwrap(workflowSource.range(of: "struct DoneWorkflowView"))
         let scheduleWorkflowSource = String(workflowSource[scheduleWorkflowStart.lowerBound..<scheduleWorkflowEnd.lowerBound])
         XCTAssertTrue(scheduleWorkflowSource.contains("viewModel.prepareScheduleDraft(on: workloadReferenceDate)"))
-        XCTAssertLessThan(
-            try XCTUnwrap(scheduleWorkflowSource.range(of: "scheduleWorkflowArea")).lowerBound,
-            try XCTUnwrap(scheduleWorkflowSource.range(of: "ScheduleMiniCalendarPanel(")).lowerBound
-        )
+        // Drafting starts beside the dates it fills; approval appears once a draft exists.
+        XCTAssertTrue(scheduleWorkflowSource.contains("""
+                            ) {
+                                quickCreateButton
+                                generateDraftButton
+                            }
+        """))
+        XCTAssertTrue(scheduleWorkflowSource.contains("""
+                            if viewModel.scheduleDraft != nil || viewModel.scheduleCalendarApplyStatus != nil {
+                                scheduleWorkflowArea
+                            }
+        """))
         let workflowAreaStart = try XCTUnwrap(scheduleWorkflowSource.range(of: "private var scheduleWorkflowArea"))
-        let generateButtonStart = try XCTUnwrap(scheduleWorkflowSource.range(of: "private var generateDraftButton"))
-        let workflowAreaSource = String(scheduleWorkflowSource[workflowAreaStart.lowerBound..<generateButtonStart.lowerBound])
-        XCTAssertTrue(workflowAreaSource.contains("ScheduleDraftApprovalControls("))
+        let workflowAreaEnd = try XCTUnwrap(scheduleWorkflowSource.range(of: "private var quickCreateButton"))
+        let workflowAreaSource = String(scheduleWorkflowSource[workflowAreaStart.lowerBound..<workflowAreaEnd.lowerBound])
+        XCTAssertTrue(workflowAreaSource.contains("if viewModel.scheduleDraft != nil {\n                ScheduleDraftApprovalControls("))
         // The apply outcome lives in the mode-independent workflow area, not only the Week rail.
         XCTAssertTrue(workflowAreaSource.contains("if let status = viewModel.scheduleCalendarApplyStatus"))
         XCTAssertTrue(workflowAreaSource.contains("""
@@ -5378,7 +5119,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(modelSource.contains("public struct ScheduleDraft"))
         XCTAssertTrue(coreSource.contains("public func unscheduledScheduleTasks"))
         XCTAssertTrue(coreSource.contains("public func prepareScheduleDraft"))
-        XCTAssertTrue(coreSource.contains("public func addUnscheduledTaskToScheduleDraft"))
+        XCTAssertTrue(coreSource.contains("public func placeTaskInScheduleDraft"))
         XCTAssertTrue(coreSource.contains("public func enqueueScheduleReminderDraft"))
         XCTAssertTrue(coreSource.contains("public func enqueueScheduleDraftCalendarApply"))
         XCTAssertTrue(coreSource.contains("public func applyScheduleDraftToCalendar"))
@@ -5544,7 +5285,7 @@ final class AppExperienceSourceTests: XCTestCase {
 
         XCTAssertTrue(scheduleSource.contains("case .overview: \"Week\""))
         XCTAssertTrue(scheduleSource.contains("case .timeline: \"Day\""))
-        XCTAssertTrue(scheduleSource.contains("case .agenda: \"Schedule\""))
+        XCTAssertTrue(scheduleSource.contains("case .agenda: \"Agenda\""))
         XCTAssertTrue(scheduleSource.contains("case .workload: \"Workload\""))
         XCTAssertFalse(scheduleSource.contains("すべて"))
         XCTAssertFalse(scheduleSource.contains("同期済み"))
@@ -5630,6 +5371,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(source.contains(".keyboardShortcut(\"f\", modifiers: .command)"))
         XCTAssertTrue(source.contains(".onKeyPress(.escape)"))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"schedule-search-focus\")"))
+        XCTAssertTrue(source.contains("if isScheduleSearchOpen {"))
         XCTAssertTrue(source.contains("private enum ScheduleAgendaItem"))
         XCTAssertTrue(source.contains("ScheduleTimelineGeometry.eventOccurs("))
         XCTAssertTrue(source.contains(".accessibilityIdentifier(\"schedule-agenda-external-event-\\(event.id)\")"))
@@ -5640,7 +5382,7 @@ final class AppExperienceSourceTests: XCTestCase {
 
         XCTAssertTrue(source.contains("case .review(.schedule):"))
         XCTAssertTrue(source.contains("ScheduleWorkflowView(viewModel: viewModel)"))
-        XCTAssertTrue(source.contains("ProjectBoardWorkHubView("))
+        XCTAssertTrue(source.contains("ProjectBoardSidebarView("))
         XCTAssertFalse(source.contains("ProjectBoardReviewHubView("))
     }
 
@@ -7084,8 +6826,8 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(overviewSource.contains(".accessibilityLabel(localizedSettingsDisplay(group.group.title))"))
         XCTAssertTrue(overviewSource.contains("settings-readiness-row-"))
         XCTAssertTrue(overviewSource.contains("settings-readiness-action-"))
-        XCTAssertTrue(appSource.contains("settings-overview-detail-rail"))
-        XCTAssertTrue(appSource.contains("settings-ai-readiness-rail"))
+        XCTAssertFalse(appSource.contains("settings-overview-detail-rail"))
+        XCTAssertFalse(appSource.contains("settings-ai-readiness-rail"))
         XCTAssertTrue(appSource.contains("settings-privacy-root"))
         XCTAssertFalse(overviewSource.contains("LazyVGrid"))
     }
@@ -7215,14 +6957,14 @@ final class AppExperienceSourceTests: XCTestCase {
 
         XCTAssertTrue(overviewSource.contains("Section(\"Status Overview\")"))
         XCTAssertFalse(overviewSource.contains("SettingsAppearanceSection(appearancePreference: $appearancePreference, languagePreference: $languagePreference)"))
-        XCTAssertTrue(overviewSource.contains("settings-overview-detail-rail"))
-        XCTAssertTrue(overviewSource.contains("CockpitSplitLayout.presentsSplitRail("))
-        XCTAssertTrue(overviewSource.contains("overviewDetailRail"))
-        // Narrow Settings keep the readiness rail reachable by stacking under the form.
-        XCTAssertTrue(overviewSource.contains("ScrollView"))
-        XCTAssertTrue(aiSource.contains("settings-ai-readiness-rail"))
-        XCTAssertTrue(aiSource.contains("CockpitSplitLayout.presentsSplitRail("))
-        XCTAssertTrue(aiSource.contains("aiReadinessRail"))
+        XCTAssertTrue(overviewSource.contains("SettingsStatusOverviewView("))
+        XCTAssertTrue(overviewSource.contains("Form {"))
+        // One list says what is ready and what to fix; a second rail repeated it.
+        XCTAssertFalse(overviewSource.contains("overviewDetailRail"))
+        XCTAssertFalse(overviewSource.contains("settings-overview-detail-rail"))
+        XCTAssertFalse(aiSource.contains("settings-ai-readiness-rail"))
+        XCTAssertFalse(aiSource.contains("CockpitSplitLayout.presentsSplitRail("))
+        XCTAssertTrue(aiSource.contains("rows.filter { !$0.isSelected }"))
         XCTAssertFalse(appearanceSectionSource.contains("Save Changes"))
         XCTAssertFalse(appearanceSource.contains("Save Changes"))
         XCTAssertFalse(appearanceSectionSource.contains("Proプラン"))
@@ -7285,6 +7027,19 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertFalse(aiSource.contains("TextField(\n                    \"OpenCode Executable\""))
         XCTAssertTrue(audit.contains("Provider詳細設定は選択中providerだけを表示するcompact panelへ分離済み"))
         XCTAssertTrue(phase.contains("[x] AI tabのprovider詳細fieldは選択中providerだけを表示し"))
+    }
+
+    /// Keys are saved from several tabs; a result shown inside one tab hides
+    /// failures from the others.
+    func testSettingsResultsShowOnceBelowEveryTab() throws {
+        let views = "Sources/SuisuiApp/Views/"
+        let shell = try readPackageFile(views + "SettingsView.swift")
+        XCTAssertEqual(shell.components(separatedBy: "SettingsNoticeBar(").count - 1, 1)
+        for tab in ["Privacy", "AI", "MCP", "Sync"] {
+            let source = try readPackageFile(views + "Settings\(tab)FeatureView.swift")
+            XCTAssertFalse(source.contains("settingsViewModel.errorMessage"), tab)
+            XCTAssertFalse(source.contains("settingsViewModel.successMessage"), tab)
+        }
     }
 
     func testAISettingsTabShowsSelectedProviderReadinessBeforeProviderFields() throws {
@@ -7932,8 +7687,8 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(script.contains("open_settings_appearance_tab"))
         XCTAssertTrue(script.contains("capture_settings_appearance"))
         XCTAssertTrue(script.contains("capture_settings_ai light \"$SETTINGS_AI_LIGHT_SCREENSHOT\""))
-        XCTAssertTrue(script.contains("settings-ai-readiness-rail"))
-        XCTAssertTrue(script.contains("settings-overview-detail-rail=>"))
+        XCTAssertTrue(script.contains("ai-provider-readiness-row"))
+        XCTAssertTrue(script.contains("settings-status-overview=>"))
         XCTAssertTrue(script.contains("SETTINGS_TAB_OVERRIDE=\"AI\""))
         XCTAssertTrue(script.contains("capture_settings_privacy"))
         XCTAssertTrue(script.contains("SETTINGS_TAB_OVERRIDE=\"Privacy\""))
@@ -8002,7 +7757,7 @@ final class AppExperienceSourceTests: XCTestCase {
 
     func testUIScreenshotCaptureVerifiesTargetDestinationBeforeScreenshot() throws {
         let script = try readPackageFile("script/capture_ui_evidence.sh")
-        XCTAssertTrue(script.contains("PROJECTS_TARGET_MARKERS=\"work-hub=>|projects-portfolio-overview=>$PROJECTS_ROUTE_LABEL\""))
+        XCTAssertTrue(script.contains("PROJECTS_TARGET_MARKERS=\"projects-portfolio-overview=>$PROJECTS_ROUTE_LABEL\""))
         let axMarkerScript = try readPackageFile("script/ui_evidence_ax_marker_check.swift")
         let visualBaselines = try readPackageFile("docs/quality/visual-baselines.md")
         let phase = try readPackageFile("tasks/Phase11-ProviderSyncUXProductization.md")
@@ -8028,7 +7783,7 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(axMarkerScript.contains("missing AX identifier marker"))
         XCTAssertTrue(script.contains("project-board-detail=>Launch Readiness"))
         XCTAssertTrue(script.contains("today-workflow=>$TODAY_ROUTE_LABEL"))
-        XCTAssertTrue(script.contains("today-assistant-rail=>$TODAY_ROUTE_LABEL"))
+        XCTAssertTrue(script.contains("today-plan-summary=>$TODAY_ROUTE_LABEL"))
         XCTAssertTrue(script.contains("schedule-workflow=>$SCHEDULE_ROUTE_LABEL"))
         XCTAssertTrue(script.contains("SCHEDULE_COCKPIT_TARGET_MARKERS"))
         XCTAssertTrue(script.contains("done-workflow=>$DONE_ROUTE_LABEL"))
@@ -8193,10 +7948,10 @@ final class AppExperienceSourceTests: XCTestCase {
     func testPhase12ClickPathAuditTracksNewWorkflowScreens() throws {
         let audit = try readPackageFile("docs/ux/click-path-audit.md")
 
-        XCTAssertTrue(audit.contains("| Inbox voice detail | `Work` -> `Inbox` -> item row | 3 | Pass |"))
-        XCTAssertTrue(audit.contains("| Projects overview確認 | `Work` -> `Projects` | 2 | Pass |"))
+        XCTAssertTrue(audit.contains("| Inbox voice detail | sidebar `Inbox` -> item row | 2 | Pass |"))
+        XCTAssertTrue(audit.contains("| Projects overview確認 | sidebar `All Projects` | 1 | Pass |"))
         XCTAssertTrue(audit.contains("| Schedule確認 | sidebar `Schedule` | 1 | Pass |"))
-        XCTAssertTrue(audit.contains("| Completed確認 | `Work` -> `Completed` | 2 | Pass |"))
+        XCTAssertTrue(audit.contains("| Completed確認 | sidebar `Completed` | 1 | Pass |"))
         XCTAssertTrue(audit.contains("| Settings integrations確認 | Settings -> Status Overview | 1 | Pass |"))
         XCTAssertTrue(audit.contains("Phase 12 screenshot evidence"))
         XCTAssertTrue(audit.contains("inbox-voice-light.png"))
@@ -8398,9 +8153,9 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(clickPath.contains("## Phase 14 access-flow map (2026-07-03)"))
         XCTAssertTrue(clickPath.contains("| User goal | Access flow | Current reachability | Follow-up / PR |"))
         XCTAssertTrue(clickPath.contains("app launch -> `Schedule` -> `Generate Draft` -> `Queue Calendar Apply` -> Assistant Queue approval"))
-        XCTAssertTrue(clickPath.contains("app launch -> `Work` -> `Completed` -> completed task row -> `Follow Up` / `Reopen`"))
+        XCTAssertTrue(clickPath.contains("app launch -> `Completed` -> completed task row -> `Follow Up` / `Reopen`"))
         XCTAssertTrue(clickPath.contains("app launch -> `Settings...` / `Command+,` -> `Sync` -> Google Calendar save flow -> `Save Calendar` -> `Check Readiness`"))
-        XCTAssertTrue(clickPath.contains("app launch -> `Secretary` -> record or type -> `Save to Inbox` / `Generate Plan` -> Work Inbox or Pending Actions review"))
+        XCTAssertTrue(clickPath.contains("app launch -> `Secretary` -> record or type -> `Save to Inbox` / `Generate Plan` -> Inbox or Pending Actions review"))
         XCTAssertTrue(clickPath.contains("developer/release -> `./script/build_and_run.sh --verify` -> Project Board visible-window proof"))
 
         for token in ["#208 / PR #218", "#209 / PR #217", "#210 / PR #215", "#211 / PR #216", "#212 / PR #214"] {
@@ -8801,8 +8556,8 @@ final class AppExperienceSourceTests: XCTestCase {
         XCTAssertTrue(headerSource.contains(".accessibilityElement(children: .contain)"))
         let taskListSource = try readPackageFile("Sources/SuisuiApp/Views/TodayDashboardTaskListView.swift")
         let weeklySource = try readPackageFile("Sources/SuisuiApp/Views/TodayDashboardCards.swift")
-        XCTAssertTrue(taskListSource.contains("Grid("))
-        XCTAssertTrue(taskListSource.contains("let isWide: Bool"))
+        XCTAssertFalse(taskListSource.contains("Grid("))
+        XCTAssertFalse(taskListSource.contains("let isWide: Bool"))
         XCTAssertTrue(weeklySource.contains(".accessibilityElement(children: .contain)"))
         XCTAssertTrue(localizedDisplaySource.contains("func localizedDurationMinutes"))
         XCTAssertTrue(onboardingSource.contains("onboarding-profile-display-name"))
@@ -9155,7 +8910,7 @@ final class AppExperienceSourceTests: XCTestCase {
         ))
         XCTAssertFalse(approvedNextStep.lowercased().contains("until you approve"))
         XCTAssertFalse(approvedNextStep.contains("Pending Actions"))
-        XCTAssertTrue(waitingNextStep.contains("until you approve it in Work > Pending Actions."))
+        XCTAssertTrue(waitingNextStep.contains("until you approve it in Pending Actions."))
         XCTAssertFalse(nextStep.contains("case .waitingReview, .approved:"))
         XCTAssertFalse(title.contains("case .waitingReview, .approved:"))
 
@@ -9170,10 +8925,10 @@ final class AppExperienceSourceTests: XCTestCase {
             "String(localized: \"Calendar was not changed. To try again, edit the draft and send it for approval.\")"
         ))
         XCTAssertTrue(deferredNextStep.contains(
-            "String(localized: \"Calendar was not changed. You can still approve it later in Work > Pending Actions.\")"
+            "String(localized: \"Calendar was not changed. You can still approve it later in Pending Actions.\")"
         ))
         XCTAssertTrue(failedNextStep.contains(
-            "String(localized: \"Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry.\")"
+            "String(localized: \"Calendar may be partly updated. Check what changed in Pending Actions before you retry.\")"
         ))
         XCTAssertFalse(failedNextStep.contains("not changed"))
 
@@ -9185,7 +8940,7 @@ final class AppExperienceSourceTests: XCTestCase {
             from: "private var earlierRunNextStep: String? {",
             to: "\n    }\n}"
         )
-        XCTAssertTrue(earlierRunNextStep.contains("case .waitingReview, .deferred:\n            String(localized: \"Calendar may already have some of these blocks. Check Calendar before you approve it in Work > Pending Actions.\")"))
+        XCTAssertTrue(earlierRunNextStep.contains("case .waitingReview, .deferred:\n            String(localized: \"Calendar may already have some of these blocks. Check Calendar before you approve it in Pending Actions.\")"))
         XCTAssertTrue(earlierRunNextStep.contains("case .rejected:\n            String(localized: \"Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again.\")"))
         XCTAssertFalse(earlierRunNextStep.contains("not changed"))
         XCTAssertFalse(earlierRunNextStep.contains("unchanged"))
@@ -9196,10 +8951,10 @@ final class AppExperienceSourceTests: XCTestCase {
             "Calendar changes are approved.",
             "No further approval is needed. The changes are added to Calendar when this item runs.",
             "Calendar was not changed. To try again, edit the draft and send it for approval.",
-            "Calendar was not changed. You can still approve it later in Work > Pending Actions.",
-            "Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry.",
+            "Calendar was not changed. You can still approve it later in Pending Actions.",
+            "Calendar may be partly updated. Check what changed in Pending Actions before you retry.",
             "Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again.",
-            "Calendar may already have some of these blocks. Check Calendar before you approve it in Work > Pending Actions."
+            "Calendar may already have some of these blocks. Check Calendar before you approve it in Pending Actions."
         ] {
             XCTAssertEqual(localizableDefinitionCount(for: key, in: englishStrings), 1, key)
             XCTAssertEqual(localizableDefinitionCount(for: key, in: japaneseStrings), 1, key)
@@ -9371,6 +9126,8 @@ final class AppExperienceSourceTests: XCTestCase {
             "Sources/SuisuiApp/Views/ProjectWorkflowTodayView.swift",
             "Sources/SuisuiApp/Views/TodayDashboardView.swift",
             "Sources/SuisuiApp/Views/TodayDashboardHeaderView.swift",
+            "Sources/SuisuiApp/Views/TodayNextActionCard.swift",
+            "Sources/SuisuiApp/Views/TodayCaptureBar.swift",
             "Sources/SuisuiApp/Views/TodayDashboardCards.swift",
             "Sources/SuisuiApp/Views/TodayDashboardTaskListView.swift",
             "Sources/SuisuiApp/Views/TodayDashboardRailView.swift",

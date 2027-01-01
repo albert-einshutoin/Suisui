@@ -17,7 +17,7 @@ final class MenuBarSummaryViewModelTests: XCTestCase {
                 todayTaskCount: 1,
                 overdueTaskCount: 1,
                 dueThisWeekCount: 1,
-                recentProjectTitles: ["QZT article"]
+                recentProjects: [MenuBarRecentProject(id: 7, title: "QZT article")]
             )
         )
 
@@ -128,7 +128,11 @@ final class MenuBarSummaryViewModelTests: XCTestCase {
 
         let summary = try provider.loadMenuBarSummary()
 
-        XCTAssertEqual(summary.recentProjectTitles.first, "Launch Readiness")
+        XCTAssertEqual(
+            summary.recentProjects.first,
+            MenuBarRecentProject(id: project.id, title: "Launch Readiness"),
+            "a recent project must carry the id its menu item opens"
+        )
     }
 }
 

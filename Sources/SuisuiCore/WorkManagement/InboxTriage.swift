@@ -41,6 +41,7 @@ public struct InboxTriageRecord: Equatable, Sendable {
 public enum InboxTriageAction: Equatable, Sendable {
     case makeTask
     case makeProject
+    case moveToProject(id: Int64)
     case scheduleToday
     case reviewLater
     case complete

@@ -1,93 +1,41 @@
 import SuisuiCore
 import SwiftUI
 
+/// Capacity and the week ahead: context for the day's decision, never a second
+/// place to act. Connections appear only when they need the user.
 struct TodayDashboardRailView: View {
     let dashboard: TodayDashboardSnapshot
-    let assistantContext: TodayAssistantRailContext
-    @ObservedObject var viewModel: TodayFeatureViewModel
-    @Binding var commandTitle: String
-    let openInspector: (Int64) -> Void
     let presentsCardsHorizontally: Bool
-    let showsSecondaryIntegrations: Bool
-    let availableWidth: CGFloat
 
     var body: some View {
-        let cardWidth = presentsCardsHorizontally
-            ? max(0, (availableWidth - SuisuiSpacing.lg) / 2)
-            : availableWidth
-        let primaryLayout: AnyLayout = presentsCardsHorizontally
-            ? AnyLayout(HStackLayout(alignment: .top, spacing: SuisuiSpacing.lg))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: SuisuiSpacing.lg))
-        let integrationLayout: AnyLayout = presentsCardsHorizontally
+        let layout: AnyLayout = presentsCardsHorizontally
             ? AnyLayout(HStackLayout(alignment: .top, spacing: SuisuiSpacing.lg))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: SuisuiSpacing.lg))
         VStack(alignment: .leading, spacing: SuisuiSpacing.lg) {
-            primaryLayout {
-                workloadCard
-                    .frame(width: cardWidth, alignment: .topLeading)
-                focusCard
-                    .frame(width: cardWidth, alignment: .topLeading)
+            layout {
+                TodayWorkloadCard(workload: dashboard.workload)
+                TodayDashboardWeeklyScheduleCard(schedule: dashboard.weeklySchedule)
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            assistantCard
-                .frame(width: availableWidth, alignment: .topLeading)
-            if showsSecondaryIntegrations {
-                integrationLayout {
-                    TodayIntegrationCard(integration: dashboard.integrations.calendar)
-                        .frame(width: cardWidth, alignment: .topLeading)
-                    TodayIntegrationCard(integration: dashboard.integrations.slack)
-                        .frame(width: cardWidth, alignment: .topLeading)
-                }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+            if dashboard.integrations.calendar.needsAttention {
+                TodayIntegrationCard(integration: dashboard.integrations.calendar)
+            }
+            if dashboard.integrations.slack.needsAttention {
+                TodayIntegrationCard(integration: dashboard.integrations.slack)
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
-
-    private var workloadCard: some View {
-        TodayWorkloadCard(workload: dashboard.workload)
-    }
-
-    private var focusCard: some View {
-        TodayFocusCard(
-            session: viewModel.focusSession,
-            tasks: dashboard.tasks,
-            suggestedTaskID: dashboard.recommendation?.taskID,
-            startFocusSession: viewModel.startFocusSession,
-            openInspector: openInspector
-        )
-    }
-
-    private var assistantCard: some View {
-        TodayAssistantCard(
-            assistantContext: assistantContext,
-            viewModel: viewModel,
-            commandTitle: $commandTitle,
-            openInspector: openInspector
-        )
-    }
 }
 
-struct TodayAssistantCard: View {
-    let assistantContext: TodayAssistantRailContext
-    @ObservedObject var viewModel: TodayFeatureViewModel
-    @Binding var commandTitle: String
-    let openInspector: (Int64) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
-            Label("Suisui Assistant", systemImage: "sparkles")
-                .font(SuisuiTypography.sectionTitle)
-            TodayAssistantRail(
-                commandTitle: $commandTitle,
-                context: assistantContext,
-                viewModel: viewModel,
-                openInspector: openInspector
-            )
+private extension TodayIntegrationSnapshot {
+    /// A connection the user never set up is not a problem to solve on Today;
+    /// it stays in Settings. Only a stalled one interrupts the day.
+    var needsAttention: Bool {
+        switch state {
+        case .permissionPending, .failed: true
+        case .notConnected, .connected, .syncing, .synced: false
         }
-        .todayDashboardCard()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("today-assistant-card")
     }
 }
 

@@ -41,7 +41,12 @@ struct CommandPaletteView: View {
     }
 
     private var items: [CommandPaletteItem] {
-        CommandPaletteComposer.items(query: query, projects: projects, smartLists: smartLists)
+        CommandPaletteComposer.items(
+            query: query,
+            projects: projects,
+            smartLists: smartLists,
+            localize: { localizedDisplay($0) }
+        )
     }
 
     var body: some View {

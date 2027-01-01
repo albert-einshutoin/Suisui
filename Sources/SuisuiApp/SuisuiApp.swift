@@ -193,20 +193,13 @@ private struct SuisuiWindowCommands: Commands {
 
             Divider()
 
-            Button(localizedDisplay("Secretary")) {
-                open(.voiceCommand)
+            let items = ProjectBoardSidebarPresentation.shortcutItems
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                Button(localizedDisplay(item.title)) {
+                    open(item.route)
+                }
+                .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.command])
             }
-            .keyboardShortcut("1", modifiers: [.command])
-
-            Button(localizedDisplay("Schedule")) {
-                open(.review(.schedule))
-            }
-            .keyboardShortcut("2", modifiers: [.command])
-
-            Button(localizedDisplay("Work")) {
-                open(.primary(.today))
-            }
-            .keyboardShortcut("3", modifiers: [.command])
         }
     }
 

@@ -75,46 +75,50 @@ public enum CommandPaletteComposer {
     /// Snippets are clamped to roughly this many characters on a single line.
     public static let contentSnippetCharacterLimit = 60
 
-    /// Sidebar destinations offered by the palette, in default display order.
+    /// Sidebar destinations offered by the palette, in sidebar order.
     public static let defaultDestinations: [ProjectBoardSidebarDestination] = [
         .today,
         .inbox,
-        .assistantQueue,
         .schedule,
+        .assistantQueue,
         .done,
+        .projects,
         .catchUp
     ]
 
+    /// `localize` returns the name shown for a built-in item, so a query typed
+    /// in the app's language finds it as well as its English name.
     public static func items(
         query: String,
         projects: [(id: Int64, title: String, isArchived: Bool)],
         destinations: [ProjectBoardSidebarDestination] = defaultDestinations,
-        smartLists: [(id: String, name: String)] = []
+        smartLists: [(id: String, name: String)] = [],
+        localize: @escaping (String) -> String = { $0 }
     ) -> [CommandPaletteItem] {
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let activeProjects = projects.filter { !$0.isArchived }
 
         guard !trimmedQuery.isEmpty else {
-            var items = destinations.map(destinationItem)
-            items.append(voiceCommandWindowItem)
+            var items = [secretaryItem]
+            items.append(contentsOf: destinations.map(destinationItem))
             items.append(settingsWindowItem)
             items.append(contentsOf: smartLists.map(smartListItem))
             items.append(contentsOf: activeProjects.prefix(maxEmptyQueryProjectCount).map(projectItem))
             return Array(items.prefix(maxItemCount))
         }
 
-        var candidates = destinations.map(destinationItem)
-        candidates.append(voiceCommandWindowItem)
+        var candidates = [secretaryItem]
+        candidates.append(contentsOf: destinations.map(destinationItem))
         candidates.append(settingsWindowItem)
         candidates.append(contentsOf: smartLists.map(smartListItem))
         candidates.append(contentsOf: activeProjects.map(projectItem))
 
         let matches = candidates
             .compactMap { item -> (item: CommandPaletteItem, score: Int)? in
-                guard let score = fuzzyScore(query: trimmedQuery, candidate: item.title) else {
-                    return nil
-                }
-                return (item, score)
+                let score = names(of: item, localize: localize)
+                    .compactMap { fuzzyScore(query: trimmedQuery, candidate: $0) }
+                    .max()
+                return score.map { (item, $0) }
             }
             .sorted { lhs, rhs in
                 if lhs.score != rhs.score {
@@ -126,8 +130,16 @@ public enum CommandPaletteComposer {
                 return lhs.item.id < rhs.item.id
             }
 
-        var items = [createInboxTaskItem(title: trimmedQuery)]
-        items.append(contentsOf: matches.map(\.item))
+        // Return runs the first row. Typing the full name of a place means going
+        // there; everything else is captured first.
+        let isFullName: (CommandPaletteItem) -> Bool = { item in
+            names(of: item, localize: localize).contains {
+                $0.compare(trimmedQuery, options: [.caseInsensitive, .widthInsensitive]) == .orderedSame
+            }
+        }
+        var items = matches.map(\.item).filter(isFullName)
+        items.append(createInboxTaskItem(title: trimmedQuery))
+        items.append(contentsOf: matches.map(\.item).filter { !isFullName($0) })
         return Array(items.prefix(maxItemCount))
     }
 
@@ -256,6 +268,17 @@ public enum CommandPaletteComposer {
         return score
     }
 
+    /// Project and saved-list names are the user's own words and are never
+    /// translated.
+    private static func names(of item: CommandPaletteItem, localize: @escaping (String) -> String) -> [String] {
+        switch item.kind {
+        case .openDestination, .openVoiceCommandWindow, .openSettingsWindow:
+            [item.title, localize(item.title)]
+        default:
+            [item.title]
+        }
+    }
+
     private static func destinationItem(_ destination: ProjectBoardSidebarDestination) -> CommandPaletteItem {
         CommandPaletteItem(
             id: "destination-\(destination.accessibilityIdentifierSuffix)",
@@ -284,11 +307,11 @@ public enum CommandPaletteComposer {
         )
     }
 
-    private static var voiceCommandWindowItem: CommandPaletteItem {
+    private static var secretaryItem: CommandPaletteItem {
         CommandPaletteItem(
             id: "window-voice-command",
-            title: "Voice Command",
-            systemImage: "mic",
+            title: "Secretary",
+            systemImage: "person.crop.circle",
             kind: .openVoiceCommandWindow
         )
     }

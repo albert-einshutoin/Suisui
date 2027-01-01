@@ -125,41 +125,36 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
     // contract prevents losing the rail actions required when a task is ready.
     public static let todayCockpit = AccessibilityFocusPathRequirement(
         requiredNodeIDs: [
-            "work-destination-today",
+            "sidebar-destination-today",
             "today-workflow",
             "today-briefing-panel",
+            "today-plan-summary",
             "today-focus-recommendation",
-            "today-primary-action",
-            "today-command-capture-field",
-            "today-secondary-actions-menu",
-            "today-flow-strip",
-            "today-assistant-rail",
-            "today-rail-next-action",
             "today-rail-task-detail",
-            "today-rail-actions-menu"
+            "today-primary-action",
+            "today-rail-actions-menu",
+            "today-command-capture-field",
+            "today-secondary-actions-menu"
         ]
     )
 
     public static let todayEmptyCockpit = AccessibilityFocusPathRequirement(
         requiredNodeIDs: [
-            "work-destination-today",
+            "sidebar-destination-today",
             "today-workflow",
             "today-briefing-panel",
+            "today-plan-summary",
             "today-focus-recommendation",
             "today-primary-action",
             "today-command-capture-field",
-            "today-secondary-actions-menu",
-            "today-flow-strip",
-            "today-assistant-rail",
-            "today-rail-next-action",
-            "today-rail-task-detail"
+            "today-secondary-actions-menu"
         ]
     )
 
     private static let approvalFlowCommonNodeIDs = [
         "inbox-selected-context",
         "inbox-action-grid",
-        "work-hub-compact-navigation",
+        "sidebar-destination-pending-actions",
         "assistant-queue-workflow"
     ]
 
@@ -186,7 +181,7 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
         expectedRolesByNodeID: [
             "inbox-selected-context": .group,
             "inbox-action-grid": .group,
-            "work-hub-compact-navigation": .button,
+            "sidebar-destination-pending-actions": .button,
             "assistant-queue-workflow": .group,
             "assistant-queue-approve": .button,
             "assistant-queue-more": .button,
@@ -196,7 +191,7 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
             "assistant-queue-edit-cancel": .button
         ],
         requiredHelpNodeIDs: [
-            "work-hub-compact-navigation",
+            "sidebar-destination-pending-actions",
             "assistant-queue-approve",
             "assistant-queue-more",
             "assistant-queue-edit",
@@ -226,7 +221,7 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
         expectedRolesByNodeID: [
             "inbox-selected-context": .group,
             "inbox-action-grid": .group,
-            "work-hub-compact-navigation": .button,
+            "sidebar-destination-pending-actions": .button,
             "assistant-queue-workflow": .group,
             "assistant-queue-run": .button,
             "assistant-queue-more": .button,
@@ -236,7 +231,7 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
             "assistant-queue-edit-cancel": .button
         ],
         requiredHelpNodeIDs: [
-            "work-hub-compact-navigation",
+            "sidebar-destination-pending-actions",
             "assistant-queue-run",
             "assistant-queue-more",
             "assistant-queue-edit",
@@ -259,12 +254,12 @@ public struct AccessibilityFocusPathRequirement: Equatable, Sendable {
         expectedRolesByNodeID: [
             "inbox-selected-context": .group,
             "inbox-action-grid": .group,
-            "work-hub-compact-navigation": .button,
+            "sidebar-destination-pending-actions": .button,
             "assistant-queue-workflow": .group,
             "assistant-queue-retry": .button
         ],
         requiredHelpNodeIDs: [
-            "work-hub-compact-navigation",
+            "sidebar-destination-pending-actions",
             "assistant-queue-retry"
         ],
         dynamicNodeIDGroupAnchor: "assistant-queue-retry"

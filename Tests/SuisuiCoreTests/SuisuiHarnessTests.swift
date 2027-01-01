@@ -119,7 +119,7 @@ final class SuisuiHarnessTests: XCTestCase {
         }
         XCTAssertEqual(
             SuisuiHarnessTodayCockpitOperation.openToday.requiredFocusNodeIDs,
-            ["work-destination-today", "today-workflow"]
+            ["sidebar-destination-today", "today-workflow"]
         )
         XCTAssertEqual(
             SuisuiHarnessTodayCockpitOperation.railActions.requiredFocusNodeIDs,
@@ -843,12 +843,12 @@ final class SuisuiHarnessTests: XCTestCase {
             node("inbox-selected-context", role: .group, label: "Selected Item"),
             node("inbox-action-grid", role: .group, label: "Inbox classification actions"),
             node(
-                "work-hub-compact-navigation",
+                "sidebar-destination-pending-actions",
                 role: .button,
-                label: "Work view chooser",
-                help: "Choose Work destination."
+                label: "Pending Actions",
+                help: "Open Pending Actions."
             ),
-            node("assistant-queue-workflow", role: .group, label: "Assistant Queue"),
+            node("assistant-queue-workflow", role: .group, label: "Pending Actions"),
             node(
                 primaryID,
                 role: .button,

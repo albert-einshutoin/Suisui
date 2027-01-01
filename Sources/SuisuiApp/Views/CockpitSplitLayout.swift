@@ -44,6 +44,13 @@ enum CockpitSplitLayout {
 }
 
 extension View {
+    /// Holds a split row inside the column it is offered. `layoutWidth` comes from
+    /// the window and ignores desk padding, tab frames and legacy scrollers, so
+    /// it may only cap the row; as a fixed width it pushes the rail off-screen.
+    func cockpitSplitRow(maxWidth: CGFloat) -> some View {
+        frame(minWidth: 0, maxWidth: maxWidth, alignment: .topLeading)
+    }
+
     /// Primary column beside a fixed-width rail: compress under temporary
     /// under-measure without pushing the rail off-screen.
     func cockpitSplitPrimaryColumn() -> some View {

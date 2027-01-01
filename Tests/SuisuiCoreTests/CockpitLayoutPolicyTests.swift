@@ -55,7 +55,6 @@ final class CockpitLayoutPolicyTests: XCTestCase {
     func testFixedAndExpandingRailWidthsPerDesk() {
         XCTAssertEqual(CockpitLayoutPolicy.railWidth, 240)
         XCTAssertEqual(CockpitLayoutPolicy.inboxRailWidth, 280)
-        XCTAssertEqual(CockpitLayoutPolicy.settingsRailWidth, 280)
         XCTAssertEqual(CockpitLayoutPolicy.conversationUnderstandingRailWidth, 330)
         XCTAssertEqual(
             CockpitLayoutPolicy.railWidth(for: .today, contentWidth: 784),
@@ -63,10 +62,6 @@ final class CockpitLayoutPolicyTests: XCTestCase {
         )
         XCTAssertEqual(
             CockpitLayoutPolicy.railWidth(for: .inbox, contentWidth: 784),
-            280
-        )
-        XCTAssertEqual(
-            CockpitLayoutPolicy.railWidth(for: .settings, contentWidth: 784),
             280
         )
         XCTAssertEqual(

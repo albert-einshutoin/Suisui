@@ -97,7 +97,7 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
 
     func testRejectSelectedConfirmsExactlyTheRowsShownWhenItOpened() throws {
         let source = try readPackageFile(queuePath)
-        let toolbar = try slice(source, from: "private struct AssistantQueueBatchToolbar", to: "private struct AssistantQueueCountStrip")
+        let toolbar = try slice(source, from: "private struct AssistantQueueBatchToolbar", to: "private struct AssistantQueueRow: View")
 
         XCTAssertFalse(toolbar.contains("viewModel.rejectSelectedAssistantQueueItems()"), "confirm must not reread the live selection")
         XCTAssertEqual(occurrences(of: "viewModel.rejectAssistantQueueItems(", in: toolbar), 1)
@@ -227,10 +227,10 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
 
     func testCustomSmartListDeleteAsksFirstFromEveryTrigger() throws {
         let board = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardView.swift")
-        let work = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift")
+        let sidebar = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift")
 
-        // The wide list and the compact menu both route Delete Smart List through onDeleteSmartList.
-        XCTAssertEqual(occurrences(of: "onDeleteSmartList(", in: work), 2)
+        // The sidebar row menu is the only trigger, and it routes through onDeleteSmartList.
+        XCTAssertEqual(occurrences(of: "onDeleteSmartList(", in: sidebar), 1)
         XCTAssertEqual(occurrences(of: "onDeleteSmartList: requestSmartListDeletion", in: board), 1)
         XCTAssertFalse(board.contains("onDeleteSmartList: deleteSmartList"))
         let request = try slice(board, from: "private func requestSmartListDeletion(", to: "private func deleteSmartList(")

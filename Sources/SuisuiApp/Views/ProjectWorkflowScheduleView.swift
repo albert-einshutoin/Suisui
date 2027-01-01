@@ -30,7 +30,7 @@ private enum ScheduleSurfaceMode: String, CaseIterable, Identifiable {
         switch self {
         case .overview: "Week"
         case .timeline: "Day"
-        case .agenda: "Schedule"
+        case .agenda: "Agenda"
         case .workload: "Workload"
         }
     }
@@ -91,6 +91,23 @@ private struct ScheduleQuickDraftSelection: Identifiable {
     var isExistingDraft: Bool
 }
 
+private extension ScheduleQuickDraftSelection {
+    /// All-day work has no start of its own, so it opens at 9:00 on the day it
+    /// is listed under; the composer is where it gets a time.
+    init?(opening block: WeeklyScheduleBlock, in cockpit: WeeklyScheduleCockpit) {
+        let day = cockpit.days.first { $0.blocks.contains { $0.id == block.id } }?.date
+        guard let startAt = block.startAt ?? day.flatMap({
+            VisualEvidenceRuntimeContext.runtimeCalendar().date(bySettingHour: 9, minute: 0, second: 0, of: $0)
+        }) else { return nil }
+        self.init(
+            startAt: startAt,
+            endAt: block.endAt ?? startAt.addingTimeInterval(30 * 60),
+            taskID: block.task.id,
+            isExistingDraft: block.source == .scheduleDraft
+        )
+    }
+}
+
 struct ScheduleWorkflowView: View {
     @ObservedObject var viewModel: ProjectBoardViewModel
     @State private var workloadReferenceDate = VisualEvidenceRuntimeContext.referenceDate()
@@ -99,6 +116,7 @@ struct ScheduleWorkflowView: View {
     @State private var quickDraftSelection: ScheduleQuickDraftSelection?
     @State private var scheduleSearchText = ""
     @State private var contentFilter: ScheduleContentFilter = .all
+    @State private var isScheduleSearchOpen = false
     @FocusState private var isScheduleSearchFocused: Bool
     @Environment(\.cockpitAuthoritativeContentWidth) private var authoritativeContentWidth
 
@@ -131,8 +149,6 @@ struct ScheduleWorkflowView: View {
                         }
                     }
 
-                    scheduleWorkflowArea
-
                     // One root-owned week/day navigator keeps every mode on the
                     // same temporal context. Mode-specific panels never maintain
                     // their own week cursor, which prevents silent draft drift.
@@ -144,7 +160,16 @@ struct ScheduleWorkflowView: View {
                         nextWeek: moveWorkloadToNextWeek,
                         jumpToToday: moveWorkloadToToday,
                         jumpToDate: moveWorkload
-                    )
+                    ) {
+                        quickCreateButton
+                        generateDraftButton
+                    }
+
+                    // Approval controls mean nothing without a draft, so they
+                    // only take space once there is one or its outcome to show.
+                    if viewModel.scheduleDraft != nil || viewModel.scheduleCalendarApplyStatus != nil {
+                        scheduleWorkflowArea
+                    }
 
                     if selectedMode != .workload,
                        (scheduleSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false || contentFilter != .all),
@@ -237,7 +262,7 @@ struct ScheduleWorkflowView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("schedule-workflow")
         .accessibilityLabel("Schedule")
-        .accessibilityHint("Reviews workload and approval-ready schedule drafts from Review.")
+        .accessibilityHint("Reviews workload and approval-ready schedule drafts.")
         .onAppear {
             viewModel.refreshExternalScheduleEvents(around: workloadReferenceDate)
             prepareScheduleDraftForVisualEvidenceIfNeeded()
@@ -262,7 +287,10 @@ struct ScheduleWorkflowView: View {
 
     private var scheduleSearchAndRefresh: some View {
         HStack(spacing: 6) {
-            Button { isScheduleSearchFocused = true } label: {
+            Button {
+                isScheduleSearchOpen = true
+                isScheduleSearchFocused = true
+            } label: {
                 Label("Search schedule", systemImage: "magnifyingglass")
             }
             .labelStyle(.iconOnly)
@@ -272,21 +300,31 @@ struct ScheduleWorkflowView: View {
             .help("Search schedule")
             .accessibilityIdentifier("schedule-search-focus")
 
-            TextField("Search schedule", text: $scheduleSearchText)
-                .textFieldStyle(.roundedBorder)
-                .frame(minWidth: 150, idealWidth: 210, maxWidth: 240)
-                .focused($isScheduleSearchFocused)
-                .onKeyPress(.escape) {
-                    if scheduleSearchText.isEmpty {
-                        isScheduleSearchFocused = false
-                    } else {
-                        scheduleSearchText = ""
+            if isScheduleSearchOpen {
+                TextField("Search schedule", text: $scheduleSearchText)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(minWidth: 150, idealWidth: 210, maxWidth: 240)
+                    .focused($isScheduleSearchFocused)
+                    .onKeyPress(.escape) {
+                        if scheduleSearchText.isEmpty {
+                            isScheduleSearchFocused = false
+                            isScheduleSearchOpen = false
+                        } else {
+                            scheduleSearchText = ""
+                        }
+                        return .handled
                     }
-                    return .handled
-                }
-                .disabled(selectedMode == .workload)
-                .accessibilityIdentifier("schedule-search")
-                .accessibilityHint("Filters visible local tasks and read-only Google Calendar events by title or project.")
+                    .onAppear { isScheduleSearchFocused = true }
+                    .onChange(of: isScheduleSearchFocused) { _, isFocused in
+                        // An unused field folds away; a filter in effect stays in view.
+                        if isFocused == false, scheduleSearchText.isEmpty {
+                            isScheduleSearchOpen = false
+                        }
+                    }
+                    .disabled(selectedMode == .workload)
+                    .accessibilityIdentifier("schedule-search")
+                    .accessibilityHint("Filters visible local tasks and read-only Google Calendar events by title or project.")
+            }
 
             if scheduleSearchText.isEmpty == false {
                 Button { scheduleSearchText = "" } label: {
@@ -307,7 +345,7 @@ struct ScheduleWorkflowView: View {
             }
             .pickerStyle(.menu)
             .labelsHidden()
-            .frame(width: 100)
+            .fixedSize()
             .disabled(selectedMode == .workload)
             .accessibilityLabel("Event source")
             .accessibilityIdentifier("schedule-content-filter")
@@ -330,6 +368,10 @@ struct ScheduleWorkflowView: View {
                 Button { selectedMode = mode } label: {
                     Text(mode.title)
                         .font(.subheadline.weight(selectedMode == mode ? .semibold : .regular))
+                        // Japanese may break inside a word. Asking for the full
+                        // width lets the header stack instead of folding a label.
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 5)
                         .contentShape(Rectangle())
@@ -359,7 +401,9 @@ struct ScheduleWorkflowView: View {
 
     private var scheduleWorkflowArea: some View {
         VStack(alignment: .leading, spacing: 8) {
-            scheduleWorkflowControls
+            if viewModel.scheduleDraft != nil {
+                ScheduleDraftApprovalControls(queueCalendarApply: queueCalendarApply)
+            }
             // Shown in every mode so the queued proposal outcome stays on Schedule.
             if let status = viewModel.scheduleCalendarApplyStatus {
                 ScheduleCalendarApplyStatusCard(
@@ -369,28 +413,8 @@ struct ScheduleWorkflowView: View {
             }
         }
         .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
-    }
-
-    private var scheduleWorkflowControls: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                quickCreateButton
-                generateDraftButton
-                ScheduleDraftApprovalControls(
-                    hasDraft: viewModel.scheduleDraft != nil,
-                    queueCalendarApply: queueCalendarApply
-                )
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                quickCreateButton
-                generateDraftButton
-                ScheduleDraftApprovalControls(
-                    hasDraft: viewModel.scheduleDraft != nil,
-                    queueCalendarApply: queueCalendarApply
-                )
-            }
-        }
     }
 
     private var quickCreateButton: some View {
@@ -523,12 +547,9 @@ struct ScheduleWorkflowView: View {
     }
 
     private func openBlock(_ block: WeeklyScheduleBlock) {
-        guard let startAt = block.startAt else { return }
         quickDraftSelection = ScheduleQuickDraftSelection(
-            startAt: startAt,
-            endAt: block.endAt ?? startAt.addingTimeInterval(30 * 60),
-            taskID: block.task.id,
-            isExistingDraft: block.source == .scheduleDraft
+            opening: block,
+            in: viewModel.derivedReadModels.schedule.weeklyCockpit
         )
     }
 
@@ -606,7 +627,7 @@ struct ScheduleWorkflowView: View {
     }
 }
 
-private struct ScheduleMiniCalendarPanel: View {
+private struct ScheduleMiniCalendarPanel<Actions: View>: View {
     let overview: DailyWorkloadOverview
     let selectedDate: Date
     let showsSingleDay: Bool
@@ -614,6 +635,7 @@ private struct ScheduleMiniCalendarPanel: View {
     let nextWeek: () -> Void
     let jumpToToday: () -> Void
     let jumpToDate: (Date) -> Void
+    @ViewBuilder let actions: Actions
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
@@ -658,6 +680,8 @@ private struct ScheduleMiniCalendarPanel: View {
             .datePickerStyle(.field)
             .frame(width: 118)
             .accessibilityIdentifier("schedule-go-to-date")
+
+            actions
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -722,7 +746,7 @@ private struct ScheduleOverviewCalendar: View {
                 rail(itemLimit: nil)
                     .cockpitSplitSecondaryRail(width: railWidth)
             }
-            .frame(width: layoutWidth, alignment: .topLeading)
+            .cockpitSplitRow(maxWidth: layoutWidth)
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 calendar
@@ -847,17 +871,14 @@ private struct WeeklyScheduleTimelinePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 10) {
-                Label(title, systemImage: "calendar")
-                    .font(.headline)
-                Spacer(minLength: 8)
-                Label(focusForecastSummary, systemImage: "scope")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("schedule-focus-forecast")
-            }
+            // The mode switch above already names this view, so the panel only
+            // speaks up about workload. `title` still labels it for VoiceOver.
+            Label(focusForecastSummary, systemImage: "scope")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("schedule-focus-forecast")
 
             WeeklyScheduleTimeAxisGrid(
                 cockpit: cockpit,
@@ -913,6 +934,9 @@ private struct WeeklyScheduleTimeAxisGrid: View {
     let resizeTask: (Int64, Date, Date) -> Void
     let visibleHourRowCount: Int
     @Environment(\.displayScale) private var displayScale
+    /// Width of the scrolling hour rows. A persistent scrollbar narrows only
+    /// them, so the rows pinned above must follow or the days stop lining up.
+    @State private var hourGridWidth: CGFloat?
 
     private var slotHours: [Int] {
         Array(0...23)
@@ -942,9 +966,11 @@ private struct WeeklyScheduleTimeAxisGrid: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             dayHeaderRow
+                .frame(width: hourGridWidth)
             allDayRow
+                .frame(width: hourGridWidth)
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
                     ZStack(alignment: .topLeading) {
@@ -957,6 +983,7 @@ private struct WeeklyScheduleTimeAxisGrid: View {
                         timedBlockLayer
                         currentTimeLine
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { hourGridWidth = $0 }
                 }
                 .frame(height: ScheduleLayoutMetrics.hourRowHeight * CGFloat(visibleHourRowCount))
                 .onAppear {
@@ -973,8 +1000,9 @@ private struct WeeklyScheduleTimeAxisGrid: View {
         .accessibilityLabel("Schedule time axis grid")
         .accessibilityHint("Shows the visible week by hour without horizontal scrolling.")
         .clipShape(RoundedRectangle(cornerRadius: SuisuiRadius.card))
-        .overlay {
+        .overlay(alignment: .leading) {
             dayColumnSeparators
+                .frame(width: hourGridWidth)
         }
         .overlay {
             RoundedRectangle(cornerRadius: SuisuiRadius.card)
@@ -1056,13 +1084,13 @@ private struct WeeklyScheduleTimeAxisGrid: View {
     }
 
     private var allDayRow: some View {
-        HStack(spacing: 0) {
+        HStack(alignment: .top, spacing: 0) {
             Text("All day")
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
+                .padding(.top, 5)
                 .frame(width: 52, alignment: .topLeading)
                 .frame(minHeight: ScheduleLayoutMetrics.allDayRowHeight, alignment: .topLeading)
-                .padding(.top, 5)
             ForEach(cockpit.days) { day in
                 WeeklyScheduleTimeAxisSlot(
                     day: day,
@@ -1082,6 +1110,7 @@ private struct WeeklyScheduleTimeAxisGrid: View {
                 .accessibilityIdentifier("schedule-week-time-axis-all-day-slot-\(day.dateKey)")
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func hourRow(_ hour: Int) -> some View {
@@ -1089,9 +1118,9 @@ private struct WeeklyScheduleTimeAxisGrid: View {
             Text(hourLabel(hour))
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .frame(width: 52, alignment: .topLeading)
-                .frame(minHeight: ScheduleLayoutMetrics.hourRowHeight, alignment: .topLeading)
                 .padding(.top, 5)
+                .frame(width: 52, alignment: .topLeading)
+                .frame(maxHeight: .infinity, alignment: .topLeading)
             ForEach(cockpit.days) { day in
                 WeeklyScheduleTimeAxisSlot(
                     day: day,
@@ -1111,6 +1140,8 @@ private struct WeeklyScheduleTimeAxisGrid: View {
                 .accessibilityIdentifier("schedule-week-time-axis-slot-\(day.dateKey)-\(hour)")
             }
         }
+        // Blocks are placed by hour x row height, so no row may grow past it.
+        .frame(height: ScheduleLayoutMetrics.hourRowHeight)
     }
 
     private func allDayBlocks(for day: WeeklyScheduleDay) -> [WeeklyScheduleBlock] {
@@ -1220,14 +1251,7 @@ private struct WeeklyScheduleTimeAxisGrid: View {
     }
 
     private func openBlock(_ block: WeeklyScheduleBlock) {
-        guard let startAt = block.startAt else { return }
-        let endAt = block.endAt ?? startAt.addingTimeInterval(30 * 60)
-        quickDraftSelection = ScheduleQuickDraftSelection(
-            startAt: startAt,
-            endAt: endAt,
-            taskID: block.task.id,
-            isExistingDraft: block.source == .scheduleDraft
-        )
+        quickDraftSelection = ScheduleQuickDraftSelection(opening: block, in: cockpit)
     }
 }
 
@@ -1350,7 +1374,7 @@ private struct WeeklyScheduleTimeAxisSlot: View {
             RoundedRectangle(cornerRadius: SuisuiRadius.control)
                 .fill(SuisuiBrand.soloBlue.opacity(0.2))
                 .overlay(alignment: .topLeading) {
-                    Text("\(duration) min")
+                    Text(localizedDisplay("%d min", duration))
                         .font(.caption2.monospacedDigit())
                         .padding(3)
                 }
@@ -1408,9 +1432,9 @@ private struct WeeklyScheduleTimeAxisSlot: View {
             : blocks.map { block in
                 let source = block.source == .scheduleDraft ? String(localized: "Schedule draft") : String(localized: "Due task")
                 if block.overlapGroupSize > 1 {
-                    return "\(block.timeLabel), \(block.task.title), \(block.projectTitle), \(source), \(String(format: String(localized: "Lane %d of %d"), block.overlapLane + 1, block.overlapGroupSize))"
+                    return "\(block.displayTimeLabel), \(block.task.title), \(block.projectTitle), \(source), \(String(format: String(localized: "Lane %d of %d"), block.overlapLane + 1, block.overlapGroupSize))"
                 }
-                return "\(block.timeLabel), \(block.task.title), \(block.projectTitle), \(source)"
+                return "\(block.displayTimeLabel), \(block.task.title), \(block.projectTitle), \(source)"
             }.joined(separator: ", ")
         let externalSummary = externalEvents.map { "\($0.title), \(String(localized: "Google Calendar event"))" }
             .joined(separator: ", ")
@@ -1619,7 +1643,7 @@ private struct WeeklyScheduleTimeAxisBlock: View {
                 Text(block.task.title)
                     .font(.caption2.weight(.semibold))
                     .lineLimit(1)
-                Text(block.timeLabel)
+                Text(block.displayTimeLabel)
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -1695,7 +1719,7 @@ private struct WeeklyScheduleTimeAxisBlock: View {
 
     private var accessibilityValue: String {
         var values = [
-            block.timeLabel,
+            block.displayTimeLabel,
             block.projectTitle,
             sourceLabel
         ]
@@ -1820,9 +1844,6 @@ private struct ScheduleAgendaPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Schedule", systemImage: "list.bullet")
-                .font(.headline)
-
             if agendaDays.isEmpty {
                 Text("No schedule blocks this week.")
                     .font(.caption)
@@ -1843,7 +1864,7 @@ private struct ScheduleAgendaPanel: View {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(block.task.title)
                                                 .font(.caption.weight(.semibold))
-                                            Text("\(block.timeLabel) · \(block.projectTitle)")
+                                            Text("\(block.displayTimeLabel) · \(block.projectTitle)")
                                                 .font(.caption2)
                                                 .foregroundStyle(.secondary)
                                         }
@@ -1856,7 +1877,6 @@ private struct ScheduleAgendaPanel: View {
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                .disabled(block.startAt == nil)
                                 .accessibilityIdentifier("schedule-agenda-block-\(block.id)")
                             case let .external(event):
                                 ExternalScheduleAgendaEvent(event: event)
@@ -2343,11 +2363,12 @@ private struct DailyWorkloadPanel: View {
 
             DailyWorkloadAttentionBanner(overview: overview)
 
-            // Adaptive 96pt-minimum columns keep all seven day cards on one
-            // row inside the ~744pt panel at the canonical 1024pt viewport
-            // (7 x ~99pt + 6 x 8pt spacing), so no card is cut at the right
-            // edge and no second row gets clipped mid-content.
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8, alignment: .top)], spacing: 8) {
+            // A week is always seven columns: adaptive columns drop Saturday to
+            // a second row in a narrow window and leave gaps in a wide one.
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(minimum: 64), spacing: 8, alignment: .top), count: 7),
+                spacing: 8
+            ) {
                 ForEach(overview.days) { day in
                     Button {
                         selectDay(day)
@@ -2446,7 +2467,8 @@ private struct DailyWorkloadDayCell: View {
 
     var body: some View {
         // One headline number per day (open tasks) plus a status line that
-        // only names non-zero secondary metrics. A quiet day renders as
+        // only names non-zero secondary metrics, one per line so a narrow
+        // column never truncates them. A quiet day renders as
         // "0 Open" — never a grid of six labeled zeros. The cell has no
         // fixed maximum height, so content is never cut mid-line.
         VStack(alignment: .leading, spacing: 6) {
@@ -2487,14 +2509,8 @@ private struct DailyWorkloadDayCell: View {
                     .accessibilityValue("\(Int((day.progress * 100).rounded()))%")
             }
 
-            Text(day.loadLabel)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("schedule-workload-load-label-\(day.dateKey)")
-
             if hasSecondaryMetrics {
-                HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
                     if day.inProgressTaskCount > 0 {
                         secondaryMetric(
                             String(format: String(localized: "%d doing"), day.inProgressTaskCount),
@@ -2565,7 +2581,7 @@ private struct DailyWorkloadDayCell: View {
         Label(label, systemImage: systemImage)
             .font(SuisuiTypography.compactLabel.monospacedDigit())
             .foregroundStyle(tint)
-            .lineLimit(1)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -2769,7 +2785,6 @@ private struct ScheduleQuickDraftComposer: View {
 }
 
 private struct ScheduleDraftApprovalControls: View {
-    let hasDraft: Bool
     let queueCalendarApply: () -> Void
 
     var body: some View {
@@ -2779,15 +2794,10 @@ private struct ScheduleDraftApprovalControls: View {
             } label: {
                 Label("Queue Calendar Apply", systemImage: "tray.and.arrow.down")
             }
-            .disabled(!hasDraft)
             .accessibilityIdentifier("schedule-apply-calendar")
-            .accessibilityHint(
-                hasDraft
-                    ? "Adds reviewed schedule blocks to Pending Actions before any external Calendar write."
-                    : "Create a schedule draft first."
-            )
+            .accessibilityHint("Adds reviewed schedule blocks to Pending Actions before any external Calendar write.")
 
-            Text(hasDraft ? "External Calendar writes run from Pending Actions after approval." : "Create a schedule draft first.")
+            Text("External Calendar writes run from Pending Actions after approval.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2877,7 +2887,7 @@ private struct ScheduleCalendarApplyStatusCard: View {
         }
         return switch status {
         case .waitingReview:
-            String(localized: "Calendar is unchanged until you approve it in Work > Pending Actions.")
+            String(localized: "Calendar is unchanged until you approve it in Pending Actions.")
         case .approved:
             // Already approved: point to the run, never ask for approval again.
             String(localized: "No further approval is needed. The changes are added to Calendar when this item runs.")
@@ -2890,11 +2900,11 @@ private struct ScheduleCalendarApplyStatusCard: View {
             // same draft returns the rejected item; only an edited draft queues anew.
             String(localized: "Calendar was not changed. To try again, edit the draft and send it for approval.")
         case .deferred:
-            String(localized: "Calendar was not changed. You can still approve it later in Work > Pending Actions.")
+            String(localized: "Calendar was not changed. You can still approve it later in Pending Actions.")
         case .failed, .needsAttention:
             // Actions run in order without rollback, so a failed or blocked run
             // may already have written some blocks; never claim it did not.
-            String(localized: "Calendar may be partly updated. Check what changed in Work > Pending Actions before you retry.")
+            String(localized: "Calendar may be partly updated. Check what changed in Pending Actions before you retry.")
         case .queueFailed:
             String(localized: "Calendar was not changed. Fix the issue above, then try again.")
         }
@@ -2906,7 +2916,7 @@ private struct ScheduleCalendarApplyStatusCard: View {
     private var earlierRunNextStep: String? {
         switch status {
         case .waitingReview, .deferred:
-            String(localized: "Calendar may already have some of these blocks. Check Calendar before you approve it in Work > Pending Actions.")
+            String(localized: "Calendar may already have some of these blocks. Check Calendar before you approve it in Pending Actions.")
         case .rejected:
             String(localized: "Calendar may already have some of these blocks. Check Calendar before you edit the draft and send it again.")
         case .approved, .running, .applied, .failed, .needsAttention, .queueFailed:
@@ -3031,5 +3041,11 @@ private struct ScheduleStatusBanner: View {
         case .none:
             String(localized: "External Calendar writes require review approval.")
         }
+    }
+}
+
+private extension WeeklyScheduleBlock {
+    var displayTimeLabel: String {
+        isAllDay ? localizedDisplay("All day") : timeLabel
     }
 }

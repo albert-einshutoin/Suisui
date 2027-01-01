@@ -4,55 +4,65 @@ import SwiftUI
 import XCTest
 @testable import Suisui
 
-/// Hosts the Work list in an unshown window. Source-string checks cannot tell
-/// whether a disclosure row still selects its own destination.
+/// Hosts the sidebar in an unshown window. Source-string checks cannot tell
+/// whether a row really selects its own destination.
 @MainActor
-final class WorkHubNavigationTests: XCTestCase {
+final class SidebarNavigationTests: XCTestCase {
     private final class RouteBox: ObservableObject {
         @Published var route: BoardRoute
+        @Published var showsArchivedProjects = false
         init(_ route: BoardRoute) { self.route = route }
     }
 
     private struct Harness: View {
         @ObservedObject var box: RouteBox
         let projects: [ProjectBoardProject]
+        let defaults: UserDefaults
 
         var body: some View {
-            ProjectBoardWorkHubView(
+            ProjectBoardSidebarView(
                 route: $box.route,
+                counts: ProjectBoardSidebarCounts(inbox: 3, needsAttention: 2),
                 projects: projects,
                 smartLists: SmartList.presets,
-                assistantQueueCount: 2,
-                showsArchivedProjects: false,
+                showsArchivedProjects: box.showsArchivedProjects,
+                onOpenSearch: {},
+                onAddTask: {},
                 onCreateProject: {},
-                onToggleArchivedProjects: {},
+                onSetShowsArchivedProjects: { box.showsArchivedProjects = $0 },
                 onMoveDroppedTasks: { _, _ in false },
                 onCreateSmartList: {},
                 onDeleteSmartList: { _ in }
-            ) {
-                Color.clear
-            }
+            )
+            .defaultAppStorage(defaults)
         }
     }
 
     private let projects = (1...3).map {
         ProjectBoardProject(id: Int64($0), title: "Project \($0)", subtitle: "", columns: [])
     }
+    private let suiteName = "SidebarNavigationTests-\(UUID().uuidString)"
+    private lazy var defaults = UserDefaults(suiteName: suiteName)!
 
-    func testProjectsStayCollapsedUntilTheyAreVisited() throws {
+    override func tearDown() {
+        defaults.removePersistentDomain(forName: suiteName)
+        super.tearDown()
+    }
+
+    func testSmartListsStayCollapsedUntilOneIsVisited() throws {
         let box = RouteBox(.primary(.today))
         let window = host(box)
         let table = try XCTUnwrap(table(in: window))
         let collapsedRows = table.numberOfRows
 
-        box.route = .primary(.projects)
+        box.route = .smartList(SmartList.presets[0].id)
         settle(window)
 
-        XCTAssertGreaterThanOrEqual(table.numberOfRows, collapsedRows + projects.count)
+        XCTAssertEqual(table.numberOfRows, collapsedRows + SmartList.presets.count)
     }
 
-    func testEveryWorkRowAndProjectRowSelectsItsOwnRoute() throws {
-        let box = RouteBox(.primary(.projects))
+    func testEveryRowSelectsItsOwnRoute() throws {
+        let box = RouteBox(.smartList(SmartList.presets[0].id))
         let window = host(box)
         let table = try XCTUnwrap(table(in: window))
         var visited: Set<BoardRoute> = []
@@ -64,11 +74,9 @@ final class WorkHubNavigationTests: XCTestCase {
             visited.insert(box.route)
         }
 
-        let expected: [BoardRoute] = [
-            .primary(.today), .primary(.inbox), .primary(.projects), .review(.completed),
-            .review(.assistantQueue), .review(.automationActivity),
-            .project(1), .project(2), .project(3),
-        ]
+        let expected = ProjectBoardSidebarPresentation.shortcutItems.map(\.route)
+            + projects.map { .project($0.id) }
+            + SmartList.presets.map { .smartList($0.id) }
         for route in expected {
             XCTAssertTrue(visited.contains(route), "\(route) is not selectable")
         }
@@ -76,13 +84,13 @@ final class WorkHubNavigationTests: XCTestCase {
 
     private func host(_ box: RouteBox) -> NSWindow {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1_300, height: 900),
+            contentRect: NSRect(x: 0, y: 0, width: 260, height: 900),
             styleMask: [.titled],
             backing: .buffered,
             defer: false
         )
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: Harness(box: box, projects: projects))
+        window.contentView = NSHostingView(rootView: Harness(box: box, projects: projects, defaults: defaults))
         settle(window)
         return window
     }

@@ -129,7 +129,7 @@ struct SettingsMCPFeatureView: View {
                             LabeledContent(row.name, value: row.sourceLabel)
                         }
                         if let errorMessage = loadedExternalMCPViewModel.errorMessage {
-                            Label(errorMessage, systemImage: "exclamationmark.triangle")
+                            Label(localizedSettingsDisplay(errorMessage), systemImage: "exclamationmark.triangle")
                                 .font(.caption)
                                 .foregroundStyle(.red)
                         }
@@ -256,7 +256,7 @@ struct SettingsMCPDependencies {
 
 private extension SettingsMCPFeatureView {
     func settingsLazyLoadUnavailableHint(message: String) -> some View {
-        Label(message, systemImage: "clock")
+        Label(localizedDisplay(message), systemImage: "clock")
             .font(.caption)
             .foregroundStyle(.secondary)
             .lineLimit(2)

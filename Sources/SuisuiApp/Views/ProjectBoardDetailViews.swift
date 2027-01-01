@@ -47,132 +47,68 @@ struct ProjectsPortfolioOverview: View {
     let onOpenProject: (Int64) -> Void
     @State private var filter: ProjectPortfolioFilter = .all
     @State private var sort: ProjectPortfolioSort = .risk
-    @State private var selectedProjectID: Int64?
-    @Environment(\.cockpitAuthoritativeContentWidth) private var authoritativeContentWidth
 
     private var summaries: [ProjectPortfolioSummary] {
         sorted(filtered(viewModel.derivedReadModels.projectPortfolioSummaries))
     }
 
-    private var selectedSummary: ProjectPortfolioSummary? {
-        summaries.first { $0.projectID == selectedProjectID } ?? summaries.first
-    }
-
     var body: some View {
-        GeometryReader { proxy in
-            let layoutWidth = CockpitSplitLayout.layoutWidth(measuredWidth: proxy.size.width, authoritativeContentWidth: authoritativeContentWidth)
-            let isWide = CockpitSplitLayout.presentsSplitRail(
-                measuredWidth: proxy.size.width,
-                authoritativeContentWidth: authoritativeContentWidth
-            )
-            let railWidth = CockpitSplitLayout.railWidth(for: .projects, contentWidth: layoutWidth)
-            VStack(alignment: .leading, spacing: 14) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: 12) {
-                        ProjectPortfolioHeader(
-                            title: "Projects",
-                            subtitle: localizedCount(summaries.count, one: "%d project compared", other: "%d projects compared"),
-                            systemImage: "folder.circle",
-                            rankingRuleDescription: portfolioRankingRuleDescription
-                        )
-                        Spacer(minLength: 12)
-                        controls
-                    }
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        ProjectPortfolioHeader(
-                            title: "Projects",
-                            subtitle: localizedCount(summaries.count, one: "%d project compared", other: "%d projects compared"),
-                            systemImage: "folder.circle",
-                            rankingRuleDescription: portfolioRankingRuleDescription
-                        )
-                        controls
-                    }
+        VStack(alignment: .leading, spacing: 14) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 12) {
+                    header
+                    Spacer(minLength: 12)
+                    controls
                 }
 
-                if summaries.isEmpty {
-                    ContentUnavailableView(
-                        "No Projects",
-                        systemImage: "folder",
-                        description: Text("Create a project to compare progress, risk, and next due work.")
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if isWide {
-                    HStack(alignment: .top, spacing: CGFloat(CockpitLayoutPolicy.splitSpacing)) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            if let globalProposalTitle {
-                                projectsGlobalProposalBanner(title: globalProposalTitle)
-                            }
-                            projectGrid
-                                .cockpitSplitPrimaryColumn()
+                VStack(alignment: .leading, spacing: 10) {
+                    header
+                    controls
+                }
+            }
+
+            if summaries.isEmpty {
+                ContentUnavailableView(
+                    "No Projects",
+                    systemImage: "folder",
+                    description: Text("Create a project to compare progress, risk, and next due work.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let globalProposalTitle {
+                            projectsGlobalProposalBanner(title: globalProposalTitle)
                         }
-                        .cockpitSplitPrimaryColumn()
-                        if let selectedSummary {
-                            ProjectPortfolioSummaryRail(
-                                summary: selectedSummary,
-                                recentTaskTitle: recentTaskTitle(for: selectedSummary),
-                                todayDueTaskCount: todayDueTaskCount(for: selectedSummary),
-                                nextMilestoneTitle: nextMilestone(for: selectedSummary)?.title,
-                                milestoneTitles: milestoneTitles(for: selectedSummary),
-                                artifactTitles: artifactTitles(for: selectedSummary),
-                                priorityTaskTitles: priorityTaskTitles(for: selectedSummary),
-                                proposalTitle: localProposalTitle(for: selectedSummary),
-                                onOpen: { onOpenProject(selectedSummary.projectID) }
-                            )
-                            .cockpitSplitSecondaryRail(width: railWidth)
-                        }
-                    }
-                    .frame(width: layoutWidth, alignment: .topLeading)
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            if let globalProposalTitle {
-                                projectsGlobalProposalBanner(title: globalProposalTitle)
-                            }
-                            projectGridContent
-                            if let selectedSummary {
-                                ProjectPortfolioSummaryRail(
-                                    summary: selectedSummary,
-                                    recentTaskTitle: recentTaskTitle(for: selectedSummary),
-                                    todayDueTaskCount: todayDueTaskCount(for: selectedSummary),
-                                    nextMilestoneTitle: nextMilestone(for: selectedSummary)?.title,
-                                    milestoneTitles: milestoneTitles(for: selectedSummary),
-                                    artifactTitles: artifactTitles(for: selectedSummary),
-                                    priorityTaskTitles: priorityTaskTitles(for: selectedSummary),
-                                    proposalTitle: localProposalTitle(for: selectedSummary),
-                                    onOpen: { onOpenProject(selectedSummary.projectID) }
-                                )
-                            }
-                        }
+                        projectGrid
                     }
                 }
             }
-            .padding(18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("projects-portfolio-overview")
         .accessibilityLabel("Projects portfolio overview")
         .accessibilityHint("Compares local project progress, risk, due dates, and next actions.")
-        .onAppear {
-            reconcileSelectedProject()
-        }
-        .onChange(of: summaries.map(\.projectID)) { _, _ in
-            reconcileSelectedProject()
-        }
     }
 
+    private var header: some View {
+        ProjectPortfolioHeader(
+            title: "All Projects",
+            subtitle: localizedCount(summaries.count, one: "%d project compared", other: "%d projects compared"),
+            systemImage: "square.grid.2x2",
+            rankingRuleDescription: portfolioRankingRuleDescription
+        )
+    }
+
+    /// Cards open their project directly. A summary rail used to sit beside
+    /// them and repeat what the project's own overview shows one click later.
     private var projectGrid: some View {
-        ScrollView {
-            projectGridContent
-        }
-    }
-
-    private var projectGridContent: some View {
         LazyVGrid(
-            // ~220pt minimum keeps two portfolio cards stable at the 1024pt
-            // canonical window beside the summary rail.
-            columns: [GridItem(.adaptive(minimum: 220, maximum: 340), spacing: 12)],
+            // ~220pt minimum gives three portfolio cards at the 1024pt
+            // canonical window.
+            columns: [GridItem(.adaptive(minimum: 220), spacing: 12)],
             alignment: .leading,
             spacing: 12
         ) {
@@ -182,42 +118,11 @@ struct ProjectsPortfolioOverview: View {
                     summary: summary,
                     nextMilestoneTitle: milestone?.title,
                     nextMilestoneDueAt: milestone?.dueAt,
-                    isSelected: summary.projectID == selectedSummary?.projectID,
-                    onSelect: { selectedProjectID = summary.projectID },
                     onOpen: { onOpenProject(summary.projectID) }
                 )
             }
         }
         .padding(.vertical, 2)
-    }
-
-    private func reconcileSelectedProject() {
-        if let selectedProjectID, summaries.contains(where: { $0.projectID == selectedProjectID }) {
-            return
-        }
-        selectedProjectID = summaries.first?.projectID
-    }
-
-    private func projectTasks(for summary: ProjectPortfolioSummary) -> [ProjectBoardTask] {
-        viewModel.snapshot.projects.first { $0.id == summary.projectID }?.tasks ?? []
-    }
-
-    private func recentTaskTitle(for summary: ProjectPortfolioSummary) -> String? {
-        guard let taskID = summary.recentTaskID else { return nil }
-        return projectTasks(for: summary).first { $0.id == taskID }?.title
-    }
-
-    private func todayDueTaskCount(for summary: ProjectPortfolioSummary) -> Int {
-        let calendar = VisualEvidenceRuntimeContext.runtimeCalendar()
-        let today = calendar.startOfDay(for: VisualEvidenceRuntimeContext.referenceDate())
-        return projectTasks(for: summary).filter { task in
-            guard task.status != .done,
-                  let dueAt = task.dueAt,
-                  let dueDate = SuisuiTimestampDisplay.parse(dueAt)?.date else {
-                return false
-            }
-            return calendar.isDate(dueDate, inSameDayAs: today)
-        }.count
     }
 
     private func nextMilestone(for summary: ProjectPortfolioSummary) -> ProjectBoardMilestone? {
@@ -228,76 +133,6 @@ struct ProjectsPortfolioOverview: View {
             .first
     }
 
-    private func milestoneTitles(for summary: ProjectPortfolioSummary) -> [String] {
-        let milestones = viewModel.snapshot.projects.first { $0.id == summary.projectID }?.milestones ?? []
-        return milestones
-            .sorted { lhs, rhs in
-                if lhs.isCompleted != rhs.isCompleted {
-                    return !lhs.isCompleted && rhs.isCompleted
-                }
-                return (lhs.dueAt ?? "9999") < (rhs.dueAt ?? "9999")
-            }
-            .prefix(3)
-            .map(\.title)
-    }
-
-    private func artifactTitles(for summary: ProjectPortfolioSummary) -> [String] {
-        let artifacts = viewModel.snapshot.projects.first { $0.id == summary.projectID }?.artifacts ?? []
-        return artifacts
-            .prefix(3)
-            .map { URL(fileURLWithPath: $0.expectedPath).lastPathComponent }
-            .filter { !$0.isEmpty }
-    }
-
-    private func priorityTaskTitles(for summary: ProjectPortfolioSummary) -> [String] {
-        let openTasks = projectTasks(for: summary).filter { $0.status != .done }
-        let ranked = openTasks.sorted { lhs, rhs in
-            let leftRank = priorityRank(lhs.priority)
-            let rightRank = priorityRank(rhs.priority)
-            if leftRank != rightRank {
-                return leftRank > rightRank
-            }
-            return (lhs.dueAt ?? "9999") < (rhs.dueAt ?? "9999")
-        }
-        return Array(ranked.prefix(3).map(\.title))
-    }
-
-    private func priorityRank(_ priority: ProjectTaskPriority) -> Int {
-        switch priority {
-        case .high: return 3
-        case .medium: return 2
-        case .low: return 1
-        }
-    }
-
-    private func localProposalTitle(for summary: ProjectPortfolioSummary) -> String? {
-        let tasks = projectTasks(for: summary)
-        if let blocked = tasks.first(where: { $0.status == .blocked }) {
-            return String(
-                format: String(localized: "%@ is blocked. Resolve it before adding more work."),
-                blocked.title
-            )
-        }
-        if let highPriority = tasks.first(where: { $0.status != .done && $0.priority == .high }) {
-            return String(
-                format: String(localized: "%@ is high priority. Make it the next focused task."),
-                highPriority.title
-            )
-        }
-        if let nextDue = tasks
-            .filter({ $0.status != .done })
-            .sorted(by: { ($0.dueAt ?? "9999") < ($1.dueAt ?? "9999") })
-            .first,
-           let dueAt = nextDue.dueAt {
-            return String(
-                format: String(localized: "%@ is the next due task at %@."),
-                nextDue.title,
-                dueAt
-            )
-        }
-        return nil
-    }
-
     /// Cross-project attention only when blocked or overdue work exists locally.
     private var globalProposalTitle: String? {
         let blocked = summaries.reduce(0) { $0 + $1.blockedTaskCount }
@@ -306,22 +141,12 @@ struct ProjectsPortfolioOverview: View {
             return nil
         }
         if blocked > 0, overdue > 0 {
-            return String(
-                format: String(localized: "%d blocked and %d overdue tasks need attention across projects."),
-                blocked,
-                overdue
-            )
+            return localizedDisplay("Needs attention across projects: %d blocked, %d overdue.", blocked, overdue)
         }
         if blocked > 0 {
-            return String(
-                format: String(localized: "%d blocked tasks need attention across projects."),
-                blocked
-            )
+            return localizedDisplay("Needs attention across projects: %d blocked.", blocked)
         }
-        return String(
-            format: String(localized: "%d overdue tasks need attention across projects."),
-            overdue
-        )
+        return localizedDisplay("Needs attention across projects: %d overdue.", overdue)
     }
 
     private func projectsGlobalProposalBanner(title: String) -> some View {
@@ -339,10 +164,12 @@ struct ProjectsPortfolioOverview: View {
             Spacer(minLength: 8)
             if let focus = summaries.first(where: { $0.blockedTaskCount > 0 || $0.overdueTaskCount > 0 }) {
                 Button("Review") {
-                    selectedProjectID = focus.projectID
+                    onOpenProject(focus.projectID)
                 }
                 .controlSize(.small)
                 .buttonStyle(.bordered)
+                .help(focus.title)
+                .accessibilityIdentifier("projects-portfolio-global-proposal-open")
             }
         }
         .padding(12)
@@ -371,6 +198,9 @@ struct ProjectsPortfolioOverview: View {
                 }
             }
             .pickerStyle(.segmented)
+            // A visible label gets no width beside the segments, wraps one
+            // character per line and stretches the header. VoiceOver keeps it.
+            .labelsHidden()
             .frame(maxWidth: 420)
             .accessibilityIdentifier("projects-portfolio-filter")
 
@@ -477,99 +307,65 @@ private struct ProjectPortfolioCard: View {
     let summary: ProjectPortfolioSummary
     let nextMilestoneTitle: String?
     let nextMilestoneDueAt: String?
-    let isSelected: Bool
-    let onSelect: () -> Void
     let onOpen: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(summary.title)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .help(summary.title)
+        Button(action: onOpen) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(summary.title)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                HStack(spacing: 8) {
                     Label(localizedHealthTitle, systemImage: summary.health.systemImage)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(summary.health.tint)
+                    Spacer(minLength: 8)
+                    Text(percentLabel)
+                        .font(.caption.weight(.semibold).monospacedDigit())
                 }
-                Spacer(minLength: 8)
-                Text(percentLabel)
-                    .font(.caption.weight(.semibold))
-                    .monospacedDigit()
-            }
 
-            ProgressView(value: summary.progress)
-                .tint(summary.health.tint)
-                .accessibilityLabel("Project progress")
-                .accessibilityValue(percentLabel)
+                ProgressView(value: summary.progress)
+                    .tint(summary.health.tint)
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], alignment: .leading, spacing: 6) {
-                metric("Open", value: summary.openTaskCount, systemImage: "tray")
-                metric("Done", value: summary.doneTaskCount, systemImage: "checkmark.circle")
-                metric("Blocked", value: summary.blockedTaskCount, systemImage: "exclamationmark.octagon")
-                metric("Overdue", value: summary.overdueTaskCount, systemImage: "clock.badge.exclamationmark")
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Label(summary.nextDueAt ?? String(localized: "No due date"), systemImage: "calendar")
-                Label(localizedRiskReason, systemImage: "heart.text.square")
-                Label(summary.nextActionTitle, systemImage: "arrow.right.circle")
-                if let nextMilestoneTitle {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Label(nextMilestoneTitle, systemImage: "flag")
-                            .lineLimit(1)
-                        if let nextMilestoneDueAt {
-                            Spacer(minLength: 4)
-                            Text(nextMilestoneDueAt)
-                                .monospacedDigit()
-                        }
+                VStack(alignment: .leading, spacing: 4) {
+                    if let riskReason {
+                        Label(riskReason, systemImage: "exclamationmark.circle")
                     }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("projects-portfolio-card-milestone")
-                    .accessibilityLabel(
-                        String(
-                            format: String(localized: "Next milestone %@"),
-                            nextMilestoneTitle
-                        )
-                    )
+                    Label(nextActionTitle, systemImage: "arrow.right.circle")
+                    if let nextDueAt = summary.nextDueAt {
+                        Label(dayLabel(nextDueAt), systemImage: "calendar")
+                    }
+                    if let milestoneLabel {
+                        Label(milestoneLabel, systemImage: "flag")
+                    }
                 }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
-
-            Button(action: onOpen) {
-                Label("Open Project", systemImage: "arrow.right")
+            .padding(12)
+            .frame(
+                maxWidth: .infinity,
+                minHeight: ProjectBoardLayoutMetrics.portfolioCardMinHeight,
+                maxHeight: .infinity,
+                alignment: .topLeading
+            )
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
+            .overlay {
+                RoundedRectangle(cornerRadius: SuisuiRadius.card)
+                    .stroke(summary.health.tint.opacity(0.32), lineWidth: 1)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .help("Open project detail")
-            .accessibilityIdentifier("projects-portfolio-open-\(summary.projectID)")
-            .accessibilityHint("Opens the selected project detail without changing task status.")
+            .contentShape(RoundedRectangle(cornerRadius: SuisuiRadius.card))
         }
-        .padding(12)
-        .frame(minHeight: ProjectBoardLayoutMetrics.portfolioCardMinHeight, alignment: .topLeading)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(
-            isSelected ? SuisuiSurface.elevatedSelection : AnyShapeStyle(.regularMaterial),
-            in: RoundedRectangle(cornerRadius: 8)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(isSelected ? SuisuiBrand.soloBlue : summary.health.tint.opacity(0.32), lineWidth: isSelected ? 1.5 : 1)
-        }
-        .contentShape(RoundedRectangle(cornerRadius: 8))
-        .onTapGesture(perform: onSelect)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("projects-portfolio-card-\(summary.projectID)")
-        .accessibilityLabel(String(format: String(localized: "Project %@"), summary.title))
-        .accessibilityValue("\(localizedHealthTitle), \(percentLabel), \(localizedRiskReason)")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityHint("Selects this project summary. Open Project opens the board.")
-        .accessibilityAction(named: "Select project", onSelect)
+        .buttonStyle(.plain)
+        .help(summary.title)
+        .accessibilityIdentifier("projects-portfolio-open-\(summary.projectID)")
+        .accessibilityLabel(localizedDisplay("Project %@", summary.title))
+        .accessibilityValue(accessibilityValue)
+        .accessibilityHint(localizedDisplay("Opens this project without changing task status."))
     }
 
     private var percentLabel: String {
@@ -577,230 +373,62 @@ private struct ProjectPortfolioCard: View {
     }
 
     private var localizedHealthTitle: String {
-        String(localized: String.LocalizationValue(summary.health.title))
+        localizedDisplay(summary.health.title)
     }
 
-    private var localizedRiskReason: String {
+    private var milestoneLabel: String? {
+        guard let nextMilestoneTitle else {
+            return nil
+        }
+        guard let nextMilestoneDueAt else {
+            return nextMilestoneTitle
+        }
+        return "\(nextMilestoneTitle) · \(dayLabel(nextMilestoneDueAt))"
+    }
+
+    /// Core words the empty case in English; a task title is never translated.
+    private var nextActionTitle: String {
+        summary.openTaskCount == 0 ? localizedDisplay("No open tasks") : summary.nextActionTitle
+    }
+
+    private var accessibilityValue: String {
+        [
+            localizedHealthTitle,
+            percentLabel,
+            riskReason,
+            nextActionTitle,
+            summary.nextDueAt.map(dayLabel),
+            milestoneLabel.map { localizedDisplay("Next milestone %@", $0) }
+        ]
+        .compactMap { $0 }
+        .joined(separator: ", ")
+    }
+
+    /// Only a project that needs attention explains why; a healthy or finished
+    /// one already says so in its health label.
+    private var riskReason: String? {
         var reasons: [String] = []
         if summary.blockedTaskCount > 0 {
-            reasons.append(String(format: String(localized: "%d blocked"), summary.blockedTaskCount))
+            reasons.append(localizedDisplay("%d blocked", summary.blockedTaskCount))
         }
         if summary.overdueTaskCount > 0 {
-            reasons.append(String(format: String(localized: "%d overdue"), summary.overdueTaskCount))
+            reasons.append(localizedDisplay("%d overdue", summary.overdueTaskCount))
         }
         if !reasons.isEmpty {
             return reasons.joined(separator: ", ")
         }
         switch summary.health {
-        case .completed:
-            return String(localized: "All tracked tasks are done.")
+        case .completed, .onTrack:
+            return nil
         case .attention:
-            return String(localized: "Progress is below 25% with open work.")
-        case .onTrack:
-            return String(localized: "No blocked or overdue open tasks.")
+            return localizedDisplay("Progress is below 25% with open work.")
         case .atRisk:
-            return String(localized: "Local risk rule detected schedule pressure.")
+            return localizedDisplay("Local risk rule detected schedule pressure.")
         }
     }
 
-    private func metric(_ title: String, value: Int, systemImage: String) -> some View {
-        Label {
-            Text("\(value) \(String(localized: String.LocalizationValue(title)))")
-                .monospacedDigit()
-        } icon: {
-            Image(systemName: systemImage)
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-    }
-}
-
-private struct ProjectPortfolioSummaryRail: View {
-    let summary: ProjectPortfolioSummary
-    let recentTaskTitle: String?
-    let todayDueTaskCount: Int
-    let nextMilestoneTitle: String?
-    let milestoneTitles: [String]
-    let artifactTitles: [String]
-    let priorityTaskTitles: [String]
-    let proposalTitle: String?
-    let onOpen: () -> Void
-
-    private var localizedRiskReason: String {
-        var reasons: [String] = []
-        if summary.blockedTaskCount > 0 {
-            reasons.append(String(format: String(localized: "%d blocked"), summary.blockedTaskCount))
-        }
-        if summary.overdueTaskCount > 0 {
-            reasons.append(String(format: String(localized: "%d overdue"), summary.overdueTaskCount))
-        }
-        if !reasons.isEmpty {
-            return reasons.joined(separator: ", ")
-        }
-        switch summary.health {
-        case .completed:
-            return String(localized: "All tracked tasks are done.")
-        case .attention:
-            return String(localized: "Progress is below 25% with open work.")
-        case .onTrack:
-            return String(localized: "No blocked or overdue open tasks.")
-        case .atRisk:
-            return String(localized: "Local risk rule detected schedule pressure.")
-        }
-    }
-
-    var body: some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
-                Label("Selected project", systemImage: "folder")
-                    .font(SuisuiTypography.sectionTitle)
-                Text(summary.title)
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
-                summaryWidget {
-                    Label(String(localized: String.LocalizationValue(summary.health.title)), systemImage: summary.health.systemImage)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(summary.health.tint)
-                    ProgressView(value: summary.progress)
-                        .tint(summary.health.tint)
-                        .accessibilityLabel("Project progress")
-                        .accessibilityValue("\(Int((summary.progress * 100).rounded()))%")
-                }
-                summaryWidget {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label(summary.nextDueAt ?? String(localized: "No due date"), systemImage: "calendar")
-                        Label(summary.nextActionTitle, systemImage: "arrow.right.circle")
-                        Label(localizedRiskReason, systemImage: "heart.text.square")
-                        if todayDueTaskCount > 0 {
-                            Label {
-                                Text(localizedCount(todayDueTaskCount, one: "%d task due today", other: "%d tasks due today"))
-                            } icon: {
-                                Image(systemName: "sun.max")
-                            }
-                        }
-                        if let recentTaskTitle {
-                            Label(recentTaskTitle, systemImage: "clock.arrow.circlepath")
-                                .lineLimit(2)
-                        }
-                        if let nextMilestoneTitle {
-                            Label(nextMilestoneTitle, systemImage: "flag")
-                                .lineLimit(2)
-                        }
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-                if !milestoneTitles.isEmpty {
-                    summarySection(
-                        titleKey: "Milestones",
-                        systemImage: "flag",
-                        accessibilityIdentifier: "projects-portfolio-summary-milestones"
-                    ) {
-                        ForEach(Array(milestoneTitles.enumerated()), id: \.offset) { _, title in
-                            Text(title)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                        }
-                    }
-                }
-                summarySection(
-                    titleKey: "Today's Priority Tasks",
-                    systemImage: "checklist",
-                    accessibilityIdentifier: "projects-portfolio-summary-priority-tasks"
-                ) {
-                    if priorityTaskTitles.isEmpty {
-                        Text("No open priority tasks.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(Array(priorityTaskTitles.enumerated()), id: \.offset) { _, title in
-                            Text(title)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                        }
-                    }
-                }
-                summarySection(
-                    titleKey: "Artifacts",
-                    systemImage: "doc",
-                    accessibilityIdentifier: "projects-portfolio-summary-artifacts"
-                ) {
-                    if artifactTitles.isEmpty {
-                        Text("No linked artifacts yet.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(Array(artifactTitles.enumerated()), id: \.offset) { _, title in
-                            Text(title)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-                }
-                if let proposalTitle {
-                    summarySection(
-                        titleKey: "Suisui Suggestion",
-                        systemImage: "sparkles",
-                        accessibilityIdentifier: "projects-portfolio-summary-proposal"
-                    ) {
-                        Text(proposalTitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button(action: onOpen) {
-                            Label("Review in project", systemImage: "arrow.right")
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    }
-                }
-                Button(action: onOpen) {
-                    Label("Open Project", systemImage: "arrow.right")
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .accessibilityIdentifier("projects-portfolio-summary-open-\(summary.projectID)")
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card, style: .continuous))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("projects-portfolio-summary")
-        .accessibilityLabel(String(format: String(localized: "Selected project %@"), summary.title))
-    }
-
-    private func summaryWidget<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            content()
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(SuisuiTone.neutral.color.opacity(0.12), in: RoundedRectangle(cornerRadius: SuisuiRadius.control, style: .continuous))
-    }
-
-    private func summarySection<Content: View>(
-        titleKey: String,
-        systemImage: String,
-        accessibilityIdentifier: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(LocalizedStringKey(titleKey), systemImage: systemImage)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            content()
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(SuisuiTone.neutral.color.opacity(0.12), in: RoundedRectangle(cornerRadius: SuisuiRadius.control, style: .continuous))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(accessibilityIdentifier)
+    private func dayLabel(_ dueAt: String) -> String {
+        SuisuiTimestampDisplay.dayLabel(dueAt, locale: localizedDisplayLocale())
     }
 }
 
@@ -855,7 +483,6 @@ struct ProjectBoardDetail: View {
                     ProjectDetailOverview(
                         project: project,
                         viewModel: viewModel,
-                        onAddTask: { startComposingTask() },
                         onOpenTaskInspector: onOpenTaskInspector
                     )
                 case .board:
@@ -914,7 +541,6 @@ private struct ArchivedProjectReadOnlyState: View {
 private struct ProjectDetailOverview: View {
     let project: ProjectBoardProject
     @ObservedObject var viewModel: ProjectBoardViewModel
-    let onAddTask: () -> Void
     let onOpenTaskInspector: (Int64) -> Void
     @Environment(\.cockpitAuthoritativeContentWidth) private var authoritativeContentWidth
 
@@ -951,7 +577,7 @@ private struct ProjectDetailOverview: View {
                             }
                             .cockpitSplitSecondaryRail(width: railWidth)
                         }
-                        .frame(width: layoutWidth, alignment: .topLeading)
+                        .cockpitSplitRow(maxWidth: layoutWidth)
                     } else {
                         LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
                             primaryOverviewPanels
@@ -974,7 +600,6 @@ private struct ProjectDetailOverview: View {
     private var primaryOverviewPanels: some View {
         ProjectTaskSnapshotSection(
             project: project,
-            onAddTask: onAddTask,
             onOpenTaskInspector: onOpenTaskInspector
         )
         ProjectMilestoneSection(project: project, viewModel: viewModel)
@@ -1030,15 +655,17 @@ private struct ProjectProgressOverview: View {
         }
         .padding(12)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("project-overview-progress")
     }
 
     @ViewBuilder
     private var metricBadges: some View {
         ProjectMetricBadge(label: "Open", value: openCount, tint: .blue)
         ProjectMetricBadge(label: "Done", value: completedCount, tint: .green)
-        ProjectMetricBadge(label: "Blocked", value: blockedCount, tint: .orange)
-        ProjectMetricBadge(label: "Milestones", value: project.milestones.count, tint: .teal)
-        ProjectMetricBadge(label: "Artifacts", value: project.artifacts.count, tint: .purple)
+        if blockedCount > 0 {
+            ProjectMetricBadge(label: "Blocked", value: blockedCount, tint: .orange)
+        }
     }
 }
 
@@ -1065,7 +692,6 @@ private struct ProjectMetricBadge: View {
 
 private struct ProjectTaskSnapshotSection: View {
     let project: ProjectBoardProject
-    let onAddTask: () -> Void
     let onOpenTaskInspector: (Int64) -> Void
 
     private var openTasks: [ProjectBoardTask] {
@@ -1127,15 +753,6 @@ private struct ProjectTaskSnapshotSection: View {
                     .accessibilityHint("Opens the task inspector from the project overview.")
                 }
             }
-
-            Button(action: onAddTask) {
-                Label("Add Task", systemImage: "plus")
-            }
-            .controlSize(.small)
-            .help("Add task to \(project.title)")
-            .accessibilityIdentifier("project-overview-add-task")
-            .accessibilityLabel("Add task to \(project.title)")
-            .accessibilityHint("Opens the inline composer for a new local task.")
         }
     }
 }
@@ -1145,6 +762,7 @@ private struct ProjectMilestoneSection: View {
     @ObservedObject var viewModel: ProjectBoardViewModel
     @State private var milestoneTitle = ""
     @State private var milestoneDueAt = ""
+    @State private var isAdding = false
 
     private var orderedMilestones: [ProjectBoardMilestone] {
         project.milestones.sorted { lhs, rhs in
@@ -1161,18 +779,28 @@ private struct ProjectMilestoneSection: View {
     }
 
     var body: some View {
-        ProjectOverviewPanel(title: "Milestones", systemImage: "flag.checkered") {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    milestoneTitleField
-                    milestoneDueField
-                    addButton
-                }
+        ProjectOverviewPanel(
+            title: "Milestones",
+            systemImage: "flag.checkered",
+            form: project.isArchived ? nil : ProjectOverviewPanelForm(
+                title: "Add Milestone",
+                identifier: "project-milestone-show-form",
+                isPresented: $isAdding
+            )
+        ) {
+            if isAdding {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        milestoneTitleField
+                        milestoneDueField
+                        addButton
+                    }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    milestoneTitleField
-                    milestoneDueField
-                    addButton
+                    VStack(alignment: .leading, spacing: 8) {
+                        milestoneTitleField
+                        milestoneDueField
+                        addButton
+                    }
                 }
             }
 
@@ -1218,9 +846,9 @@ private struct ProjectMilestoneSection: View {
 
     private func milestoneDueLabel(_ dueAt: String?) -> String {
         guard let dueAt else {
-            return String(localized: "No due date")
+            return localizedDisplay("No due date")
         }
-        return SuisuiTimestampDisplay.dayLabel(dueAt)
+        return SuisuiTimestampDisplay.dayLabel(dueAt, locale: localizedDisplayLocale())
     }
 
     private func addMilestone() {
@@ -1270,18 +898,29 @@ private struct ProjectArtifactSection: View {
     let project: ProjectBoardProject
     @ObservedObject var viewModel: ProjectBoardViewModel
     @State private var artifactPath = ""
+    @State private var isAdding = false
 
     var body: some View {
-        ProjectOverviewPanel(title: "Artifacts", systemImage: "doc.text") {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    artifactPathField
-                    trackArtifactButton
-                }
+        ProjectOverviewPanel(
+            title: "Artifacts",
+            systemImage: "doc.text",
+            form: project.isArchived ? nil : ProjectOverviewPanelForm(
+                title: "Track Artifact",
+                identifier: "project-artifact-show-form",
+                isPresented: $isAdding
+            )
+        ) {
+            if isAdding {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        artifactPathField
+                        trackArtifactButton
+                    }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    artifactPathField
-                    trackArtifactButton
+                    VStack(alignment: .leading, spacing: 8) {
+                        artifactPathField
+                        trackArtifactButton
+                    }
                 }
             }
 
@@ -1605,7 +1244,7 @@ private enum ProjectTimelineItem: Identifiable {
     }
 
     var displayDueLabel: String {
-        SuisuiTimestampDisplay.dayLabel(dueAt)
+        SuisuiTimestampDisplay.dayLabel(dueAt, locale: localizedDisplayLocale())
     }
 
     var isMilestone: Bool {
@@ -1732,35 +1371,42 @@ private struct ProjectLocalSuggestionPanel: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
 
-                HStack(spacing: 8) {
-                    Button {
-                        onOpenTaskInspector(suggestedTask.id)
-                    } label: {
-                        Label("Open Task", systemImage: "info.circle")
-                    }
-                    .controlSize(.small)
-                    .help("Open the suggested task")
-                    .accessibilityIdentifier("project-local-suggestion-open-task")
-                    .accessibilityHint("Opens the suggested task in the inspector.")
-
-                    if suggestedTask.status == .blocked {
-                        Button {
-                            _ = viewModel.answerProjectAssistantQuestion("Review blocked task", projectID: project.id)
-                            _ = viewModel.prepareProjectAssistantSuggestedActionForReview(projectID: project.id)
-                        } label: {
-                            Label("Review Action", systemImage: "doc.text.magnifyingglass")
-                        }
-                        .controlSize(.small)
-                        .help("Prepare suggested action for review")
-                        .accessibilityIdentifier("project-local-suggestion-review-action")
-                        .accessibilityHint("Prepares the suggested blocked task action for review without writing task status.")
-                    }
+                // The panel narrows with the window; stack before titles truncate.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { actions(for: suggestedTask) }
+                    VStack(alignment: .leading, spacing: 6) { actions(for: suggestedTask) }
                 }
             } else {
                 Text("No open work needs attention.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func actions(for suggestedTask: ProjectBoardTask) -> some View {
+        Button {
+            onOpenTaskInspector(suggestedTask.id)
+        } label: {
+            Label("Open Task", systemImage: "info.circle")
+        }
+        .controlSize(.small)
+        .help("Open the suggested task")
+        .accessibilityIdentifier("project-local-suggestion-open-task")
+        .accessibilityHint("Opens the suggested task in the inspector.")
+
+        if suggestedTask.status == .blocked {
+            Button {
+                _ = viewModel.answerProjectAssistantQuestion("Review blocked task", projectID: project.id)
+                _ = viewModel.prepareProjectAssistantSuggestedActionForReview(projectID: project.id)
+            } label: {
+                Label("Review Action", systemImage: "doc.text.magnifyingglass")
+            }
+            .controlSize(.small)
+            .help("Prepare suggested action for review")
+            .accessibilityIdentifier("project-local-suggestion-review-action")
+            .accessibilityHint("Prepares the suggested blocked task action for review without writing task status.")
         }
     }
 
@@ -1772,25 +1418,51 @@ private struct ProjectLocalSuggestionPanel: View {
             return localizedDisplay("%@ is high priority. Make it the next focused task.", task.title)
         }
         if let dueAt = task.dueAt {
-            return localizedDisplay("%@ is the next due task at %@.", task.title, dueAt)
+            return localizedDisplay(
+                "%@ is the next due task at %@.",
+                task.title,
+                SuisuiTimestampDisplay.dayLabel(dueAt, locale: localizedDisplayLocale())
+            )
         }
         return localizedDisplay("Continue with %@.", task.title)
     }
 }
 
+/// Lets a panel keep its entry fields out of the way until they are asked for.
+private struct ProjectOverviewPanelForm {
+    let title: String
+    let identifier: String
+    let isPresented: Binding<Bool>
+}
+
 private struct ProjectOverviewPanel<Content: View>: View {
     let title: String
     let systemImage: String
+    var form: ProjectOverviewPanelForm?
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label {
-                Text(LocalizedStringKey(title))
-            } icon: {
-                Image(systemName: systemImage)
-            }
+            HStack(spacing: 8) {
+                Label {
+                    Text(LocalizedStringKey(title))
+                } icon: {
+                    Image(systemName: systemImage)
+                }
                 .font(.headline)
+                if let form {
+                    Spacer(minLength: 8)
+                    Toggle(isOn: form.isPresented) {
+                        Label(LocalizedStringKey(form.title), systemImage: "plus")
+                    }
+                    .toggleStyle(.button)
+                    .buttonStyle(.borderless)
+                    .labelStyle(.iconOnly)
+                    .controlSize(.small)
+                    .help(LocalizedStringKey(form.title))
+                    .accessibilityIdentifier(form.identifier)
+                }
+            }
             content()
         }
         .padding(12)
@@ -1812,7 +1484,7 @@ private struct ProjectHeaderSummary: View {
                     .help(project.title)
 
                 HStack(spacing: 8) {
-                    Text(project.subtitle)
+                    Text(localizedProjectTaskCounts(project))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                         .truncationMode(.tail)
@@ -1832,7 +1504,7 @@ private struct ProjectHeaderSummary: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(project.title)
-        .accessibilityValue(project.subtitle)
+        .accessibilityValue(localizedProjectTaskCounts(project))
         .accessibilitySortPriority(3)
     }
 }
@@ -2118,8 +1790,8 @@ private struct BoardColumnView: View {
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
-                .help("Add task to \(column.title)")
-                .accessibilityLabel("Add task to \(column.title)")
+                .help("Add task to \(localizedDisplay(column.title))")
+                .accessibilityLabel("Add task to \(localizedDisplay(column.title))")
             }
 
             if isDropTargeted {
@@ -2159,8 +1831,8 @@ private struct BoardColumnView: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .help("Add task to \(column.title)")
-                .accessibilityLabel("Add task to empty \(column.title) column")
+                .help("Add task to \(localizedDisplay(column.title))")
+                .accessibilityLabel("Add task to empty \(localizedDisplay(column.title)) column")
             } else {
                 ForEach(column.tasks) { task in
                     taskRow(task)
@@ -2256,7 +1928,7 @@ private struct StatusCountBadge: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
             .background(tint.opacity(0.12), in: Capsule())
-            .accessibilityLabel("\(count) tasks")
+            .accessibilityLabel(localizedCount(count, one: "%d task", other: "%d tasks"))
     }
 }
 
@@ -2335,8 +2007,8 @@ private struct InlineTaskComposer: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inline-task-composer-\(status.rawValue)")
-        .accessibilityLabel("New task in \(status.title)")
-        .accessibilityHint("Create a local task in the \(status.title) column without leaving the board.")
+        .accessibilityLabel("New task in \(localizedDisplay(status.title))")
+        .accessibilityHint("Create a local task in the \(localizedDisplay(status.title)) column without leaving the board.")
     }
 
     private func submit() {
@@ -2608,7 +2280,7 @@ private struct TaskStatusMoveControls: View {
                 .padding(.vertical, 3)
                 .background(.quaternary, in: Capsule())
                 .help(LocalizedStringKey(task.status.title))
-                .accessibilityLabel("Current status: \(task.status.title)")
+                .accessibilityLabel("Current status: \(localizedDisplay(task.status.title))")
 
             statusMoveButton(
                 title: "Move to next status",
@@ -2629,14 +2301,14 @@ private struct TaskStatusMoveControls: View {
             }
             onMove(targetStatus)
         } label: {
-            Label(title, systemImage: systemImage)
+            Label(localizedDisplay(title), systemImage: systemImage)
                 .labelStyle(.iconOnly)
         }
         .controlSize(.small)
         .disabled(targetStatus == nil)
-        .help(targetStatus.map { "\(title): \($0.title)" } ?? title)
+        .help(targetStatus.map { "\(localizedDisplay(title)): \(localizedDisplay($0.title))" } ?? localizedDisplay(title))
         .accessibilityIdentifier(targetStatus.map { "task-status-move-\($0.rawValue)-\(task.id)" } ?? "task-status-move-disabled-\(task.id)")
-        .accessibilityLabel(targetStatus.map { "\(title) to \($0.title)" } ?? title)
+        .accessibilityLabel(targetStatus.map { localizedDisplay("Move to %@", localizedDisplay($0.title)) } ?? localizedDisplay(title))
         .accessibilityHint("Changes \(task.title) status.")
     }
 }

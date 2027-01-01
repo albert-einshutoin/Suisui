@@ -482,6 +482,63 @@ final class ProjectBoardStoreTests: XCTestCase {
         )
     }
 
+    func testSQLiteInboxMoveToProjectKeepsTheDateAndUndoKeepsTheProject() throws {
+        let stores = try makeStoreBundle()
+        let project = try stores.board.createProject(title: "Existing project")
+        let created = try stores.board.createInboxTask(title: "File me")
+        let task = try stores.board.updateTask(
+            id: created.id,
+            created.inboxDraft(dueAt: .some("2026-08-20T09:00:00Z"))
+        )
+
+        let mutation = try stores.board.performInboxTriage(
+            taskID: task.id,
+            action: .moveToProject(id: project.id),
+            referenceDate: try isoDate("2026-08-11T01:00:00Z"),
+            calendar: utcCalendar()
+        )
+
+        XCTAssertEqual(mutation.updatedTask.projectID, project.id)
+        XCTAssertEqual(mutation.updatedTask.status, task.status)
+        XCTAssertEqual(mutation.updatedTask.dueAt, "2026-08-20T09:00:00Z")
+        XCTAssertNil(mutation.createdProjectID)
+        XCTAssertEqual(
+            try stores.board.loadInboxTriageRecords(taskIDs: [task.id])[task.id]?.disposition,
+            .project
+        )
+
+        let restored = try stores.board.undoInboxTriage(mutation)
+
+        XCTAssertEqual(restored.projectID, task.projectID)
+        // Undo must never remove a project that the triage did not create.
+        XCTAssertTrue(
+            try stores.board.loadSnapshot(includeArchived: true).projects.contains { $0.id == project.id }
+        )
+    }
+
+    func testSQLiteInboxMoveToArchivedProjectLeavesTheTaskInTheInbox() throws {
+        let stores = try makeStoreBundle()
+        let project = try stores.board.createProject(title: "Archived project")
+        let task = try stores.board.createInboxTask(title: "Stay here")
+        _ = try stores.board.archiveProject(id: project.id)
+
+        XCTAssertThrowsError(
+            try stores.board.performInboxTriage(
+                taskID: task.id,
+                action: .moveToProject(id: project.id),
+                referenceDate: try isoDate("2026-08-11T01:00:00Z"),
+                calendar: utcCalendar()
+            )
+        ) { error in
+            XCTAssertEqual(error as? ProjectBoardStoreError, .archivedProjectCannotAcceptTasks)
+        }
+        XCTAssertEqual(
+            try stores.board.loadSnapshot(includeArchived: true).projects
+                .flatMap(\.tasks).first { $0.id == task.id }?.projectID,
+            task.projectID
+        )
+    }
+
     func testSQLiteInboxTriageRollsBackTaskWhenStateWriteFails() throws {
         let stores = try makeStoreBundle()
         let task = try stores.board.createInboxTask(title: "Keep original")
@@ -4850,45 +4907,6 @@ final class ProjectBoardStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testScheduleUnscheduledTaskCanBeAddedToDraftWithoutWritingStoreOrCalendar() throws {
-        var changeCount = 0
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        let referenceDate = try XCTUnwrap(DateComponents(calendar: calendar, timeZone: calendar.timeZone, year: 2026, month: 6, day: 21, hour: 9, minute: 10).date)
-        let calendarClient = InMemoryCalendarClient()
-        let viewModel = ProjectBoardViewModel(
-            store: InMemoryProjectBoardStore(),
-            scheduleCalendarClient: calendarClient,
-            onChange: { changeCount += 1 }
-        )
-        viewModel.load()
-        let project = try XCTUnwrap(viewModel.createProject(title: "Schedule Draft"))
-        let dueTask = try XCTUnwrap(viewModel.createTask(title: "Today task", projectID: project.id, status: .planned, dueAt: "2026-06-21"))
-        let unscheduled = try XCTUnwrap(viewModel.createTask(title: "Unscheduled task", projectID: project.id, status: .planned, dueAt: nil))
-        changeCount = 0
-
-        let added = viewModel.addUnscheduledTaskToScheduleDraft(
-            taskID: unscheduled.id,
-            on: referenceDate,
-            calendar: calendar
-        )
-
-        XCTAssertTrue(added)
-        XCTAssertEqual(changeCount, 0)
-        XCTAssertEqual(viewModel.todayCommandFeedback, "Added \"Unscheduled task\" to the local schedule draft.")
-        XCTAssertEqual(viewModel.scheduleDraft?.timeBlocks.map(\.task.id), [dueTask.id, unscheduled.id])
-        XCTAssertEqual(viewModel.scheduleDraft?.timeBlocks.map(\.label), ["09:30-10:00", "10:00-10:30"])
-        XCTAssertEqual(viewModel.scheduleDraft?.unscheduledTasks.map(\.id), [])
-        XCTAssertEqual(viewModel.unscheduledScheduleTasks().map(\.id), [])
-        let cockpit = viewModel.weeklyScheduleCockpit(around: referenceDate, calendar: calendar)
-        XCTAssertEqual(cockpit.days.flatMap(\.blocks).map(\.task.id), [dueTask.id, unscheduled.id])
-        XCTAssertTrue(cockpit.days.flatMap(\.blocks).allSatisfy { $0.source == .scheduleDraft })
-        XCTAssertEqual(cockpit.unscheduledTasks.map(\.id), [])
-        XCTAssertNil(viewModel.snapshot.projects.flatMap(\.tasks).first { $0.id == unscheduled.id }?.dueAt)
-        XCTAssertTrue(try calendarClient.listEvents().isEmpty)
-    }
-
-    @MainActor
     func testScheduleTaskCanBePlacedAndMovedAtAnExactTimeWithoutWritingStoreOrCalendar() throws {
         var changeCount = 0
         var calendar = Calendar(identifier: .gregorian)
@@ -4971,46 +4989,6 @@ final class ProjectBoardStoreTests: XCTestCase {
 
         XCTAssertEqual(viewModel.scheduleDraft?.timeBlocks.map(\.task.id), [second.id])
         XCTAssertEqual(viewModel.scheduleDraft?.unscheduledTasks.map(\.id).sorted(), [first.id])
-    }
-
-    @MainActor
-    func testScheduleUnscheduledTaskDraftActionDoesNotDuplicateExistingDraftBlock() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        let referenceDate = try XCTUnwrap(DateComponents(calendar: calendar, timeZone: calendar.timeZone, year: 2026, month: 6, day: 21, hour: 9, minute: 10).date)
-        let viewModel = ProjectBoardViewModel(store: InMemoryProjectBoardStore())
-        viewModel.load()
-        let project = try XCTUnwrap(viewModel.createProject(title: "Schedule Draft"))
-        let unscheduled = try XCTUnwrap(viewModel.createTask(title: "Unscheduled task", projectID: project.id, status: .planned, dueAt: nil))
-
-        XCTAssertTrue(viewModel.addUnscheduledTaskToScheduleDraft(taskID: unscheduled.id, on: referenceDate, calendar: calendar))
-        XCTAssertTrue(viewModel.addUnscheduledTaskToScheduleDraft(taskID: unscheduled.id, on: referenceDate, calendar: calendar))
-
-        XCTAssertEqual(viewModel.todayCommandFeedback, "Unscheduled task is already in the schedule draft.")
-        XCTAssertEqual(viewModel.scheduleDraft?.timeBlocks.map(\.task.id), [unscheduled.id])
-        XCTAssertEqual(viewModel.scheduleDraft?.unscheduledTasks.map(\.id), [])
-    }
-
-    @MainActor
-    func testScheduleUnscheduledTaskDraftActionRegeneratesStaleDraftForVisibleDay() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        let oldReferenceDate = try XCTUnwrap(DateComponents(calendar: calendar, timeZone: calendar.timeZone, year: 2026, month: 6, day: 14, hour: 9, minute: 10).date)
-        let visibleReferenceDate = try XCTUnwrap(DateComponents(calendar: calendar, timeZone: calendar.timeZone, year: 2026, month: 6, day: 21, hour: 9, minute: 10).date)
-        let viewModel = ProjectBoardViewModel(store: InMemoryProjectBoardStore())
-        viewModel.load()
-        let project = try XCTUnwrap(viewModel.createProject(title: "Schedule Draft"))
-        let oldDueTask = try XCTUnwrap(viewModel.createTask(title: "Old due task", projectID: project.id, status: .planned, dueAt: "2026-06-14"))
-        let visibleDueTask = try XCTUnwrap(viewModel.createTask(title: "Visible due task", projectID: project.id, status: .planned, dueAt: "2026-06-21"))
-        let unscheduled = try XCTUnwrap(viewModel.createTask(title: "Unscheduled task", projectID: project.id, status: .planned, dueAt: nil))
-
-        let staleDraft = viewModel.prepareScheduleDraft(on: oldReferenceDate, calendar: calendar)
-        XCTAssertEqual(staleDraft.timeBlocks.map(\.task.id), [oldDueTask.id])
-
-        XCTAssertTrue(viewModel.addUnscheduledTaskToScheduleDraft(taskID: unscheduled.id, on: visibleReferenceDate, calendar: calendar))
-
-        XCTAssertEqual(viewModel.scheduleDraft?.timeBlocks.map(\.task.id), [oldDueTask.id, visibleDueTask.id, unscheduled.id])
-        XCTAssertTrue(viewModel.scheduleDraft?.timeBlocks.allSatisfy { $0.startAt?.contains("2026-06-21") == true } ?? false)
     }
 
     @MainActor
@@ -9633,6 +9611,29 @@ final class ProjectBoardStoreTests: XCTestCase {
         XCTAssertEqual(viewModel.selectedTask?.projectID, inboxID)
         XCTAssertNil(viewModel.snapshot.projects.first { $0.title == "Second capture" && $0.id != inboxID })
         XCTAssertEqual(Set(viewModel.inboxTasks.map(\.title)), ["First capture", "Second capture"])
+    }
+
+    @MainActor
+    func testProjectBoardViewModelMovesInboxTaskToAnExistingProjectAndUndoes() throws {
+        let viewModel = ProjectBoardViewModel(store: InMemoryProjectBoardStore())
+        viewModel.load()
+        let inboxID = try XCTUnwrap(viewModel.inboxProject?.id)
+        let project = try XCTUnwrap(viewModel.createProject(title: "Launch"))
+        let first = try XCTUnwrap(viewModel.createTask(title: "First capture", projectID: inboxID))
+        let second = try XCTUnwrap(viewModel.createTask(title: "Second capture", projectID: inboxID))
+
+        viewModel.selectedTaskID = second.id
+        viewModel.moveSelectedInboxTask(toProjectID: project.id)
+
+        XCTAssertEqual(viewModel.inboxClassificationFeedback?.message, "Moved \"Second capture\" to \"Launch\".")
+        XCTAssertEqual(viewModel.selectedTaskID, first.id)
+        XCTAssertEqual(viewModel.inboxTasks.map(\.title), ["First capture"])
+
+        viewModel.undoLastInboxClassification()
+
+        XCTAssertNil(viewModel.inboxClassificationFeedback)
+        XCTAssertEqual(viewModel.selectedTask?.projectID, inboxID)
+        XCTAssertTrue(viewModel.snapshot.projects.contains { $0.id == project.id })
     }
 
     @MainActor

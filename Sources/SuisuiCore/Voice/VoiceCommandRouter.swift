@@ -167,6 +167,7 @@ public struct VoiceCommandRouter: VoiceCommandRouting {
                     .init(phrase: "prioritize", weight: 1.7),
                     .init(phrase: "priority", weight: 1.3),
                     .init(phrase: "inbox", weight: 1.5),
+                    .init(phrase: "受信箱", weight: 1.6),
                     .init(phrase: "インボックス", weight: 1.6),
                     .init(phrase: "整理", weight: 1.5),
                     .init(phrase: "仕分け", weight: 1.8),

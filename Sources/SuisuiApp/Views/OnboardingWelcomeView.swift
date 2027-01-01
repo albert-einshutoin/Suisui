@@ -109,9 +109,9 @@ struct OnboardingWelcomeView: View {
             HStack(spacing: SuisuiSpacing.sm) {
                 onboardingFlowPill(systemImage: "person.crop.circle", title: "Secretary")
                 flowArrow
-                onboardingFlowPill(systemImage: "calendar", title: "Schedule")
+                onboardingFlowPill(systemImage: "checkmark.shield", title: "Pending Actions")
                 flowArrow
-                onboardingFlowPill(systemImage: "checklist", title: "Work")
+                onboardingFlowPill(systemImage: "sun.max", title: "Today")
             }
             .padding(.top, SuisuiSpacing.sm)
             .accessibilityElement(children: .combine)

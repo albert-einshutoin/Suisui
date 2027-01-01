@@ -2,55 +2,39 @@
 import XCTest
 
 final class ProjectBoardSidebarPresentationTests: XCTestCase {
-    private struct QuickActionFixture: Equatable {
-        let title: String
-        let systemImage: String
-    }
-
-    func testItemsMatchSecretaryScheduleWorkOrderAndSymbols() {
+    func testEveryDestinationIsOneStepAwayInProductFlowOrder() {
         XCTAssertEqual(
             ProjectBoardSidebarPresentation.items,
             [
-                .init(id: .secretary, title: "Secretary", systemImage: "person.crop.circle", behavior: .route(.voiceCommand)),
-                .init(id: .schedule, title: "Schedule", systemImage: "calendar", behavior: .route(.review(.schedule))),
-                .init(id: .work, title: "Work", systemImage: "checklist", behavior: .route(.primary(.today))),
+                .init(id: .secretary, title: "Secretary", systemImage: "person.crop.circle", route: .voiceCommand),
+                .init(id: .today, title: "Today", systemImage: "sun.max", route: .primary(.today)),
+                .init(id: .inbox, title: "Inbox", systemImage: "tray", route: .primary(.inbox)),
+                .init(id: .schedule, title: "Schedule", systemImage: "calendar", route: .review(.schedule)),
+                .init(id: .pendingActions, title: "Pending Actions", systemImage: "checkmark.shield", route: .review(.assistantQueue)),
+                .init(id: .completed, title: "Completed", systemImage: "checkmark.circle", route: .review(.completed)),
             ]
         )
+    }
+
+    func testShortcutsFollowTheVisibleOrderAndFitTheNumberKeys() {
         XCTAssertEqual(
-            ProjectBoardSidebarPresentation.utilityItems,
-            [
-                .init(id: .settings, title: "Settings", systemImage: "gearshape", behavior: .route(.settings)),
-            ]
+            ProjectBoardSidebarPresentation.shortcutItems.map(\.id),
+            [.secretary, .today, .inbox, .schedule, .pendingActions, .completed, .projects]
         )
+        XCTAssertLessThanOrEqual(ProjectBoardSidebarPresentation.shortcutItems.count, 9)
     }
 
-    func testQuickActionsMatchApprovedOrderTitlesAndSymbols() {
-        XCTAssertEqual(
-            ProjectBoardSidebarQuickAction.allCases.map {
-                QuickActionFixture(title: $0.title, systemImage: $0.systemImage)
-            },
-            [
-                .init(title: "Add Task", systemImage: "plus.circle"),
-                .init(title: "Block Time", systemImage: "calendar.badge.clock"),
-            ]
-        )
+    func testEveryRowSelectsItself() {
+        for item in ProjectBoardSidebarPresentation.shortcutItems {
+            XCTAssertEqual(ProjectBoardSidebarPresentation.selectedRoute(for: item.route), item.route)
+        }
+        XCTAssertEqual(ProjectBoardSidebarPresentation.selectedRoute(for: .project(42)), .project(42))
+        XCTAssertEqual(ProjectBoardSidebarPresentation.selectedRoute(for: .smartList("urgent")), .smartList("urgent"))
     }
 
-    func testRouteSelectionMapsOnlyOwnedDestinations() {
-        XCTAssertEqual(ProjectBoardSidebarPresentation.selectedItemID(for: .voiceCommand), .secretary)
-        XCTAssertEqual(ProjectBoardSidebarPresentation.selectedItemID(for: .review(.schedule)), .schedule)
-        XCTAssertEqual(ProjectBoardSidebarPresentation.selectedItemID(for: .primary(.today)), .work)
-        XCTAssertEqual(ProjectBoardSidebarPresentation.selectedItemID(for: .primary(.inbox)), .work)
-        XCTAssertEqual(ProjectBoardSidebarPresentation.selectedItemID(for: .primary(.projects)), .work)
-        XCTAssertEqual(ProjectBoardSidebarPresentation.selectedItemID(for: .project(42)), .work)
-        XCTAssertEqual(ProjectBoardSidebarPresentation.selectedItemID(for: .smartList("urgent")), .work)
-        XCTAssertEqual(ProjectBoardSidebarPresentation.selectedItemID(for: .review(.completed)), .work)
-        XCTAssertEqual(ProjectBoardSidebarPresentation.selectedItemID(for: .settings), .settings)
-        XCTAssertEqual(ProjectBoardSidebarPresentation.selectedItemID(for: .review(.assistantQueue)), .work)
-    }
-
-    func testRemovedReviewRoutesRemainInsideWorkInsteadOfPrimaryNavigation() {
-        XCTAssertEqual(ProjectBoardSidebarPresentation.selectedItemID(for: .primary(.review)), .work)
-        XCTAssertEqual(ProjectBoardSidebarPresentation.selectedItemID(for: .review(.automationActivity)), .work)
+    func testRoutesWithoutTheirOwnRowSelectTheRowTheyAreOpenedFrom() {
+        XCTAssertEqual(ProjectBoardSidebarPresentation.selectedRoute(for: .primary(.review)), .review(.assistantQueue))
+        XCTAssertEqual(ProjectBoardSidebarPresentation.selectedRoute(for: .review(.automationActivity)), .review(.assistantQueue))
+        XCTAssertNil(ProjectBoardSidebarPresentation.selectedRoute(for: .settings))
     }
 }

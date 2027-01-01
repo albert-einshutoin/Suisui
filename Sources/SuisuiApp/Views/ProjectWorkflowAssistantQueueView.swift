@@ -9,6 +9,9 @@ struct AssistantQueueWorkflowView: View {
     }
 
     @ObservedObject var viewModel: ProjectBoardViewModel
+    /// Recovery mode shows the queue without the board, so it has no history
+    /// page to open.
+    var onOpenAutomationActivity: (() -> Void)?
     /// Suggestions shown when "Approve all reschedules" was chosen; non-nil
     /// while confirming. Confirm approves exactly this set.
     @State private var pinnedReschedules: AssistantQueuePinnedItems?
@@ -22,11 +25,13 @@ struct AssistantQueueWorkflowView: View {
     // "waiting" and "blocked" are adjectives, so this needs no plural form —
     // only the app-language-aware lookup the rest of the surface uses.
     private var subtitle: String {
-        localizedDisplay(
+        let summary = localizedDisplay(
             "%d waiting, %d blocked",
             snapshot.waitingReviewCount,
             snapshot.blockedCount
         )
+        guard snapshot.failedCount > 0 else { return summary }
+        return summary + ", " + localizedDisplay("%d failed", snapshot.failedCount)
     }
 
     var body: some View {
@@ -35,10 +40,20 @@ struct AssistantQueueWorkflowView: View {
                 WorkflowHeader(
                     title: "Pending Actions",
                     subtitle: subtitle,
-                    systemImage: "tray.full"
+                    systemImage: "checkmark.shield"
                 )
                 Spacer(minLength: 12)
-                AssistantQueueCountStrip(snapshot: snapshot)
+                if let onOpenAutomationActivity {
+                    Button(action: onOpenAutomationActivity) {
+                        Label("Automation Activity", systemImage: "clock.arrow.circlepath")
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    .controlSize(.small)
+                    .help("Shows what automations ran, with their receipts and usage.")
+                    .accessibilityIdentifier("assistant-queue-open-activity")
+                    .accessibilityHint("Shows what automations ran, with their receipts and usage.")
+                }
             }
 
             Text("Review proposed changes before anything runs. Approval records intent; Run uses the existing execution gate and creates a receipt.")
@@ -85,7 +100,7 @@ struct AssistantQueueWorkflowView: View {
                     } else {
                         ContentUnavailableView(
                             "Pending Actions is clear",
-                            systemImage: "tray.full",
+                            systemImage: "checkmark.shield",
                             description: Text("Voice plans, automation drafts, and connector writes appear here before execution.")
                         )
                     }
@@ -296,46 +311,6 @@ private struct AssistantQueueBatchToolbar: View {
     }
 }
 
-private struct AssistantQueueCountStrip: View {
-    let snapshot: AssistantQueueSnapshot
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                badge(title: "Total", value: snapshot.totalCount, tint: .secondary)
-                badge(title: "Waiting", value: snapshot.waitingReviewCount, tint: .orange)
-                badge(title: "Blocked", value: snapshot.blockedCount, tint: .red)
-                badge(title: "Failed", value: snapshot.failedCount, tint: .red)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                badge(title: "Total", value: snapshot.totalCount, tint: .secondary)
-                badge(title: "Waiting", value: snapshot.waitingReviewCount, tint: .orange)
-                badge(title: "Blocked", value: snapshot.blockedCount, tint: .red)
-                badge(title: "Failed", value: snapshot.failedCount, tint: .red)
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("assistant-queue-count-strip")
-        .accessibilityLabel("Assistant Queue counts")
-    }
-
-    private func badge(title: LocalizedStringKey, value: Int, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("\(value)")
-                .font(.headline.monospacedDigit())
-                .foregroundStyle(tint)
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(minWidth: 72, alignment: .leading)
-        .padding(.vertical, 6)
-        .padding(.horizontal, 8)
-        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-    }
-}
-
 private struct AssistantQueueRow: View {
     private enum ActionFocus: Hashable {
         case editReason
@@ -383,9 +358,10 @@ private struct AssistantQueueRow: View {
                         Text(LocalizedStringKey(row.stateLabel))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(stateTint)
-                        Label(row.riskLabel, systemImage: "shield")
+                        Label(localizedRiskLabel(row.riskLabel), systemImage: "shield")
                         if !row.capabilityLabels.isEmpty {
-                            Label(row.capabilityLabels.joined(separator: ", "), systemImage: "key")
+                            Label(capabilitySummary, systemImage: "key")
+                                .help(row.capabilityLabels.joined(separator: ", "))
                         }
                     }
                     .font(.caption)
@@ -541,16 +517,22 @@ private struct AssistantQueueRow: View {
             }
 
             HStack(spacing: 8) {
-                if let primary = actionPresentation.primaryAction {
+                // Most reviews end in "do it", so that is the one prominent button.
+                // Approving without running stays visible as the smaller step.
+                if actionPresentation.primaryAction == .approve && row.canApproveAndRun {
+                    approveAndRunButton
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .focused($keyboardActionFocus, equals: .primary)
+                        .accessibilityFocused($accessibilityActionFocus, equals: .primary)
+                    approveButton
+                        .controlSize(.small)
+                } else if let primary = actionPresentation.primaryAction {
                     primaryAction(primary)
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
                         .focused($keyboardActionFocus, equals: .primary)
                         .accessibilityFocused($accessibilityActionFocus, equals: .primary)
-                }
-
-                if actionPresentation.primaryAction == .approve && row.canApproveAndRun {
-                    approveAndRunButton
                 }
 
                 if !actionPresentation.secondaryActions.isEmpty {
@@ -825,7 +807,7 @@ private struct AssistantQueueRow: View {
         case .running:
             "arrow.triangle.2.circlepath"
         case .captured, .interpreted, .drafted, .waitingReview:
-            "tray.full"
+            "checkmark.shield"
         }
     }
 
@@ -848,20 +830,24 @@ private struct AssistantQueueRow: View {
         }
     }
 
+    private var capabilitySummary: String {
+        row.capabilityLabels.map(localizedCapabilityLabel).joined(separator: ", ")
+    }
+
     private var accessibilityValue: String {
         var values = [
-            "State: \(row.stateLabel)",
-            "Risk: \(row.riskLabel)",
-            "Reason: \(row.reviewReason)"
+            localizedDisplay("State: %@", localizedDisplay(row.stateLabel)),
+            localizedDisplay("Risk: %@", localizedRiskLabel(row.riskLabel)),
+            localizedDisplay("Reason: %@", row.reviewReason)
         ]
         if let sourcePreview = row.sourcePreview {
-            values.append("Source: \(sourcePreview)")
+            values.append(localizedDisplay("Source: %@", sourcePreview))
         }
         if !row.capabilityLabels.isEmpty {
-            values.append("Capabilities: \(row.capabilityLabels.joined(separator: ", "))")
+            values.append(localizedDisplay("Capabilities: %@", capabilitySummary))
         }
         if let blockingReason = row.blockingReason {
-            values.append("Blocked: \(blockingReason)")
+            values.append(localizedDisplay("Blocked: %@", blockingReason))
         }
         if let receipt = row.latestReceipt {
             values.append(localizedDisplay("Receipt: %@", localizedDisplay(receipt.statusLabel)))

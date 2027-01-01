@@ -1404,7 +1404,7 @@ private struct VoiceCommandInputPrompt: View {
             // "Pending Actions" is the place the user can find: the sidebar
             // has Today / Inbox / Projects / Review, and the queue lives two
             // levels inside Review. Name the canonical destination directly.
-            Text("Inbox captures stay local. Plans wait in Review › Pending Actions before execution.")
+            Text("Inbox captures stay local. Plans wait in Pending Actions before execution.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -25,6 +25,7 @@ struct DoneWorkflowView: View {
     @ObservedObject var viewModel: ProjectBoardViewModel
     let appSettings: AppSettings
     @State private var historyFilter: DoneHistoryFilter = .all
+    @AppStorage("projectBoard.done.insightsExpanded") private var insightsExpanded = false
     @Environment(\.cockpitAuthoritativeContentWidth) private var authoritativeContentWidth
 
     init(viewModel: ProjectBoardViewModel, appSettings: AppSettings = .default) {
@@ -74,19 +75,8 @@ struct DoneWorkflowView: View {
             )
             let railWidth = CockpitSplitLayout.railWidth(for: .done, contentWidth: layoutWidth)
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    Label("Completed", systemImage: "checkmark.circle")
-                        .font(.title2.weight(.semibold))
-                    Spacer(minLength: 8)
-                    Text(
-                        String(
-                            format: String(localized: "%d completed"),
-                            analytics.completedTaskCount
-                        )
-                    )
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                }
+                Label("Completed", systemImage: "checkmark.circle")
+                    .font(.title2.weight(.semibold))
 
                 if isWide {
                     HStack(alignment: .top, spacing: CGFloat(CockpitLayoutPolicy.splitSpacing)) {
@@ -163,16 +153,13 @@ struct DoneWorkflowView: View {
                         systemImage: "flame"
                     )
                 }
-                // Heatmap + weekday/hour insight stay above the fold so the
-                // first viewport reads as a recap desk, not only stats+receipts.
                 DoneCompletionHeatmapView(buckets: analytics.completionHeatmapBuckets)
-                DoneProductivityInsightView(
-                    bestWeekdaySummary: analytics.bestWeekdaySummary,
-                    bestHourSummary: analytics.bestHourSummary
-                )
-                DoneWeeklyTrendChartView(buckets: analytics.weeklyTrendBuckets)
-                doneExecutionReceiptsPanel
-                localRuleInsight
+                // An empty receipt card says nothing about finished work, so the
+                // panel appears only once there is evidence or a failure to report.
+                if showsExecutionReceipts {
+                    doneExecutionReceiptsPanel
+                }
+                doneInsights
             }
         }
         .scrollIndicators(.never)
@@ -206,6 +193,30 @@ struct DoneWorkflowView: View {
         .accessibilityIdentifier("done-history-filters")
     }
 
+    private var showsExecutionReceipts: Bool {
+        viewModel.executionReceiptHistorySnapshot.unavailableMessage != nil || !doneReceiptRows.isEmpty
+    }
+
+    /// Habit analysis is for people who go looking for it. The counts and the
+    /// heatmap already answer "how much did I finish", so this stays closed.
+    private var doneInsights: some View {
+        DisclosureGroup(isExpanded: $insightsExpanded) {
+            VStack(alignment: .leading, spacing: 12) {
+                DoneProductivityInsightView(
+                    bestWeekdaySummary: analytics.bestWeekdaySummary,
+                    bestHourSummary: analytics.bestHourSummary
+                )
+                DoneWeeklyTrendChartView(buckets: analytics.weeklyTrendBuckets)
+                localRuleInsight
+            }
+            .padding(.top, 8)
+        } label: {
+            Text("Insights")
+                .font(.subheadline.weight(.semibold))
+        }
+        .accessibilityIdentifier("done-insights")
+    }
+
     private var localRuleInsight: some View {
         Label {
             Text(LocalizedStringKey(analytics.localRuleInsight))
@@ -225,10 +236,6 @@ struct DoneWorkflowView: View {
                 Text(unavailableMessage)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            } else if doneReceiptRows.isEmpty {
-                Text("No local execution receipts yet.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             } else {
                 ForEach(doneReceiptRows) { row in
                     ExecutionReceiptHistoryRowView(row: row)
@@ -244,9 +251,13 @@ struct DoneWorkflowView: View {
 
     private var historyContent: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Recent Completed", systemImage: "clock.arrow.circlepath")
-                .font(.headline)
-            if filteredRecentTasks.isEmpty {
+            if filteredRecentTasks.isEmpty, !analytics.recentTasks.isEmpty {
+                ContentUnavailableView(
+                    "Nothing completed in this period",
+                    systemImage: "line.3.horizontal.decrease.circle",
+                    description: Text("Choose All to see earlier work.")
+                )
+            } else if filteredRecentTasks.isEmpty {
                 ContentUnavailableView(
                     "No completed tasks yet",
                     systemImage: "checkmark.circle",
@@ -519,7 +530,7 @@ private struct DoneWeeklyTrendChartView: View {
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel(bucket.weekLabel)
-                        .accessibilityValue("\(bucket.completedCount) tasks")
+                        .accessibilityValue(localizedTaskCount(bucket.completedCount))
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 120, alignment: .bottom)
@@ -575,7 +586,7 @@ private struct DoneCompletionHeatmapView: View {
                         }
                         .accessibilityIdentifier("done-heatmap-day-\(bucket.dayKey)")
                         .accessibilityLabel(String(format: String(localized: "Completed tasks on %@"), bucket.dayKey))
-                        .accessibilityValue(String(format: String(localized: "%d tasks"), bucket.completedCount))
+                        .accessibilityValue(localizedTaskCount(bucket.completedCount))
                 }
             }
 
@@ -590,10 +601,6 @@ private struct DoneCompletionHeatmapView: View {
             .foregroundStyle(.secondary)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("done-heatmap-legend")
-
-            Text("Heatmap intensity is based on local completion history only.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -787,9 +794,9 @@ private struct DoneTaskHistoryRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                DoneTaskHistoryActions(task: task, viewModel: viewModel)
-                    .padding(.top, 2)
             }
+            Spacer(minLength: 8)
+            DoneTaskHistoryActions(task: task, viewModel: viewModel)
         }
         .padding(.vertical, 6)
     }
@@ -819,15 +826,14 @@ private struct DoneTaskHistoryActions: View {
     @ObservedObject var viewModel: ProjectBoardViewModel
 
     var body: some View {
-        HStack(spacing: 8) {
+        Menu {
             Button {
                 viewModel.enqueueDoneFollowUpDraft(for: task.id)
             } label: {
                 Label("Follow Up", systemImage: "plus.bubble")
             }
-            .buttonStyle(.borderless)
             .accessibilityIdentifier("done-follow-up-task-\(task.id)")
-            .accessibilityHint("Creates an Assistant Queue approval item; no tasks are created until approval.")
+            .accessibilityHint("Creates a Pending Actions item; no tasks are created until approval.")
 
             if task.status == .done {
                 Button {
@@ -835,18 +841,25 @@ private struct DoneTaskHistoryActions: View {
                 } label: {
                     Label("Reopen", systemImage: "arrow.uturn.backward")
                 }
-                .buttonStyle(.borderless)
                 .accessibilityIdentifier("done-reopen-task-\(task.id)")
             }
+        } label: {
+            Label("More Actions", systemImage: "ellipsis.circle")
+                .labelStyle(.iconOnly)
         }
-        .font(.caption)
-        .accessibilityElement(children: .contain)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel(localizedDisplay("Actions for %@", task.title))
         .accessibilityIdentifier("done-history-row-actions-\(task.id)")
     }
 }
 
 struct ExecutionReceiptHistoryRowView: View {
     let row: ExecutionReceiptHistoryRow
+    /// The tool name, usage, sources and digest matter when auditing a run, so
+    /// only Automation History prints them. Elsewhere a row says what happened.
+    var showsAuditDetail = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -861,13 +874,20 @@ struct ExecutionReceiptHistoryRowView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(statusTint)
                 .fixedSize(horizontal: true, vertical: false)
-                Text(row.toolLabel)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                if showsAuditDetail {
+                    Text(row.toolLabel)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
                 Spacer(minLength: 4)
-                Text(row.occurredAtLabel)
+                Text(SuisuiTimestampDisplay.absolute(
+                    row.occurredAt,
+                    includesTime: true,
+                    calendar: VisualEvidenceRuntimeContext.runtimeCalendar(),
+                    locale: localizedDisplayLocale()
+                ))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -878,20 +898,22 @@ struct ExecutionReceiptHistoryRowView: View {
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: 8) {
-                Text(row.usageLabel)
-                Text(row.referenceSummary)
-                Text(row.sourceSummary)
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .lineLimit(2)
+            if showsAuditDetail {
+                HStack(spacing: 8) {
+                    Text(row.usageLabel)
+                    Text(row.referenceSummary)
+                    Text(row.sourceSummary)
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
 
-            Text(row.receiptIDLabel)
-                .font(.caption2.monospaced())
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+                Text(row.receiptIDLabel)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
         }
         .padding(.vertical, 6)
         .accessibilityElement(children: .ignore)

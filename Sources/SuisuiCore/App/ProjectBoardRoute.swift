@@ -8,7 +8,7 @@ public enum BoardPrimaryDestination: String, CaseIterable, Hashable, Sendable {
     case review
 
     /// Legacy keyboard ordering for typed route consumers. The current app
-    /// commands use Secretary, Schedule, and Work.
+    /// commands follow `ProjectBoardSidebarPresentation.shortcutItems`.
     public static let orderedForKeyboardSelection: [BoardPrimaryDestination] = [
         .today, .inbox, .projects, .review
     ]
@@ -18,8 +18,7 @@ public enum BoardPrimaryDestination: String, CaseIterable, Hashable, Sendable {
 public enum ReviewRoute: String, CaseIterable, Hashable, Sendable {
     case schedule
     case completed
-    /// Persisted compatibility route. Product navigation exposes execution
-    /// receipts from Pending Actions instead of a second activity surface.
+    /// Execution receipts. Opened from Pending Actions; not a sidebar row.
     case automationActivity
     /// Canonical Pending Actions surface; raw values retain the queue key.
     case assistantQueue
@@ -50,22 +49,6 @@ public struct ProjectBoardRouteResolution: Equatable, Sendable {
     public init(route: BoardRoute, focus: BoardRouteFocus?) {
         self.route = route
         self.focus = focus
-    }
-}
-
-public enum ProjectBoardHubPresentation: Equatable, Sendable {
-    case compact
-    case wide
-}
-
-/// Nested hub navigation yields its column before the primary content becomes
-/// cramped. Keeping the threshold pure makes the 960-point product contract
-/// testable without coupling Core to SwiftUI geometry.
-public enum ProjectBoardHubPresentationPolicy {
-    public static let wideMinimumWidth = 1_100.0
-
-    public static func presentation(for availableWidth: Double) -> ProjectBoardHubPresentation {
-        availableWidth >= wideMinimumWidth ? .wide : .compact
     }
 }
 

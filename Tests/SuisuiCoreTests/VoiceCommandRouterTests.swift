@@ -91,6 +91,14 @@ final class VoiceCommandRouterTests: XCTestCase {
         XCTAssertEqual(result.decision, .reviewOnly)
     }
 
+    func testRoutesTaskTriageCommandByTheJapaneseInboxName() {
+        let result = router.route(transcript: "受信箱のタスクを優先順位で整理して")
+
+        XCTAssertEqual(result.intent, .taskTriage)
+        XCTAssertTrue(result.matchedSignals.contains("受信箱"))
+        XCTAssertEqual(result.decision, .reviewOnly)
+    }
+
     func testRoutesMixedLanguageDocumentBriefCommand() {
         let result = router.route(transcript: "明日の meeting brief を作って")
 

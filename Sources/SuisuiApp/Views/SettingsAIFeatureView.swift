@@ -7,46 +7,12 @@ import SwiftUI
 struct SettingsAIFeatureView: View {
     @ObservedObject var settingsViewModel: AppSettingsViewModel
     let context: SettingsAIDependencies
-    @Environment(\.cockpitAuthoritativeContentWidth) private var authoritativeContentWidth
     /// API key awaiting delete confirmation; Keychain deletes are not undoable.
     @State private var pendingSecretDeletion: StoredSecretDeletion?
 
-    private var aiReadinessRows: [SettingsReadinessRow] {
-        let preferredIDs: Set<String> = ["ai", "stt", "tts", "privacy", "data-location"]
-        return context.readinessGroups
-            .flatMap(\.rows)
-            .filter { preferredIDs.contains($0.id) }
-    }
-
     var body: some View {
-        GeometryReader { proxy in
-            let layoutWidth = CockpitSplitLayout.layoutWidth(measuredWidth: proxy.size.width, authoritativeContentWidth: authoritativeContentWidth)
-            let isWide = CockpitSplitLayout.presentsSplitRail(
-                measuredWidth: proxy.size.width,
-                authoritativeContentWidth: authoritativeContentWidth
-            )
-            let railWidth = CockpitSplitLayout.railWidth(for: .settings, contentWidth: layoutWidth)
-            Group {
-                if isWide {
-                    HStack(alignment: .top, spacing: CGFloat(CockpitLayoutPolicy.splitSpacing)) {
-                        aiSettingsForm
-                            .cockpitSplitPrimaryColumn()
-                        aiReadinessRail
-                            .cockpitSplitSecondaryRail(width: railWidth)
-                    }
-                    .frame(width: layoutWidth, height: proxy.size.height, alignment: .topLeading)
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: CGFloat(CockpitLayoutPolicy.splitSpacing)) {
-                            aiSettingsForm
-                            aiReadinessRail
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                }
-            }
-        }
-        .storedSecretDeletionConfirmation($pendingSecretDeletion, perform: deleteStoredSecret)
+        aiSettingsForm
+            .storedSecretDeletionConfirmation($pendingSecretDeletion, perform: deleteStoredSecret)
     }
 
     private func deleteStoredSecret(_ secret: StoredSecretDeletion) {
@@ -112,7 +78,7 @@ struct SettingsAIFeatureView: View {
                     )
                 ) {
                     ForEach(TaskAutoExecutionCadence.allCases, id: \.self) { cadence in
-                        Text(cadence.label)
+                        Text(localizedSettingsDisplay(cadence.label))
                             .tag(cadence)
                     }
                 }
@@ -253,7 +219,7 @@ struct SettingsAIFeatureView: View {
                     )
                 ) {
                     ForEach(settingsViewModel.selectableSTTProviders, id: \.self) { provider in
-                        Text(provider.displayName)
+                        Text(localizedSettingsDisplay(provider.displayName))
                             .tag(provider)
                     }
                 }
@@ -265,7 +231,7 @@ struct SettingsAIFeatureView: View {
                     )
                 ) {
                     ForEach(VoiceRoutingPreference.allCases, id: \.self) { preference in
-                        Text(preference.displayName)
+                        Text(localizedSettingsDisplay(preference.displayName))
                             .tag(preference)
                     }
                 }
@@ -379,7 +345,7 @@ struct SettingsAIFeatureView: View {
                     )
                 ) {
                     ForEach(settingsViewModel.selectableTTSProviders, id: \.self) { provider in
-                        Text(provider.displayName)
+                        Text(localizedSettingsDisplay(provider.displayName))
                             .tag(provider)
                     }
                 }
@@ -393,7 +359,7 @@ struct SettingsAIFeatureView: View {
                     )
                 ) {
                     ForEach(VoiceRoutingPreference.allCases, id: \.self) { preference in
-                        Text(preference.displayName)
+                        Text(localizedSettingsDisplay(preference.displayName))
                             .tag(preference)
                     }
                 }
@@ -514,44 +480,6 @@ struct SettingsAIFeatureView: View {
         .onReceive(NotificationCenter.default.publisher(for: .suisuiAppleSpeechAuthorizationDidChange)) { _ in
             settingsViewModel.refreshAppleSpeechReadiness()
         }
-    }
-
-    private var aiReadinessRail: some View {
-        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
-            Label("Readiness", systemImage: "gauge.with.dots.needle.bottom.50percent")
-                .font(SuisuiTypography.sectionTitle)
-
-            if aiReadinessRows.isEmpty {
-                Text("Readiness details appear once Overview has loaded provider status.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(aiReadinessRows, id: \.id) { row in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(localizedSettingsDisplay(row.title))
-                            .font(.subheadline.weight(.semibold))
-                        Text(localizedSettingsDisplay(row.detail))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        SuisuiTone.neutral.color.opacity(0.12),
-                        in: RoundedRectangle(cornerRadius: SuisuiRadius.control, style: .continuous)
-                    )
-                    .accessibilityIdentifier("settings-ai-readiness-\(row.id)")
-                }
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card, style: .continuous))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings-ai-readiness-rail")
     }
 
     private var unavailableSystemSpeechVoiceID: String? {
@@ -938,18 +866,7 @@ extension SettingsAIFeatureView {
     }
 
     var activeAIProviderTone: SettingsStatusTone {
-        tone(for: activeAIProviderReadinessRow)
-    }
-
-    func tone(for row: AIProviderReadinessRow) -> SettingsStatusTone {
-        switch row.statusLabel {
-        case "Configured", "Approved", "Local":
-            return .ready
-        case "Invalid", "Unavailable":
-            return .danger
-        default:
-            return .warning
-        }
+        activeAIProviderReadinessRow.settingsTone
     }
 
 }
@@ -958,7 +875,6 @@ extension SettingsAIFeatureView {
 struct SettingsAIDependencies {
     let shortcutSettingsViewModel: ShortcutSettingsViewModel
     let makeTextToSpeechPreviewer: () -> any TextToSpeechPreviewing
-    let readinessGroups: [SettingsReadinessRowGroup]
 }
 
 struct SelectedAIProviderStatusRow: View {
@@ -1025,7 +941,7 @@ struct SelectedTTSProviderStatusRow: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(row.provider.displayName)
+                Text(localizedSettingsDisplay(row.provider.displayName))
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
 
@@ -1053,7 +969,7 @@ struct SelectedTTSProviderStatusRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("tts-provider-readiness-row")
         .accessibilityLabel("TTS provider readiness")
-        .accessibilityValue("\(row.provider.displayName), \(localizedSettingsDisplay(row.statusLabel)), \(localizedSettingsDisplay(row.nextActionLabel))")
+        .accessibilityValue("\(localizedSettingsDisplay(row.provider.displayName)), \(localizedSettingsDisplay(row.statusLabel)), \(localizedSettingsDisplay(row.nextActionLabel))")
     }
 }
 
@@ -1072,7 +988,7 @@ struct LocalSTTProviderStatusRow: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(row.provider.displayName)
+                Text(localizedSettingsDisplay(row.provider.displayName))
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
 
@@ -1101,10 +1017,27 @@ struct LocalSTTProviderStatusRow: View {
         .accessibilityIdentifier("settings-local-stt-readiness-row")
         .accessibilityLabel("STT provider readiness")
         .accessibilityHint("Shows whether the local STT model, executable, and local voice runtime smoke are ready.")
-        .accessibilityValue("\(row.provider.displayName), \(localizedSettingsDisplay(row.statusLabel)), \(localizedSettingsDisplay(row.nextActionLabel))")
+        .accessibilityValue("\(localizedSettingsDisplay(row.provider.displayName)), \(localizedSettingsDisplay(row.statusLabel)), \(localizedSettingsDisplay(row.nextActionLabel))")
     }
 }
 
+extension AIProviderReadinessRow {
+    var settingsTone: SettingsStatusTone {
+        switch readiness {
+        case .ready:
+            return .ready
+        case .unknown, .checking:
+            return .neutral
+        case .unavailable:
+            return .danger
+        case .needsAction:
+            return statusLabel == "Invalid" ? .danger : .warning
+        }
+    }
+}
+
+/// Providers the user did not choose. Being unconfigured is their normal state,
+/// so the list stays folded and only a broken one keeps a warning color.
 struct AIProviderReadinessSummaryRow: View {
     let rows: [AIProviderReadinessRow]
 
@@ -1112,35 +1045,23 @@ struct AIProviderReadinessSummaryRow: View {
         GridItem(.adaptive(minimum: 190), alignment: .leading)
     ]
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Provider Readiness", systemImage: "checklist.checked")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                ForEach(rows) { row in
-                    AIProviderReadinessSummaryItem(row: row, tone: tone(for: row))
-                }
-            }
-        }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("ai-provider-readiness-summary")
-        .accessibilityLabel("AI Provider readiness summary")
+    private var otherRows: [AIProviderReadinessRow] {
+        rows.filter { !$0.isSelected }
     }
 
-    private func tone(for row: AIProviderReadinessRow) -> SettingsStatusTone {
-        switch row.statusLabel {
-        case "Configured", "Approved", "Local":
-            return .ready
-        case "Invalid", "Unavailable":
-            return .danger
-        case "Not available":
-            return .neutral
-        default:
-            return .warning
+    var body: some View {
+        DisclosureGroup("Other Providers") {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+                ForEach(otherRows) { row in
+                    AIProviderReadinessSummaryItem(
+                        row: row,
+                        tone: row.settingsTone == .warning ? .neutral : row.settingsTone
+                    )
+                }
+            }
+            .padding(.vertical, 4)
         }
+        .accessibilityIdentifier("ai-provider-readiness-summary")
     }
 }
 
@@ -1150,14 +1071,14 @@ struct AIProviderReadinessSummaryItem: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: row.isSelected ? "largecircle.fill.circle" : tone.systemImage)
-                .foregroundStyle(row.isSelected ? .accentColor : tone.color)
+            Image(systemName: tone.systemImage)
+                .foregroundStyle(tone.color)
                 .frame(width: 16)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(row.provider.displayName)
-                    .font(.caption.weight(row.isSelected ? .semibold : .regular))
+                    .font(.caption)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .help(row.provider.displayName)

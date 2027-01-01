@@ -144,7 +144,7 @@ private struct ProjectBoardUIEvidenceProjectsOverviewRecoveryView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Projects", systemImage: "folder")
                     .font(.headline)
-                    .accessibilityIdentifier("work-destination-projects")
+                    .accessibilityIdentifier("sidebar-destination-projects")
 
                 Text("Portfolio Watchlist")
                     .font(.subheadline)
@@ -483,7 +483,7 @@ private struct ProjectBoardLayoutStabilityRecoveryView: View {
                     .lineLimit(1)
 
                 HStack(spacing: 12) {
-                    layoutMetric(title: "Status", value: selectedProject.status.capitalized)
+                    layoutMetric(title: "Status", value: localizedDisplay(selectedProject.status.capitalized))
                     layoutMetric(title: "Tasks", value: "\(selectedProject.taskCount)")
                     layoutMetric(title: "Milestones", value: selectedProject.milestoneSummary)
                 }
@@ -542,7 +542,7 @@ private struct ProjectBoardLayoutStabilityRecoveryView: View {
                 Divider()
 
                 LabeledContent("Title", value: selectedProject.title)
-                LabeledContent("Status", value: selectedProject.status.capitalized)
+                LabeledContent("Status", value: localizedDisplay(selectedProject.status.capitalized))
                 LabeledContent("Tasks", value: "\(selectedProject.taskCount)")
                 LabeledContent("Workspace", value: selectedProject.workspaceDisplayName ?? "Not set")
 
@@ -686,7 +686,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
             }
             .buttonStyle(.plain)
             .help("Opens the Inbox workflow entry for accessibility verification")
-            .accessibilityIdentifier("work-destination-inbox")
+            .accessibilityIdentifier("sidebar-destination-inbox")
             .accessibilityHint("Opens the Inbox workflow entry for accessibility verification.")
 
             Button {
@@ -698,7 +698,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
             }
             .buttonStyle(.plain)
             .help("Opens the Today workflow entry for accessibility verification")
-            .accessibilityIdentifier("work-destination-today")
+            .accessibilityIdentifier("sidebar-destination-today")
             .accessibilityHint("Opens the Today workflow entry for accessibility verification.")
 
             Button {
@@ -925,7 +925,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
         }
         .disabled(targetStatus == nil)
         .accessibilityIdentifier(targetStatus.map { "task-status-move-\($0.rawValue)-\(task.id)" } ?? "task-status-move-disabled-\(task.id)")
-        .accessibilityLabel(targetStatus.map { "Move to \($0.title)" } ?? "Move task")
+        .accessibilityLabel(targetStatus.map { localizedDisplay("Move to %@", localizedDisplay($0.title)) } ?? localizedDisplay("Move task"))
     }
 
     private func taskInspector(_ task: ProjectBoardTask) -> some View {
@@ -1084,21 +1084,21 @@ private struct ProjectBoardRuntimeCRUDDestructiveConfirmation: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: "exclamationmark.triangle.fill")
+            Label(localizedDisplay(title), systemImage: "exclamationmark.triangle.fill")
                 .font(.headline)
                 .foregroundStyle(.red)
-            Text(message)
+            Text(localizedDisplay(message))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             HStack(spacing: 8) {
                 Button("Cancel", role: .cancel, action: cancelAction)
                     .accessibilityIdentifier("\(accessibilityIdentifier)-cancel")
-                    .accessibilityLabel("Cancel \(confirmTitle)")
+                    .accessibilityLabel(localizedDisplay("Cancel \(confirmTitle)"))
                 Button(role: .destructive, action: confirmAction) {
-                    Label(confirmTitle, systemImage: "trash")
+                    Label(localizedDisplay(confirmTitle), systemImage: "trash")
                 }
                 .accessibilityIdentifier("\(accessibilityIdentifier)-confirm")
-                .accessibilityLabel("Confirm \(confirmTitle)")
+                .accessibilityLabel(localizedDisplay("Confirm \(confirmTitle)"))
             }
         }
         .padding(.vertical, 4)

@@ -2,73 +2,67 @@ import Foundation
 
 public enum ProjectBoardSidebarItemID: String, CaseIterable, Hashable, Sendable {
     case secretary
+    case today
+    case inbox
     case schedule
-    case work
+    case pendingActions
+    case completed
+    case projects
     case settings
-}
-
-public enum ProjectBoardSidebarItemBehavior: Equatable, Sendable {
-    case route(BoardRoute)
 }
 
 public struct ProjectBoardSidebarItemPresentation: Equatable, Sendable {
     public let id: ProjectBoardSidebarItemID
     public let title: String
     public let systemImage: String
-    public let behavior: ProjectBoardSidebarItemBehavior
+    public let route: BoardRoute
 
     public init(
         id: ProjectBoardSidebarItemID,
         title: String,
         systemImage: String,
-        behavior: ProjectBoardSidebarItemBehavior
+        route: BoardRoute
     ) {
         self.id = id
         self.title = title
         self.systemImage = systemImage
-        self.behavior = behavior
+        self.route = route
     }
 }
 
-public enum ProjectBoardSidebarQuickAction: String, CaseIterable, Hashable, Sendable {
-    case addTask
-    case blockTime
-
-    public var title: String {
-        switch self {
-        case .addTask: "Add Task"
-        case .blockTime: "Block Time"
-        }
-    }
-
-    public var systemImage: String {
-        switch self {
-        case .addTask: "plus.circle"
-        case .blockTime: "calendar.badge.clock"
-        }
-    }
-}
-
+/// The app has one navigation list. Every route is reachable from it in one
+/// step, and the numbered shortcuts follow its order.
 public enum ProjectBoardSidebarPresentation {
+    /// Ordered as the product flow: capture, move, review, evidence.
     public static let items: [ProjectBoardSidebarItemPresentation] = [
-        .init(id: .secretary, title: "Secretary", systemImage: "person.crop.circle", behavior: .route(.voiceCommand)),
-        .init(id: .schedule, title: "Schedule", systemImage: "calendar", behavior: .route(.review(.schedule))),
-        .init(id: .work, title: "Work", systemImage: "checklist", behavior: .route(.primary(.today))),
+        .init(id: .secretary, title: "Secretary", systemImage: "person.crop.circle", route: .voiceCommand),
+        .init(id: .today, title: "Today", systemImage: "sun.max", route: .primary(.today)),
+        .init(id: .inbox, title: "Inbox", systemImage: "tray", route: .primary(.inbox)),
+        .init(id: .schedule, title: "Schedule", systemImage: "calendar", route: .review(.schedule)),
+        .init(id: .pendingActions, title: "Pending Actions", systemImage: "checkmark.shield", route: .review(.assistantQueue)),
+        .init(id: .completed, title: "Completed", systemImage: "checkmark.circle", route: .review(.completed)),
     ]
+
+    /// Leads the Projects section, above the individual projects.
+    public static let allProjects = ProjectBoardSidebarItemPresentation(
+        id: .projects, title: "All Projects", systemImage: "square.grid.2x2", route: .primary(.projects)
+    )
 
     /// Settings is a utility surface, not a work destination.
-    public static let utilityItems: [ProjectBoardSidebarItemPresentation] = [
-        .init(id: .settings, title: "Settings", systemImage: "gearshape", behavior: .route(.settings)),
-    ]
+    public static let settings = ProjectBoardSidebarItemPresentation(
+        id: .settings, title: "Settings", systemImage: "gearshape", route: .settings
+    )
 
-    public static func selectedItemID(for route: BoardRoute) -> ProjectBoardSidebarItemID? {
+    /// ⌘1, ⌘2, … in the order the sidebar shows them.
+    public static let shortcutItems = items + [allProjects]
+
+    /// The row that stays selected for a route. Saved routes without a row of
+    /// their own select the row they are opened from.
+    public static func selectedRoute(for route: BoardRoute) -> BoardRoute? {
         switch route {
-        case .voiceCommand:
-            .secretary
-        case .review(.schedule): .schedule
-        case .settings: .settings
-        case .primary, .project, .smartList, .review:
-            .work
+        case .primary(.review), .review(.automationActivity): .review(.assistantQueue)
+        case .settings: nil
+        case .primary, .project, .smartList, .review, .voiceCommand: route
         }
     }
 }

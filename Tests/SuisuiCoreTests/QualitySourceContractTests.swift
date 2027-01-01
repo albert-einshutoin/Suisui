@@ -60,18 +60,28 @@ final class QualitySourceContractTests: XCTestCase {
         XCTAssertTrue(script.contains("dynamicRequiredNodeIDPrefixes"))
         XCTAssertTrue(script.contains("todayCockpit"))
         XCTAssertTrue(script.contains("todayEmptyCockpit"))
-        XCTAssertTrue(script.contains("TODAY_UI_ACCESSIBILITY_IDENTIFIERS"))
+        for marker in [
+            ".accessibilityIdentifier(\"today-workflow\")",
+            ".accessibilityIdentifier(\"today-briefing-panel\")",
+            ".accessibilityIdentifier(\"today-plan-summary\")",
+            ".accessibilityIdentifier(\"today-focus-recommendation\")",
+            ".accessibilityIdentifier(\"today-primary-action\")",
+            ".accessibilityIdentifier(\"today-rail-task-detail\")",
+            ".accessibilityIdentifier(\"today-rail-actions-menu\")",
+            ".accessibilityIdentifier(\"today-command-capture-field\")",
+            ".accessibilityIdentifier(\"today-secondary-actions-menu\")"
+        ] {
+            XCTAssertTrue(script.contains(marker), "Today gate must inspect \(marker)")
+        }
         XCTAssertTrue(script.contains("SIDEBAR_DESTINATION_SOURCE"))
-        XCTAssertTrue(script.contains(".accessibilityIdentifier(\\\"$identifier\\\")"))
         for identifier in [
             "sidebar-destination-secretary",
+            "sidebar-destination-today",
+            "sidebar-destination-inbox",
             "sidebar-destination-schedule",
-            "sidebar-destination-work",
-            "work-destination-today",
-            "work-destination-inbox",
-            "work-destination-projects",
-            "work-destination-completed",
-            "work-destination-pending-actions"
+            "sidebar-destination-pending-actions",
+            "sidebar-destination-completed",
+            "sidebar-destination-projects"
         ] {
             XCTAssertTrue(script.contains(identifier), "script must check live sidebar marker \(identifier)")
         }
@@ -103,8 +113,12 @@ final class QualitySourceContractTests: XCTestCase {
         for marker in [
             ".accessibilityIdentifier(accessibilityIdentifier(for: item.id))",
             #"case .secretary: "sidebar-destination-secretary""#,
+            #"case .today: "sidebar-destination-today""#,
+            #"case .inbox: "sidebar-destination-inbox""#,
             #"case .schedule: "sidebar-destination-schedule""#,
-            #"case .work: "sidebar-destination-work""#
+            #"case .pendingActions: "sidebar-destination-pending-actions""#,
+            #"case .completed: "sidebar-destination-completed""#,
+            #"case .projects: "sidebar-destination-projects""#
         ] {
             XCTAssertTrue(script.contains(marker), "sidebar gate must inspect \(marker)")
         }
@@ -583,7 +597,7 @@ final class QualitySourceContractTests: XCTestCase {
             "`genericButtons=0`",
             "`crudSignals=8/8`",
             "`buttonA11ySignals=8/8`",
-            "`screenSignals=4/4`",
+            "`screenSignals=8/8`",
             "`focusPathSignals=6/6`",
             "No unlabeled primary CRUD controls",
             "Project navigation",

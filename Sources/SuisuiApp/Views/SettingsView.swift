@@ -245,8 +245,7 @@ struct SettingsView: View {
             shortcutSettingsViewModel: shortcutSettingsViewModel,
             makeTextToSpeechPreviewer: { [settingsViewModel, textToSpeechPreviewerFactory] in
                 textToSpeechPreviewerFactory(settingsViewModel.settings)
-            },
-            readinessGroups: settingsOverviewDependencies.groups
+            }
         )
     }
 
@@ -415,6 +414,9 @@ SettingsPrivacyFeatureView(
         }
         .frame(width: presentation == .window ? 680 : nil, height: presentation == .window ? 584 : nil)
         .frame(maxWidth: presentation == .board ? .infinity : nil, maxHeight: presentation == .board ? .infinity : nil, alignment: .topLeading)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            SettingsNoticeBar(settingsViewModel: settingsViewModel)
+        }
         .scenePadding()
         .onAppear {
             launchAtLoginViewModel.refresh()
@@ -520,7 +522,7 @@ struct SettingsOverviewProjectionBuilder {
                 detail: localizedDisplay(
                     "%@: %@",
                     settingsViewModel.settings.aiProvider.displayName,
-                    activeAIProviderStatusLabel
+                    localizedSettingsDisplay(activeAIProviderStatusLabel)
                 ),
                 statusLabel: activeAIProviderStatusLabel,
                 readiness: activeAIProviderReadinessRow.readiness
@@ -994,7 +996,7 @@ struct SettingsSyncProjectionBuilder {
 
 
     func settingsLazyLoadUnavailableHint(message: String) -> some View {
-        Label(message, systemImage: "clock")
+        Label(localizedDisplay(message), systemImage: "clock")
             .font(.caption)
             .foregroundStyle(.secondary)
             .lineLimit(2)

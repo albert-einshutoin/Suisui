@@ -101,8 +101,8 @@ extension ProjectBoardViewModel {
         }
     }
 
-    public func inboxReferenceCount(for filter: InboxReferenceFilter) -> Int {
-        inboxReferenceTasks(for: filter).count
+    public func inboxReferenceCount(for filter: InboxReferenceFilter, unprocessedOnly: Bool = false) -> Int {
+        inboxReferenceTasks(for: filter, unprocessedOnly: unprocessedOnly).count
     }
 
     private static let inboxNotificationKeywords = [
@@ -228,6 +228,30 @@ extension ProjectBoardViewModel {
             feedback: InboxClassificationFeedback(
                 message: String(format: String(localized: "Created project \"%@\"."), selectedTask.title),
                 systemImage: "folder.badge.plus",
+                canUndo: true
+            )
+        )
+    }
+
+    /// Files the selected Inbox item under a project that already exists.
+    public func moveSelectedInboxTask(toProjectID projectID: Int64) {
+        guard let selectedTask else {
+            return
+        }
+        guard let project = snapshot.projects.first(where: { $0.id == projectID }) else {
+            recordOperationFailure("Could not move task: project is no longer available.")
+            return
+        }
+
+        performSelectedInboxTriage(
+            action: .moveToProject(id: projectID),
+            feedback: InboxClassificationFeedback(
+                message: String(
+                    format: String(localized: "Moved \"%1$@\" to \"%2$@\"."),
+                    selectedTask.title,
+                    project.title
+                ),
+                systemImage: "folder",
                 canUndo: true
             )
         )

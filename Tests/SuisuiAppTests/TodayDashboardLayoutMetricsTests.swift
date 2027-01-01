@@ -35,7 +35,6 @@ final class TodayDashboardLayoutMetricsTests: XCTestCase {
 
         XCTAssertTrue(source.contains("accessibilityIdentifier(\"today-wide-board\")"))
         XCTAssertTrue(source.contains("presentsCardsHorizontally: false"))
-        XCTAssertTrue(source.contains("showsSecondaryIntegrations: false"))
         XCTAssertTrue(source.contains("Keep the rail outside the primary ScrollView"))
         XCTAssertTrue(source.contains("resolvedPrefersContinuousRail(boardWidth:"))
         XCTAssertTrue(source.contains("let boardWidth = min(layoutWidth, proposedWidth)"))

@@ -120,10 +120,8 @@ struct InboxWorkflowView: View {
                 Group {
                     if isWide {
                         VStack(alignment: .leading, spacing: 14) {
-                            inboxHeader(referenceContentTopPadding: 10)
+                            inboxHeader
                                 .padding(.horizontal, 18)
-                                // The shared Work Hub bar sits directly above this view,
-                                // so a negative inset would draw the header over it.
                                 .padding(.top, 18)
                             HStack(alignment: .top, spacing: CGFloat(CockpitLayoutPolicy.splitSpacing)) {
                                 inboxTaskList()
@@ -155,7 +153,7 @@ struct InboxWorkflowView: View {
                     } else {
                         ScrollView(.vertical) {
                             VStack(alignment: .leading, spacing: 0) {
-                                mainSurface(referenceContentTopPadding: 0)
+                                mainSurface
                                 InboxTriageRail(
                                     task: viewModel.selectedTask,
                                     viewModel: viewModel,
@@ -229,23 +227,21 @@ struct InboxWorkflowView: View {
         viewModel.selectedTaskID = visibleSelectionID
     }
 
-    private func mainSurface(referenceContentTopPadding: CGFloat) -> some View {
+    private var mainSurface: some View {
         VStack(alignment: .leading, spacing: 14) {
-            inboxHeader(referenceContentTopPadding: referenceContentTopPadding)
+            inboxHeader
             inboxTaskList()
         }
-        // The top inset also keeps the header clear of the shared Work Hub bar.
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func inboxHeader(referenceContentTopPadding: CGFloat) -> some View {
+    private var inboxHeader: some View {
         InboxReferenceHeader(
             sortOrder: $sortOrder,
             viewModel: viewModel,
             referenceFilter: $referenceFilter,
-            showUnprocessedOnly: $showUnprocessedOnly,
-            referenceContentTopPadding: referenceContentTopPadding
+            showUnprocessedOnly: $showUnprocessedOnly
         )
     }
 
@@ -310,114 +306,87 @@ private struct InboxReferenceHeader: View {
     @ObservedObject var viewModel: ProjectBoardViewModel
     @Binding var referenceFilter: InboxReferenceFilter
     @Binding var showUnprocessedOnly: Bool
-    let referenceContentTopPadding: CGFloat
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("Inbox")
                     .font(.system(size: 28, weight: .bold))
-
                 Spacer(minLength: 16)
-
-                Menu("Sort", systemImage: "arrow.up.arrow.down") {
-                    Picker("Sort", selection: $sortOrder) {
-                        ForEach(InboxSortOrder.allCases) { order in
-                            Text(order.title).tag(order)
-                        }
-                    }
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .frame(minHeight: 36)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color.secondary.opacity(0.20))
-                }
-                .accessibilityIdentifier("inbox-sort-menu")
-
-                Menu("Filter", systemImage: "line.3.horizontal.decrease") {
-                    Toggle("Unprocessed only", isOn: $showUnprocessedOnly)
-                    Divider()
-                    Toggle("Show Done", isOn: Binding(
-                        get: { viewModel.showsCompletedWorkflowTasks },
-                        set: { viewModel.setShowsCompletedWorkflowTasks($0) }
-                    ))
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .frame(minHeight: 36)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color.secondary.opacity(0.20))
-                }
-                .accessibilityIdentifier("inbox-filter-menu")
+                displayOptionsMenu
             }
 
-            Divider()
-                .padding(.bottom, referenceContentTopPadding)
-
-            HStack(alignment: .center, spacing: 8) {
-                HStack(spacing: 6) {
-                    ForEach(InboxReferenceFilter.allCases) { filter in
-                        Button {
-                            referenceFilter = filter
-                        } label: {
-                            Text(filterTitle(filter))
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(referenceFilter == filter ? .white : .primary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .frame(minHeight: 32)
-                                .background(
-                                    referenceFilter == filter ? Color.accentColor : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 10)
-                                )
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .stroke(
-                                            referenceFilter == filter
-                                                ? Color.clear
-                                                : Color.secondary.opacity(0.20)
-                                        )
-                                }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(filterAccessibilityLabel(filter))
-                        .accessibilityAddTraits(referenceFilter == filter ? .isSelected : [])
+            HStack(spacing: 6) {
+                ForEach(InboxReferenceFilter.allCases) { filter in
+                    Button {
+                        referenceFilter = filter
+                    } label: {
+                        Text(filterTitle(filter))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(referenceFilter == filter ? .white : .primary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .frame(minHeight: 32)
+                            .background(
+                                referenceFilter == filter ? Color.accentColor : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 10)
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 10)
+                                    .stroke(
+                                        referenceFilter == filter
+                                            ? Color.clear
+                                            : Color.secondary.opacity(0.20)
+                                    )
+                            }
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(filterAccessibilityLabel(filter))
+                    .accessibilityAddTraits(referenceFilter == filter ? .isSelected : [])
                 }
-                .accessibilityIdentifier("inbox-triage-filter")
-
-                Spacer(minLength: 8)
-
-                Button {
-                    showUnprocessedOnly.toggle()
-                } label: {
-                    Text("Unprocessed only")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityValue(showUnprocessedOnly ? "On" : "Off")
-                .accessibilityAddTraits(showUnprocessedOnly ? .isSelected : [])
-                .fixedSize()
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("inbox-triage-filter")
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inbox-reference-header")
     }
 
+    private var displayOptionsMenu: some View {
+        Menu("Display Options", systemImage: "line.3.horizontal.decrease.circle") {
+            Picker("Sort", selection: $sortOrder) {
+                ForEach(InboxSortOrder.allCases) { order in
+                    Text(order.title).tag(order)
+                }
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Toggle("Unprocessed only", isOn: $showUnprocessedOnly)
+            Toggle("Show Done", isOn: Binding(
+                get: { viewModel.showsCompletedWorkflowTasks },
+                set: { viewModel.setShowsCompletedWorkflowTasks($0) }
+            ))
+        }
+        .labelStyle(.iconOnly)
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Sort and filter the Inbox")
+        .accessibilityLabel("Display Options")
+        .accessibilityIdentifier("inbox-display-options")
+    }
+
+    /// The tab counts what the list below it shows.
+    private func inboxCount(for filter: InboxReferenceFilter) -> Int {
+        viewModel.inboxReferenceCount(for: filter, unprocessedOnly: showUnprocessedOnly)
+    }
+
     private func filterTitle(_ filter: InboxReferenceFilter) -> String {
-        "\(String(localized: String.LocalizationValue(filter.title))) (\(viewModel.inboxReferenceCount(for: filter)))"
+        "\(String(localized: String.LocalizationValue(filter.title))) (\(inboxCount(for: filter)))"
     }
 
     private func filterAccessibilityLabel(_ filter: InboxReferenceFilter) -> String {
-        "\(String(localized: String.LocalizationValue(filter.title))), \(viewModel.inboxReferenceCount(for: filter))"
+        "\(String(localized: String.LocalizationValue(filter.title))), \(inboxCount(for: filter))"
     }
 }
 
@@ -817,7 +786,9 @@ private struct InboxActionPanel: View {
     let accessibilityIdentifier: String
     @State private var isDeleteConfirmationPresented = false
     @State private var isRelatedSearchPresented = false
-    @State private var showsAdvancedVoiceMetadata = false
+    @State private var isEditingTitle = false
+    @State private var editedTitle = ""
+    @State private var showsNote = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -829,45 +800,21 @@ private struct InboxActionPanel: View {
                 manualSummary: task != nil && viewModel.selectedInboxCaptureRecords.isEmpty
                     ? task.map { viewModel.inboxTriageSummary(for: $0) }
                     : nil,
-                onShowAdvancedVoiceMetadata: { showsAdvancedVoiceMetadata = true }
+                onEditTitle: {
+                    editedTitle = task?.title ?? ""
+                    isEditingTitle = true
+                },
+                onShowNote: { showsNote = true },
+                onSearchRelatedMaterials: { isRelatedSearchPresented = true },
+                onDelete: { isDeleteConfirmationPresented = true }
             )
 
-            HStack(spacing: 8) {
-                Button {
-                    viewModel.markSelectedTaskAsTask()
-                } label: {
-                    Label("Convert to Task", systemImage: "checkmark.circle")
-                }
-                .buttonStyle(InboxTriageActionButtonStyle(isProminent: true))
-                .accessibilityIdentifier("inbox-detail-make-task")
-
-                Button("Review Later Inbox") {
-                    viewModel.deferSelectedTaskForLater()
-                }
-                .buttonStyle(InboxTriageActionButtonStyle(isProminent: false))
-                .keyboardShortcut("4", modifiers: [.command, .control])
-                .accessibilityIdentifier("inbox-action-review-later")
-
-                Button("Delete", role: .destructive) {
-                    isDeleteConfirmationPresented = true
-                }
-                .buttonStyle(InboxTriageActionButtonStyle(isProminent: false))
+            if task != nil {
+                InboxTriageActions(viewModel: viewModel)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("inbox-action-grid")
             }
-            .disabled(task == nil)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("inbox-action-grid")
 
-            InboxVoiceIntakeDetail(
-                captures: viewModel.selectedInboxCaptureRecords,
-                taskTitle: task?.title ?? "Selected Inbox item",
-                memoDraft: $memoDraft,
-                memoCaptureID: $memoCaptureID,
-                accessibilityIdentifier: voiceDetailAccessibilityIdentifier,
-                showsAdvancedMetadata: showsAdvancedVoiceMetadata,
-                onSaveMemo: { memo in
-                    viewModel.updateSelectedInboxCaptureMemo(memo)
-                }
-            )
             if let feedback = viewModel.inboxClassificationFeedback {
                 HStack(spacing: 8) {
                     Label(feedback.message, systemImage: feedback.systemImage)
@@ -896,24 +843,16 @@ private struct InboxActionPanel: View {
                 .accessibilityIdentifier("inbox-classification-feedback")
             }
 
-            Text("Proposed Actions")
-                .font(.headline)
-
-            InboxProposedActions(
-                task: task,
-                viewModel: viewModel,
-                onSearchRelatedMaterials: { isRelatedSearchPresented = true }
-            )
-            .disabled(task == nil)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("inbox-proposed-actions")
-
-            Text("Details Information")
-                .font(.headline)
-
-            InboxReferenceDetails(
-                task: task,
-                capture: viewModel.selectedInboxCaptureRecords.first
+            InboxVoiceIntakeDetail(
+                captures: viewModel.selectedInboxCaptureRecords,
+                taskTitle: task?.title ?? localizedDisplay("Selected Inbox item"),
+                memoDraft: $memoDraft,
+                memoCaptureID: $memoCaptureID,
+                accessibilityIdentifier: voiceDetailAccessibilityIdentifier,
+                showsNote: showsNote,
+                onSaveMemo: { memo in
+                    viewModel.updateSelectedInboxCaptureMemo(memo)
+                }
             )
         }
         .padding(.horizontal, 14)
@@ -939,8 +878,27 @@ private struct InboxActionPanel: View {
             InboxRelatedMaterialsSheet(task: task, viewModel: viewModel)
                 .frame(minWidth: 420, minHeight: 300)
         }
+        .alert("Edit Title", isPresented: $isEditingTitle) {
+            TextField("Task title", text: $editedTitle)
+            Button("Cancel", role: .cancel) {}
+            Button("Save", action: saveEditedTitle)
+        }
+        // An opened note belongs to one item; the next selection starts calm.
+        .onChange(of: task?.id) { _, _ in showsNote = false }
     }
 
+    private func saveEditedTitle() {
+        let title = editedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let task, !title.isEmpty else { return }
+        viewModel.updateSelectedTask(
+            title: title,
+            detail: task.detail,
+            status: task.status,
+            priority: task.priority,
+            dueAt: task.dueAt,
+            recurrence: task.recurrence
+        )
+    }
 }
 
 private struct InboxTriageActionButtonStyle: ButtonStyle {
@@ -949,12 +907,14 @@ private struct InboxTriageActionButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.body.weight(.semibold))
+            .font(.callout.weight(.semibold))
             .foregroundStyle(isProminent ? Color.white : Color.primary)
-            .padding(.horizontal, 12)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
             // Native macOS bordered controls paint a 28px capsule inside a
             // 36px frame; owning the background keeps the visible target faithful.
-            .frame(height: 36)
+            .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36, alignment: .leading)
+            .contentShape(RoundedRectangle(cornerRadius: 10))
             .background(
                 isProminent ? Color.accentColor : Color.clear,
                 in: RoundedRectangle(cornerRadius: 10)
@@ -970,156 +930,88 @@ private struct InboxTriageActionButtonStyle: ButtonStyle {
     }
 }
 
-private struct InboxProposedActions: View {
-    let task: ProjectBoardTask?
+/// Every way out of the Inbox, once each: keep it, date it, defer it, or file it.
+private struct InboxTriageActions: View {
     @ObservedObject var viewModel: ProjectBoardViewModel
-    let onSearchRelatedMaterials: () -> Void
-    @State private var isEditingSuggestedTask = false
-    @State private var editedSuggestedTaskTitle = ""
 
-    private var suggestedActionTitle: String {
-        if let interpretation = viewModel.selectedInboxCaptureRecords.first?.interpretationSummary,
-           !interpretation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return interpretation
-        }
-        guard let task else {
-            return String(localized: "Add task")
-        }
-        return String(format: String(localized: "Add %@"), task.title)
+    private var destinationProjects: [ProjectBoardProject] {
+        viewModel.snapshot.projects.filter { !$0.isArchived && $0.id != viewModel.inboxProject?.id }
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            proposedAction(
-                title: suggestedActionTitle,
-                systemImage: "checkmark",
-                accessibilityIdentifier: "inbox-action-make-task",
-                accessibilityHint: "Classifies the selected Inbox item as a task in the local database.",
-                keyboardShortcut: "1",
-                trailingTitle: String(localized: "Edit"),
-                trailingAction: {
-                    editedSuggestedTaskTitle = task?.title ?? ""
-                    isEditingSuggestedTask = true
+        // One choice per line: the rail is about 230pt wide at the minimum window,
+        // where two columns cut the titles in both languages.
+        VStack(alignment: .leading, spacing: 6) {
+            action(
+                "Convert to Task",
+                systemImage: "checkmark.circle",
+                shortcut: "1",
+                identifier: "inbox-action-make-task",
+                hint: "Classifies the selected Inbox item as a task in the local database.",
+                isProminent: true,
+                perform: viewModel.markSelectedTaskAsTask
+            )
+            action(
+                "Schedule Today",
+                systemImage: "calendar.badge.plus",
+                shortcut: "3",
+                identifier: "inbox-action-schedule-today",
+                hint: "Plans the selected Inbox item for today."
+            ) {
+                viewModel.scheduleSelectedTaskForToday()
+            }
+            action(
+                "Review Later",
+                systemImage: "clock",
+                shortcut: "4",
+                identifier: "inbox-action-review-later",
+                hint: "Hides the selected Inbox item until tomorrow at 9:00."
+            ) {
+                viewModel.deferSelectedTaskForLater()
+            }
+            action(
+                "Make Project",
+                systemImage: "folder.badge.plus",
+                shortcut: "2",
+                identifier: "inbox-action-make-project",
+                hint: "Creates a local project from the selected Inbox item.",
+                perform: viewModel.convertSelectedTaskToProject
+            )
+            if !destinationProjects.isEmpty {
+                Menu {
+                    ForEach(destinationProjects) { project in
+                        Button(project.title) {
+                            viewModel.moveSelectedInboxTask(toProjectID: project.id)
+                        }
+                    }
+                } label: {
+                    Label("Move to Project", systemImage: "folder")
                 }
-            ) {
-                viewModel.markSelectedTaskAsTask()
-            }
-            Divider()
-            proposedAction(
-                title: String(localized: "Link to a new project"),
-                systemImage: "folder",
-                accessibilityIdentifier: "inbox-action-make-project",
-                accessibilityHint: "Creates a local project from the selected Inbox item.",
-                keyboardShortcut: "2",
-                trailingTitle: nil
-            ) {
-                viewModel.convertSelectedTaskToProject()
-            }
-            Divider()
-            proposedAction(
-                title: String(localized: "Search related past materials"),
-                systemImage: "magnifyingglass",
-                accessibilityIdentifier: "inbox-action-search-related",
-                accessibilityHint: "Searches related past materials without changing the Inbox item.",
-                trailingTitle: nil,
-                action: onSearchRelatedMaterials
-            )
-        }
-        .padding(.horizontal, 12)
-        .background(Color.secondary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.secondary.opacity(0.14))
-        }
-        .alert("Edit proposed task", isPresented: $isEditingSuggestedTask) {
-            TextField("Task title", text: $editedSuggestedTaskTitle)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") {
-                let title = editedSuggestedTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard let task, !title.isEmpty else { return }
-                viewModel.updateSelectedTask(
-                    title: title,
-                    detail: task.detail,
-                    status: task.status,
-                    priority: task.priority,
-                    dueAt: task.dueAt,
-                    recurrence: task.recurrence
-                )
+                .menuStyle(.button)
+                .buttonStyle(InboxTriageActionButtonStyle(isProminent: false))
+                .accessibilityIdentifier("inbox-action-move-to-project")
+                .accessibilityHint("Files the selected Inbox item under an existing project.")
             }
         }
     }
 
-    @ViewBuilder
-    private func proposedAction(
-        title: String,
+    private func action(
+        _ title: LocalizedStringKey,
         systemImage: String,
-        accessibilityIdentifier: String,
-        accessibilityHint: String,
-        keyboardShortcut: KeyEquivalent? = nil,
-        trailingTitle: String? = nil,
-        trailingAction: (() -> Void)? = nil,
-        action: @escaping () -> Void
+        shortcut: KeyEquivalent,
+        identifier: String,
+        hint: LocalizedStringKey,
+        isProminent: Bool = false,
+        perform: @escaping () -> Void
     ) -> some View {
-        HStack(spacing: 8) {
-            proposedActionButton(
-                action: action,
-                title: title,
-                systemImage: systemImage,
-                accessibilityIdentifier: accessibilityIdentifier,
-                accessibilityHint: accessibilityHint,
-                keyboardShortcut: keyboardShortcut
-            )
-
-            if let trailingTitle, let trailingAction {
-                Button(trailingTitle, action: trailingAction)
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                    .foregroundStyle(.blue)
-            } else {
-                Image(systemName: "chevron.right")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
+        Button(action: perform) {
+            Label(title, systemImage: systemImage)
         }
-        // Three 36px rows plus two dividers reproduce the 110px reference card.
-        .frame(height: 36)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(title)
-        .accessibilityIdentifier("inbox-proposed-action-\(systemImage)")
-    }
-
-    @ViewBuilder
-    private func proposedActionButton(
-        action: @escaping () -> Void,
-        title: String,
-        systemImage: String,
-        accessibilityIdentifier: String,
-        accessibilityHint: String,
-        keyboardShortcut: KeyEquivalent?
-    ) -> some View {
-        let button = Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: systemImage)
-                    .font(.caption2)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 16)
-                Text(title)
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(accessibilityIdentifier)
-        .accessibilityHint(accessibilityHint)
-
-        if let keyboardShortcut {
-            button.keyboardShortcut(keyboardShortcut, modifiers: [.command, .control])
-        } else {
-            button
-        }
+        .buttonStyle(InboxTriageActionButtonStyle(isProminent: isProminent))
+        .keyboardShortcut(shortcut, modifiers: [.command, .control])
+        .help(hint)
+        .accessibilityIdentifier(identifier)
+        .accessibilityHint(hint)
     }
 }
 
@@ -1171,7 +1063,10 @@ private struct InboxSelectedItemContext: View {
     let task: ProjectBoardTask?
     @ObservedObject var viewModel: ProjectBoardViewModel
     let manualSummary: InboxTriageSummary?
-    let onShowAdvancedVoiceMetadata: () -> Void
+    let onEditTitle: () -> Void
+    let onShowNote: () -> Void
+    let onSearchRelatedMaterials: () -> Void
+    let onDelete: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -1186,27 +1081,24 @@ private struct InboxSelectedItemContext: View {
                         .foregroundStyle(.blue)
                     Spacer(minLength: 8)
                     Menu("More", systemImage: "ellipsis") {
-                        Button("Schedule Today", systemImage: "calendar.badge.plus") {
-                            viewModel.scheduleSelectedTaskForToday()
-                        }
-                        .keyboardShortcut("3", modifiers: [.command, .control])
-                        .accessibilityIdentifier("inbox-action-schedule-today")
-                        Button("Review Later", systemImage: "clock") {
-                            viewModel.deferSelectedTaskForLater()
-                        }
-                        .keyboardShortcut("4", modifiers: [.command, .control])
-                        .accessibilityIdentifier("inbox-action-review-later-menu")
+                        Button("Edit Title", systemImage: "pencil", action: onEditTitle)
                         if !viewModel.selectedInboxCaptureRecords.isEmpty {
-                            Button("Show Note", systemImage: "note.text") {
-                                onShowAdvancedVoiceMetadata()
-                            }
+                            Button("Show Note", systemImage: "note.text", action: onShowNote)
                         }
+                        Button(
+                            "Search related past materials",
+                            systemImage: "magnifyingglass",
+                            action: onSearchRelatedMaterials
+                        )
+                        .accessibilityIdentifier("inbox-action-search-related")
+                        Divider()
+                        Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
                     }
                     .labelStyle(.iconOnly)
                     .menuStyle(.borderlessButton)
+                    .fixedSize()
                     .accessibilityIdentifier("inbox-selected-item-more")
                     .accessibilityLabel("More")
-
                 }
 
                 Text(task.title)
@@ -1235,8 +1127,8 @@ private struct InboxSelectedItemContext: View {
                     }
                 }
 
-                if let manualSummary, viewModel.selectedInboxCaptureRecords.isEmpty {
-                    Text("\(String(localized: String.LocalizationValue(manualSummary.interpretationLabel))) · \(task.updatedAt ?? String(localized: "Unscheduled"))")
+                if viewModel.selectedInboxCaptureRecords.isEmpty, let receivedAt = task.createdAt {
+                    Text(localizedDisplay("Received %@", SuisuiTimestampDisplay.absolute(receivedAt)))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -1254,60 +1146,6 @@ private struct InboxSelectedItemContext: View {
     }
 }
 
-private struct InboxReferenceDetails: View {
-    let task: ProjectBoardTask?
-    let capture: InboxCaptureRecord?
-
-    var body: some View {
-        VStack(spacing: 0) {
-            detailRow("Received", value: received)
-            Divider()
-            detailRow("Kind", value: kind)
-            Divider()
-            detailRow("Related", value: capture == nil && task != nil ? String(localized: "Inbox") : String(localized: "Unassigned"))
-        }
-        .background(Color.secondary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.secondary.opacity(0.16))
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("inbox-detail-metadata")
-    }
-
-    private var kind: String {
-        if capture != nil {
-            return String(localized: "Voice Memo")
-        }
-        return String(localized: "Task")
-    }
-
-    private var received: String {
-        let rawValue = capture?.createdAt ?? task?.createdAt ?? task?.updatedAt
-        guard let rawValue else {
-            return String(localized: "Unknown")
-        }
-        return SuisuiTimestampDisplay.absolute(rawValue)
-    }
-
-    private func detailRow(_ title: LocalizedStringKey, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 8)
-            Text(value)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.trailing)
-                .lineLimit(2)
-        }
-        .padding(.horizontal, 12)
-        // Three rows plus two dividers resolve to the 116px reference card.
-        .frame(minHeight: 38)
-    }
-}
-
 private func normalizedInboxDetail(_ detail: String) -> String {
     detail.split(whereSeparator: \.isWhitespace).joined(separator: " ")
 }
@@ -1318,7 +1156,7 @@ private struct InboxVoiceIntakeDetail: View {
     @Binding var memoDraft: String
     @Binding var memoCaptureID: Int64?
     let accessibilityIdentifier: String
-    let showsAdvancedMetadata: Bool
+    let showsNote: Bool
     let onSaveMemo: (String) -> Void
     @StateObject private var playback = InboxAudioPlaybackController.live()
 
@@ -1326,21 +1164,6 @@ private struct InboxVoiceIntakeDetail: View {
         if let capture = captures.first {
             VStack(alignment: .leading, spacing: 12) {
                 voicePlayback(capture)
-
-                HStack(spacing: 8) {
-                    Text(localizedInboxCaptureDuration(capture.durationSeconds))
-                    Text(verbatim: "·")
-                    Text(localizedInboxCaptureClassification(capture.classificationStatus))
-                    Text(verbatim: "·")
-                    Text(localizedInboxCaptureTranscription(capture.transcriptionStatus))
-                }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("inbox-voice-source-metadata")
-                .accessibilityHidden(true)
-                .frame(height: 0)
-                .clipped()
 
                 HStack {
                     Text("Inbox Transcript")
@@ -1364,23 +1187,20 @@ private struct InboxVoiceIntakeDetail: View {
                     .background(Color.secondary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
                     .accessibilityLabel("Transcript")
                     .accessibilityValue(transcriptReviewText(for: capture))
-                .accessibilityIdentifier("inbox-voice-transcript")
+                    .accessibilityIdentifier("inbox-voice-transcript")
 
-                // Keep interpretation on the desk with transcript so sample
-                // understanding density is visible without a More-menu hop.
                 detailSection(
-                    title: "Interpretation",
+                    title: localizedDisplay("Interpretation"),
                     value: interpretationReviewText(for: capture),
                     systemImage: interpretationSystemImage(for: capture)
                 )
                 .accessibilityIdentifier("inbox-voice-interpretation")
 
-                if showsAdvancedMetadata {
-                    DisclosureGroup("Note", isExpanded: .constant(true)) {
-                        memoEditor(for: capture)
-                    }
+                // A saved note is part of the item; only an empty one waits
+                // behind the More menu.
+                if showsNote || !normalizedMemo(capture.memo).isEmpty {
+                    memoEditor(for: capture)
                 }
-
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(accessibilityIdentifier)
