@@ -79,6 +79,8 @@ private func swaps(_ directory: URL) throws {
     try ProductWire.require(local == MeetingReview().router.call(snapshot.route, context: snapshot.context))
     try ProductWire.require(local.calibrationRef == escaped + "ok" && local.excluded.count == 60)
     try ProductWire.require(local.excluded.filter { $0.reason == "duplicate_id" }.count == 3)
+    let choices = try RoutePolicy.tradeoffs(for: snapshot.route, decision: local)
+    try ProductWire.require(choices.map(\.id) == ["local-extractor"] && choices[0].dominatedBy == nil)
     let expected = try run(MeetingReview(), snapshot)
     guard case let .reviewed(fields, plan, gate) = expected.outcome, fields.status == "complete",
           plan.intent == "finish", gate.decision == "deny", gate.reason == "fulfilled",
@@ -389,9 +391,29 @@ private func workflow(_ directory: URL) async throws {
         .init(snapshot: MeetingReviewExample.snapshot(workId: id), after: after,
               evidence: MeetingReviewExample.observations(workId: id))
     }
+    // The plan constrains the reads. Neither ordering nor a candidate's shortlist
+    // proves that both dependencies passed their independent receipt checks.
+    let procedure = try NextAction.Replan.Procedure(revision: "s1", entry: "open", goal: "c", steps: [
+        .init(ref: "open", version: "s1", action: .observe, durationMs: 1),
+        .init(ref: "a", version: "s1", action: .observe, durationMs: 50, after: ["open"]),
+        .init(ref: "b", version: "s1", action: .observe, durationMs: 50, after: ["open"]),
+        .init(ref: "c", version: "s1", action: .observe, durationMs: 50, after: ["a", "b"])
+    ])
+    let context = MeetingReviewExample.snapshot().context
+    let plan = NextAction.Replan(scopeRef: context.scopeRef, workId: context.workId, revision: "s1",
+        snapshotRef: "s1", targetRef: "c", unresolved: nil, requiredRefs: procedure.steps.map(\.ref),
+        evidence: [.init(ref: "open", parents: 0, recorded: "s1", current: "s1", validFrom: 1, expiresAt: 5)],
+        complete: true, authorized: true)
+    let input = NextAction.Input(snapshotRef: "s1", targetRef: "c", coverage: "complete",
+        evidenceRefs: ["open"], cancelled: false, fulfilled: false, needsChoice: false, hasCandidate: true,
+        remainingSteps: 3, remainingMs: 100, capabilities: ["observe"])
+    let schedule = try plan.schedule(input, context: context, at: 2, procedure: procedure,
+                                     limits: .init(slots: 2, funds: 0, reserve: 0))
+    guard case let .ready(reads) = schedule.decision, reads == ["a", "b"],
+          schedule.elapsedMs == 100 else { throw ProductFailure.invalid }
     let proof = MeetingReviewExample.proof("r2")
     let jobs = [MeetingReviewExample.fixed("r2", recorded: proof, current: proof),
-                step("b"), step("c", after: ["a", "b"])]
+                step("b"), step("c", after: reads)]
     func inspect(_ engine: MeetingReview, _ plan: [MeetingReview.Step], _ slots: Int,
                  reads: Set<String>) async throws -> [MeetingReview.StepResult] {
         try await engine.workflow(plan, generation: 1, parallelism: slots, currentGeneration: { 1 }) { work, id in
@@ -451,7 +473,15 @@ private func workflow(_ directory: URL) async throws {
     let lost = try await inspect(host, noSelection, 2, reads: ["b"])
     try ProductWire.require(lost == [.inspected(.reconcile(scopeRef: "project", workId: "a",
                                                            operationRef: "op1"), nil), expected[1], .blocked])
-    print("matched unresolved operation after removing selection")
+    noSelection[0].snapshot.failedRead = .init(context: noSelection[0].snapshot.context, operationRef: "op1",
+        failedReads: 1, attemptLimit: 2, initialSeconds: 4, capSeconds: 8, minimumSeconds: 3,
+        remainingSeconds: 10, sample: 0)
+    let retry = try await inspect(host, noSelection, 2, reads: ["b"])
+    let reference = try await inspect(MeetingReview(), noSelection, 1, reads: ["b"])
+    try ProductWire.require(retry == reference && retry == [
+        .inspected(.recheck(scopeRef: "project", workId: "a", operationRef: "op1", afterSeconds: 3), nil),
+        expected[1], .blocked])
+    print("matched unresolved operation and bounded read delay after removing selection")
     var timed = jobs
     timed[0].requiredLater = [timed[0].snapshot.route]
     timed[0].serialRemainingMs = 149

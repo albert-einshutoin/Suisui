@@ -176,4 +176,34 @@ enum RoutePolicy: ProductKernel {
         try RoutePolicy.verify(reply, for: input)
         return reply
     }
+
+    struct Tradeoff: Equatable, Sendable {
+        let id: String
+        let extraCost, extraMs, qualityGainBps: Int
+        let dominatedBy: String?
+    }
+
+    // On demand only. Quality is a floor in v1, so even the winner may be dominated.
+    // Use the exact snapshot passed to the port, including any stage reservations.
+    static func tradeoffs(for input: Input, decision: Output) throws -> [Tradeoff] {
+        try validateInput(input)
+        try decision.validate()
+        try verify(decision, for: input)
+        guard let id = decision.selectedId else { return [] }
+        let excluded = Set(decision.excluded.map(\.id))
+        let options = input.candidates.filter { !excluded.contains($0.id) }.sorted { $0.id < $1.id }
+        guard let selected = options.first(where: { $0.id == id }) else { throw ProductFailure.denied }
+        return options.map { c in
+            let better = options.first { other in
+                other.expectedCost <= c.expectedCost && other.p95Ms <= c.p95Ms &&
+                    other.qualityBps >= c.qualityBps &&
+                    (other.expectedCost < c.expectedCost || other.p95Ms < c.p95Ms ||
+                        other.qualityBps > c.qualityBps)
+            }
+            return Tradeoff(id: c.id, extraCost: c.expectedCost - selected.expectedCost,
+                            extraMs: c.p95Ms - selected.p95Ms,
+                            qualityGainBps: c.qualityBps - selected.qualityBps,
+                            dominatedBy: better?.id)
+        }
+    }
 }

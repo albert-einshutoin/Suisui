@@ -12,6 +12,7 @@ extension MeetingReview {
         var serialRemainingMs: Int?
         var reentry: ResumePolicy.Reentry = .none
         var verification: Verification?
+        var reuse: Reuse?
         var requiredLater: [RoutePolicy.Input] = []
     }
 
@@ -24,6 +25,14 @@ extension MeetingReview {
     struct Effect: Sendable {
         let key: ExecutionCheck.EffectKey
         let history: ExecutionCheck.EffectHistory
+
+        // These bytes stay in the host process. The v1 operation carries references only.
+        struct Inspection: Sendable {
+            let command: ExecutionCheck.Command
+            let capability: ExecutionCheck.Capability?
+            let checkpoint: ExecutionCheck.Checkpoint
+        }
+        var inspection: Inspection?
 
         func prepare(_ snapshot: Snapshot, ledger: ExecutionCheck.Preflight) throws
             -> (ExecutionCheck.Input, [String]?) {
@@ -121,6 +130,7 @@ extension MeetingReview {
         case unverified
         case deferredBudget(RoutePolicy.StageBudget)
         case inspected(Outcome, RunEvaluation.Output?)
+        case checkedReminder(ExecutionCheck.Inspection, RunEvaluation.Output)
 
         var releasesDependents: Bool {
             guard case let .inspected(.reviewed(_, next, gate), score) = self else { return false }
@@ -274,6 +284,9 @@ extension MeetingReview {
                             if step.reentry == .unknown || step.reentry == .stalled {
                                 return (index, .held(step.reentry))
                             }
+                            if let prior = step.reuse, try !canReuse(prior, for: snapshot) {
+                                return (index, .unverified)
+                            }
                             if let proof = step.verification, try !proof.passes(for: snapshot) {
                                 return (index, .unverified)
                             }
@@ -298,6 +311,21 @@ extension MeetingReview {
                         }
                         try check()
                         let score = try step.evidence.map { try audit($0, for: snapshot) }
+                        // A proposed reminder may be checked against a final connector conversion.
+                        // Even a matching reservation neither sends nor releases a dependent step.
+                        if let effect = step.effect, let inspection = effect.inspection,
+                           case let .reviewed(_, next, gate) = outcome, gate.decision == "allow" {
+                            guard next.intent == "propose", let score, score.verdict == "pass",
+                                  score.accepted == 0 else { return (index, .unverified) }
+                            guard let ledger = step.preflight, inspection.command.effect == effect.key else {
+                                throw ProductFailure.denied
+                            }
+                            let check = try ledger.inspect(snapshot.reminder, context: snapshot.context,
+                                history: effect.history, command: inspection.command,
+                                capability: inspection.capability, at: inspection.checkpoint)
+                            guard check.pending.isEmpty else { throw ProductFailure.uncertain }
+                            return (index, .checkedReminder(check.outcome, score))
+                        }
                         return (index, .inspected(outcome, score))
                     }
                     slots -= 1

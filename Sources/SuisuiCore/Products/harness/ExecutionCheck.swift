@@ -55,6 +55,51 @@ enum ExecutionCheck: ProductKernel {
         let entries: [Entry]
     }
 
+    /// Both copies come from the host: frozen at approval and independently resolved
+    /// after connector conversion. Never put these bytes on the wire or in an audit log.
+    struct Command: Equatable, Sendable {
+        let effect: EffectKey
+        let principalRef, endpointRef: String
+        let arguments: Data
+
+        fileprivate func validate() throws {
+            try effect.validate()
+            try ProductWire.require(ProductWire.identifier(principalRef) && ProductWire.identifier(endpointRef)
+                                    && !arguments.isEmpty)
+            try ProductWire.bound(arguments.count <= ProductWire.maxBytes)
+        }
+    }
+
+    /// One current host grant. No wildcard matching, credential or permission issuance.
+    struct Capability: Equatable, Sendable {
+        let grantRef, expiresAt: String
+        let approval: Approval
+        let command: Command
+
+        fileprivate func validate() throws {
+            try ProductWire.require(ProductWire.identifier(grantRef) && ProductWire.utc(expiresAt))
+            try approval.validate()
+            try command.validate()
+        }
+    }
+
+    struct Reservation: Sendable {
+        let requestId, revision, attemptRef, expiresAt: String
+        let capability: Capability
+    }
+
+    enum Checkpoint: Sendable {
+        case dryRun
+        /// All live claims for this effect, including competing operations.
+        case reserved(attemptRef: String, claims: [Reservation], complete: Bool)
+    }
+
+    enum Inspection: Equatable, Sendable {
+        case stopped(Output)
+        case wouldAllow
+        case matched
+    }
+
     /// Host-only evidence for one logical operation across all deliveries.
     /// The host supplies the current ledger view, never a workflow's self-report.
     struct Preflight: Sendable {
@@ -66,6 +111,40 @@ enum ExecutionCheck: ProductKernel {
         let complete: Bool
         let attempts: [Attempt]
         let confirmedApproval: Approval?
+
+        /// Read-only, local final check. A match never consumes the host reservation.
+        func inspect(_ original: Input, context: ProductContext, history: EffectHistory,
+                     command: Command, capability: Capability?, at checkpoint: Checkpoint = .dryRun)
+            throws -> (outcome: Inspection, pending: [EffectHistory.Entry]) {
+            try command.validate()
+            try capability?.validate()
+            let checked = try prepare(original, context: context, effect: command.effect, history: history)
+            let result = try ExecutionCheck.evaluate(checked.input)
+            // Preserve the v1 priority of accepted and unresolved attempts over cancellation.
+            guard result.decision == "allow" else { return (.stopped(result), checked.pending) }
+            guard let capability, capability.approval == checked.input.approval,
+                  capability.command == command else { throw ProductFailure.denied }
+            guard original.now < capability.expiresAt else { throw ProductFailure.stale }
+
+            switch checkpoint {
+            case .dryRun:
+                return (.wouldAllow, checked.pending)
+            case let .reserved(attemptRef, claims, complete):
+                try ProductWire.require(ProductWire.identifier(attemptRef))
+                try ProductWire.bound(claims.count <= 128)
+                guard complete, claims.count <= 1 else { throw ProductFailure.uncertain }
+                guard let claim = claims.first else { throw ProductFailure.denied }
+                try ProductWire.require([claim.requestId, claim.revision, claim.attemptRef]
+                    .allSatisfy(ProductWire.identifier) && ProductWire.utc(claim.expiresAt))
+                try claim.capability.validate()
+                guard claim.requestId == context.requestId, claim.attemptRef == attemptRef,
+                      claim.capability == capability else { throw ProductFailure.denied }
+                guard claim.revision == context.revision, original.now < claim.expiresAt else {
+                    throw ProductFailure.stale
+                }
+                return (.matched, checked.pending)
+            }
+        }
 
         func prepare(_ original: Input, context: ProductContext, effect: EffectKey,
                      history: EffectHistory) throws -> (input: Input, pending: [EffectHistory.Entry]) {

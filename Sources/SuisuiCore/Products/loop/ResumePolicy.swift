@@ -102,17 +102,51 @@ enum ResumePolicy: ProductKernel {
         return .unknown
     }
 
+    /// A relative delay for a transiently failed, read-only reconciliation.
+    /// The host supplies a recorded nonnegative sample and a monotonic time budget.
+    /// A nil result leaves the operation unresolved. No retry is dispatched here.
+    static func nextReadDelay(
+        for state: State, operationRef: String, failedReads: Int, attemptLimit: Int,
+        initialSeconds: Int, capSeconds: Int, minimumSeconds: Int, remainingSeconds: Int, sample: Int
+    ) throws -> Int? {
+        try state.validate()
+        try checkPendingReference(state)
+        try ProductWire.require(ProductWire.identifier(operationRef) && failedReads > 0 && attemptLimit > 0 &&
+                                initialSeconds > 0 && capSeconds >= initialSeconds &&
+                                minimumSeconds >= 0 && remainingSeconds >= 0 && sample >= 0)
+        guard state.state == "reconciling" else { return nil }
+        guard state.operationRef == operationRef else { throw ProductFailure.stale }
+        guard state.remainingSteps > 0, failedReads < attemptLimit, minimumSeconds <= capSeconds else {
+            return nil
+        }
+        // Stop at the cap even for an extreme attempt count. Never shorten a server minimum.
+        var upper = initialSeconds
+        var round = 1
+        while round < failedReads && upper < capSeconds {
+            upper += min(upper, capSeconds - upper)
+            round += 1
+        }
+        // Keep at least half the window so short samples do not spend the entire read budget early.
+        let lower = max(1, minimumSeconds, upper / 2)
+        let delay = lower + sample % (max(lower, upper) - lower + 1)
+        return delay < remainingSeconds ? delay : nil
+    }
+
     static func validateInput(_ input: Input) throws {
         try input.validate()
         try checkOperation(input)
     }
 
-    private static func checkOperation(_ input: Input) throws {
-        let state = input.snapshot
-        let event = input.event
+    private static func checkPendingReference(_ state: State) throws {
         if state.state == "awaiting_result" || state.state == "reconciling" {
             try ProductWire.require(state.operationRef != nil)
         }
+    }
+
+    private static func checkOperation(_ input: Input) throws {
+        let state = input.snapshot
+        let event = input.event
+        try checkPendingReference(state)
         // A redelivered result must be well-formed, but its attempt may already have been cleared.
         let isResult = ["accepted", "confirmed_absent", "timeout"].contains(event.kind)
         try ProductWire.require(isResult == (event.operationRef != nil))

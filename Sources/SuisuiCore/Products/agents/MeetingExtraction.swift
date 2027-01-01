@@ -8,10 +8,11 @@ enum MeetingExtraction: ProductKernel {
     }
 
     static func evaluate(_ input: Input) throws -> Output {
-        try extract(input, evidence: nil)
+        try extract(input, evidence: nil).output
     }
 
-    private static func extract(_ input: Input, evidence: ((String, [ReviewEvidence]) -> Void)?) throws -> Output {
+    private static func extract(_ input: Input, evidence: ((String, [ReviewEvidence]) -> Void)?) throws
+        -> (output: Output, first: [String: Field]) {
         let labels = ["件名": "title", "Title": "title", "日付": "meetingDate",
                       "Date": "meetingDate", "版": "revision", "Revision": "revision"]
         var first: [String: Field] = [:]
@@ -57,7 +58,7 @@ enum MeetingExtraction: ProductKernel {
             }
         }
         let status = fields.isEmpty ? "abstain" : (gaps.isEmpty ? "complete" : "partial")
-        return Output(status: status, sourceRef: input.sourceRef, fields: fields, gaps: gaps)
+        return (Output(status: status, sourceRef: input.sourceRef, fields: fields, gaps: gaps), first)
     }
 
     static func verify(_ output: Output, for input: Input) throws {
@@ -149,6 +150,16 @@ extension MeetingExtraction {
     static func reviewNeeds(_ input: Input, context: ProductContext, sourceRef: String,
                             currentRevision: String, requiredPages: [Int: String],
                             requiredEdition: String? = nil) throws -> ReviewNeeds {
+        try reviewDetails(input, context: context, sourceRef: sourceRef, currentRevision: currentRevision,
+                          requiredPages: requiredPages, requiredEdition: requiredEdition).needs
+    }
+
+    // A valid occurrence in an unreadable field may disprove agreement across sources.
+    // Keep it separate from both the v1 output and the public list of unresolved items.
+    static func reviewDetails(_ input: Input, context: ProductContext, sourceRef: String,
+                              currentRevision: String, requiredPages: [Int: String],
+                              requiredEdition: String? = nil) throws
+        -> (needs: ReviewNeeds, first: [String: Field], date: (decision: DateReview, first: DateReview)) {
         try context.validate()
         guard context.revision.utf8.elementsEqual(currentRevision.utf8) else { throw ProductFailure.stale }
         if let requiredEdition { try ProductWire.require((1...256).contains(requiredEdition.unicodeScalars.count)) }
@@ -157,7 +168,8 @@ extension MeetingExtraction {
             scopeRef: context.scopeRef, workId: context.workId, revision: context.revision, input: input))
 
         var locations = [String: [ReviewEvidence]]()
-        let extraction = try extract(input) { locations[$0] = $1 }
+        let (extraction, first) = try extract(input) { locations[$0] = $1 }
+        var date: (decision: DateReview, first: DateReview) = (.conflict, .missing)
         var items = [ReviewItem]()
         for field in ["title", "meetingDate", "revision"] {
             var reason: ReviewItem.Reason?
@@ -168,7 +180,8 @@ extension MeetingExtraction {
             var evidence = locations[field] ?? []
             if field == "meetingDate", reason != .conflict {
                 var extra = [ReviewEvidence]()
-                switch scanDate(input, evidence: { extra = $0 }) {
+                date = scanDate(input, evidence: { extra = $0 })
+                switch date.decision {
                 case .conflict:
                     reason = .conflict
                     evidence = extra
@@ -190,7 +203,8 @@ extension MeetingExtraction {
             }
             if let reason { items.append(.init(field: field, reason: reason, evidence: evidence)) }
         }
-        return ReviewNeeds(context: context, sourceRef: sourceRef, requiredPages: requiredPages.keys.sorted(), items: items)
+        let needs = ReviewNeeds(context: context, sourceRef: sourceRef, requiredPages: requiredPages.keys.sorted(), items: items)
+        return (needs, first, date)
     }
 }
 
@@ -208,10 +222,11 @@ extension MeetingExtraction {
             throw ProductFailure.denied
         }
         _ = try ProductWire.encode(input)
-        return scanDate(input, evidence: nil)
+        return scanDate(input, evidence: nil).decision
     }
 
-    private static func scanDate(_ input: Input, evidence: (([ReviewEvidence]) -> Void)?) -> DateReview {
+    private static func scanDate(_ input: Input, evidence: (([ReviewEvidence]) -> Void)?)
+        -> (decision: DateReview, first: DateReview) {
         var first: DateReview = .missing
         var unreadable = false
         for page in input.pages.sorted(by: { $0.page < $1.page }) {
@@ -277,7 +292,7 @@ extension MeetingExtraction {
                 if case let .candidate(previous, _, number, range) = first {
                     if previous != iso {
                         evidence?([.init(page: number, scalars: range), .init(page, value)])
-                        return .conflict
+                        return (.conflict, first)
                     }
                 } else {
                     let start = text.distance(from: text.startIndex, to: value.startIndex)
@@ -287,7 +302,7 @@ extension MeetingExtraction {
             }
             if let table, table.rows == 0 { markUnreadable(table.last) }
         }
-        return unreadable ? .unreadable : first
+        return (unreadable ? .unreadable : first, first)
     }
 
     private static let dateHeaders: Set<String> = ["開催日", "Meeting date", "Meeting Date"]

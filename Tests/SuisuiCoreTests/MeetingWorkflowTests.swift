@@ -267,6 +267,133 @@ final class MeetingWorkflowTests: XCTestCase {
         XCTAssertThrowsError(try host.preview(a) { _ in doc }) { XCTAssertEqual($0 as? ProductFailure, .stale) }
     }
 
+    func testPriorReviewNeedsAnUnchangedVisiblePathAndAnActiveOriginal() async throws {
+        let now = "2026-12-23T06:05:00Z"
+        let earlier = "2026-12-23T06:00:00Z"
+        func reviewed(_ basis: SenseLintReviewCore.Snapshot.Row.Basis, withdrawn: String? = nil,
+                      grant: String = "g1") -> MeetingReview.Step {
+            var a = step("a")
+            a.snapshot.query.edges[1].knownFrom = earlier
+            let authority = EvidenceQuery.Snapshot(scopeRef: "project", workId: "a", revision: "s1",
+                sourceRevision: "s1", accessRevision: "g1", startId: "a")
+            let fact = FactValidation.Fact(id: "record", subject: "a", relation: "meeting_document",
+                target: "pdf1", targetType: "document", certainty: "confirmed", evidenceRef: "m2")
+            let review = SenseLintReviewCore(scopeRef: "project", workId: "a", sourceRevision: "s1",
+                complete: true, entries: [("record", "a", "meeting_document", "pdf1", "m2", .verified, [], [])])
+            a.reuse = .init(validAt: earlier, knownAt: earlier, path: a.snapshot.target!.path,
+                            graph: authority, currentGraph: {
+                .init(scopeRef: "project", workId: "a", revision: "s1",
+                      sourceRevision: "s1", accessRevision: grant, startId: "a")
+            }, review: review, source: .init(context: a.snapshot.context, namespace: "meetings",
+                vocabularyRevision: "v1", sourceRevision: "s1", subject: "a", subjectType: "request",
+                rows: [.init(fact: fact, basis: basis, observedAt: earlier,
+                             validFrom: earlier, validUntil: "2026-12-24T00:00:00Z")],
+                sources: [.init(id: "m2", kind: .original, parent: nil, withdrawnAt: withdrawn)]))
+            return a
+        }
+        let ok = try await read([reviewed(.checkedOriginal)])
+        XCTAssertTrue(ok[0].releasesDependents)
+        var newPath = reviewed(.checkedOriginal)
+        newPath.snapshot.query.edges[1].knownFrom = now
+        var later = reviewed(.checkedOriginal)
+        later.snapshot.query.validAt = now
+        later.snapshot.query.edges[1].validFrom = now
+        var replaced = reviewed(.checkedOriginal)
+        let original = try XCTUnwrap(replaced.snapshot.target)
+        var replacement = original.path
+        replacement.edgeIds[0] = "replacement"
+        replaced.snapshot.target = .init(path: replacement, title: original.title, date: original.date,
+                                         scope: original.scope)
+        replaced.snapshot.query.edges[0].id = "replacement"
+        for a in [newPath, later, replaced, reviewed(.ai), reviewed(.extraction),
+                  reviewed(.checkedOriginal, withdrawn: now)] {
+            let result = try await MeetingReview().workflow([a, step("b", after: ["a"])], generation: 1,
+                parallelism: 2, currentGeneration: { 1 }, selectedDocument: { _, _ in throw ProductFailure.denied })
+            XCTAssertEqual(result, [.unverified, .blocked])
+        }
+        do { _ = try await read([reviewed(.checkedOriginal, grant: "g2")]); XCTFail("revoked grant") }
+        catch { XCTAssertEqual(error as? ProductFailure, .denied) }
+    }
+
+    func testFailedReadOnlyPostponesOriginalLookupWithinBothBudgets() async throws {
+        var a = step("a")
+        a.snapshot.reminder.prior = "uncertain"
+        a.snapshot.confirmedDocument = nil
+        a.snapshot.target = nil
+        let context = a.snapshot.context
+        func failure(_ attempts: Int, operation: String = "op1", context: ProductContext) -> MeetingReview.FailedRead {
+            .init(context: context, operationRef: operation, failedReads: attempts, attemptLimit: 3,
+                  initialSeconds: 4, capSeconds: 16, minimumSeconds: 3, remainingSeconds: 10, sample: 0)
+        }
+        a.snapshot.failedRead = failure(1, context: context)
+        let delayed = try await read([a, step("b", after: ["a"])])
+        guard case .inspected(.recheck("project", "a", "op1", 3), _) = delayed[0] else { return XCTFail() }
+        XCTAssertEqual(delayed[1], .blocked)
+        a.snapshot.wake.snapshot.remainingSteps = 1
+        let final = try await read([a])
+        XCTAssertEqual(final[0], delayed[0])
+        a.snapshot.wake.snapshot.remainingSteps = 0
+        let exhausted = try await read([a])
+        guard case .inspected(.waiting(let stopped), _) = exhausted[0] else { return XCTFail() }
+        XCTAssertEqual(stopped.state.operationRef, "op1")
+        XCTAssertEqual(stopped.reason, "exhausted")
+        a.snapshot.wake.snapshot.remainingSteps = 3
+        a.snapshot.failedRead = failure(3, context: context)
+        let held = try await read([a])
+        guard case .inspected(.recheck("project", "a", "op1", nil), _) = held[0] else { return XCTFail() }
+        a.snapshot.failedRead = failure(1, operation: "unrelated", context: context)
+        do { _ = try await read([a]); XCTFail("wrong operation") }
+        catch { XCTAssertEqual(error as? ProductFailure, .stale) }
+        a.snapshot.failedRead = failure(1, context: step("another").snapshot.context)
+        do { _ = try await read([a]); XCTFail("wrong work") }
+        catch { XCTAssertEqual(error as? ProductFailure, .denied) }
+        a.snapshot.wake.event.kind = "cancel"
+        let cancelled = try await read([a])
+        guard case .inspected(.waiting(let wake), _) = cancelled[0] else { return XCTFail() }
+        XCTAssertEqual(wake.state.operationRef, "op1")
+    }
+
+    func testFinalCommandInspectionIsBoundToTheOriginalApprovalAndNeverReleasesARead() async throws {
+        var a = step("a")
+        a.snapshot.target?.requiredRevision = "3"
+        a.snapshot.reminder.fulfilled = false
+        let expiry = "2026-12-24T00:00:00Z"
+        let approval = ExecutionCheck.Approval(operationRef: "op1", commandRef: "reminder",
+            policyRef: "p1", factsRef: "f1", expiresAt: expiry)
+        a.snapshot.reminder.approval = approval
+        let now = a.snapshot.wake.now
+        a.preflight = .init(scopeRef: "project", workId: "a", revision: "s1", operationRef: "op1",
+                            observedAt: now, complete: true, attempts: [], confirmedApproval: approval)
+        let key = ExecutionCheck.EffectKey(scopeRef: "project", workId: "a", causeRef: "cause",
+                                          effectRef: "reminder", targetRef: "pdf1", targetRevision: "3")
+        a.effect = .init(key: key, history: .init(key: key, revision: "s1", observedAt: now,
+            policyRef: "p1", authorized: true, complete: true, entries: []))
+        func command(_ byte: UInt8) -> ExecutionCheck.Command {
+            .init(effect: key, principalRef: "user", endpointRef: "mock", arguments: Data([byte]))
+        }
+        let grant = ExecutionCheck.Capability(grantRef: "grant", expiresAt: expiry, approval: approval, command: command(1))
+        let claim = ExecutionCheck.Reservation(requestId: a.snapshot.context.requestId, revision: "s1",
+            attemptRef: "attempt", expiresAt: expiry, capability: grant)
+        a.effect?.inspection = .init(command: command(1), capability: grant, checkpoint: .dryRun)
+        let preview = try await read([a])
+        guard case .checkedReminder(.wouldAllow, _) = preview[0] else { return XCTFail() }
+        a.effect?.inspection = .init(command: command(1), capability: grant,
+            checkpoint: .reserved(attemptRef: "attempt", claims: [claim], complete: true))
+        let checked = try await read([a, step("b", after: ["a"])])
+        guard case .checkedReminder(.matched, _) = checked[0] else { return XCTFail() }
+        XCTAssertEqual(checked[1], .blocked)
+        a.effect?.inspection = .init(command: command(2), capability: grant, checkpoint: .dryRun)
+        do { _ = try await read([a]); XCTFail("changed arguments") }
+        catch { XCTAssertEqual(error as? ProductFailure, .denied) }
+        a.effect?.inspection = .init(command: command(1), capability: grant,
+            checkpoint: .reserved(attemptRef: "attempt", claims: [claim, claim], complete: true))
+        do { _ = try await read([a]); XCTFail("competing claim") }
+        catch { XCTAssertEqual(error as? ProductFailure, .uncertain) }
+        a.snapshot.reminder.prior = "uncertain"
+        let pending = try await read([a])
+        guard case .inspected(.reconcile, _) = pending[0] else { return XCTFail() }
+    }
+
     func testRetryAcrossOperationIDsHoldsBeforeOpeningAndKeepsPriorID() async throws {
         var a = step("a")
         a.snapshot.target?.requiredRevision = "3"

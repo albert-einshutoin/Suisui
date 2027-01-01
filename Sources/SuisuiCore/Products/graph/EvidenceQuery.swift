@@ -1,28 +1,60 @@
 import Foundation
 
 enum EvidenceQuery: ProductKernel {
+    private static func active(_ edge: Edge, validAt: String, knownAt: String) -> Bool {
+        edge.validFrom <= validAt && (edge.validTo.map { validAt < $0 } ?? true)
+            && edge.knownFrom <= knownAt && (edge.knownTo.map { knownAt < $0 } ?? true)
+    }
+
     private static func current(_ edge: Edge, _ input: Input) -> Bool {
-        edge.validFrom <= input.validAt && (edge.validTo.map { input.validAt < $0 } ?? true)
-            && edge.knownFrom <= input.knownAt && (edge.knownTo.map { input.knownAt < $0 } ?? true)
+        active(edge, validAt: input.validAt, knownAt: input.knownAt)
             && edge.target != input.startId && edge.target != edge.source
     }
 
     static func evaluate(_ input: Input) throws -> Output {
-        try walk(input, index: visibleIndex(input))
+        try walk(input, index: visibleIndex(input), edges: input.edges)
     }
 
     // A single host-authorized snapshot. Only observation time may vary within this call.
     static func evaluatePair(_ input: Input, knownAt second: String) throws -> (Output, Output) {
+        try pair(input, validAt: input.validAt, knownAt: second)
+    }
+
+    private static func pair(_ input: Input, validAt: String, knownAt: String) throws -> (Output, Output) {
         try validateInput(input)
-        try ProductWire.require(ProductWire.utc(second))
+        try ProductWire.require((validAt == input.validAt || ProductWire.utc(validAt)) && ProductWire.utc(knownAt))
         let index = try visibleIndex(input)
         var other = input
-        other.knownAt = second
-        let first = walk(input, index: index)
-        let last = walk(other, index: index)
+        other.validAt = validAt
+        other.knownAt = knownAt
+        let first = walk(input, index: index, edges: input.edges)
+        let last = walk(other, index: index, edges: input.edges)
         try first.validate()
         try last.validate()
         return (first, last)
+    }
+
+    struct Changes: Equatable {
+        let removed, added: [Binding]
+
+        var affectedTargets: [String] {
+            Set((removed + added).map(\.targetId)).sorted()
+        }
+    }
+
+    // Compare the two authorized cuts of one history. A missing path is not a deletion event.
+    static func changes(_ input: Input, validAt: String, knownAt: String, snapshot: Snapshot,
+                        currentSnapshot: () throws -> Snapshot) throws -> Changes {
+        try snapshot.validate(for: input)
+        return try snapshot.read(currentSnapshot) {
+            let (before, after) = try pair(input, validAt: validAt, knownAt: knownAt)
+            guard before.coverage == "complete", after.coverage == "complete" else {
+                throw ProductFailure.uncertain
+            }
+            // At most 64 bindings per side. Keep the evidence identity and order of each side.
+            return Changes(removed: before.bindings.filter { !after.bindings.contains($0) },
+                           added: after.bindings.filter { !before.bindings.contains($0) })
+        }
     }
 
     private struct Index {
@@ -52,6 +84,14 @@ enum EvidenceQuery: ProductKernel {
             guard current.scopeRef == scopeRef, current.workId == workId,
                   current.startId == startId, current.accessRevision == accessRevision else { throw ProductFailure.denied }
             guard current == self else { throw ProductFailure.stale }
+        }
+
+        // A traversal failure such as a budget overrun can also disclose the old projection.
+        fileprivate func read<T>(_ current: () throws -> Snapshot, _ body: () throws -> T) throws -> T {
+            try check(current())
+            let result = Result { try body() }
+            try check(current())
+            return try result.get()
         }
     }
 
@@ -200,8 +240,128 @@ enum EvidenceQuery: ProductKernel {
         return result
     }
 
+    // Local, immutable projection. The host owns the source and retires the whole index on
+    // any version or authority change. A reverse projection needs its own authorized root.
+    struct PathIndex: Sendable {
+        enum Direction: Sendable { case forward, reverse }
+
+        struct Path: Equatable, Sendable {
+            let nodes, edgeIds, evidenceRefs: [String]
+        }
+
+        private let snapshot: Snapshot
+        private let direction: Direction
+        private let edges: [Edge]
+        private let links: [String: [Int]]
+
+        init(_ header: Input, edges: [Edge], direction: Direction, snapshot: Snapshot,
+             currentSnapshot: () throws -> Snapshot) throws {
+            try validateHeader(header, snapshot)
+            // Leave room for correction history on top of one million rows.
+            try ProductWire.bound(edges.count <= 1_048_576)
+            let (visible, adjacency) = try snapshot.read(currentSnapshot) {
+                let visible = try Self.projection(edges)
+                var adjacency: [String: [Int]] = [:]
+                for (i, edge) in visible.enumerated() {
+                    let key = direction == .forward ? edge.source : edge.target
+                    adjacency[key, default: []].append(i)
+                }
+                for key in adjacency.keys {
+                    adjacency[key]?.sort { visible[$0].id < visible[$1].id }
+                }
+                return (visible, adjacency)
+            }
+            self.snapshot = snapshot
+            self.direction = direction
+            self.edges = visible
+            self.links = adjacency
+        }
+
+        private static func projection(_ edges: [Edge]) throws -> [Edge] {
+            var ids = Set<String>(minimumCapacity: edges.count)
+            var allVisible = true
+            for edge in edges {
+                try edge.validate()
+                try validateHistoryEdge(edge, ids: &ids)
+                if !edge.visible { allVisible = false }
+            }
+            // Share the caller's immutable storage only when there is nothing to redact.
+            return allVisible ? edges : edges.filter(\.visible)
+        }
+
+        // The wire still accepts only a bounded v1 input. Larger projections stay in memory.
+        func documents(_ header: Input, currentSnapshot: () throws -> Snapshot) throws -> Output {
+            try validateHeader(header, snapshot)
+            guard direction == .forward else { throw ProductFailure.unsupported }
+            return try snapshot.read(currentSnapshot) {
+                let index = Index(roots: links[header.startId] ?? [], children: links)
+                let result = walk(header, index: index, edges: edges)
+                try result.validate()
+                return result
+            }
+        }
+
+        // Unit-cost directed BFS. One canonical shortest witness per node, not all v1 paths.
+        // A nil destination requests all reachable nodes within the depth bound.
+        func paths(to destination: String? = nil, validAt: String, knownAt: String,
+                   maxDepth: Int, maxVisits: Int, limit: Int,
+                   currentSnapshot: () throws -> Snapshot) throws -> [Path] {
+            try ProductWire.require(ProductWire.utc(validAt) && ProductWire.utc(knownAt))
+            if let destination { try ProductWire.require(ProductWire.identifier(destination)) }
+            try ProductWire.bound((1...4).contains(maxDepth) && (1...10_000).contains(maxVisits)
+                                  && (1...100).contains(limit))
+            return try snapshot.read(currentSnapshot) {
+                try search(to: destination, validAt: validAt, knownAt: knownAt,
+                           maxDepth: maxDepth, maxVisits: maxVisits, limit: limit)
+            }
+        }
+
+        private func search(to destination: String?, validAt: String, knownAt: String,
+                            maxDepth: Int, maxVisits: Int, limit: Int) throws -> [Path] {
+            let start = snapshot.startId
+            var seen: Set<String> = [start]
+            var queue = [Path(nodes: [start], edgeIds: [], evidenceRefs: [])]
+            if destination == start { return queue }
+            var remaining = maxVisits
+            var cursor = 0
+            while cursor < queue.count {
+                let path = queue[cursor]
+                let node = path.nodes[path.edgeIds.count]
+                cursor += 1
+                guard path.edgeIds.count < maxDepth else { continue }
+                for i in links[node] ?? [] {
+                    guard remaining > 0 else { throw ProductFailure.limit }
+                    remaining -= 1
+                    let edge = edges[i]
+                    guard active(edge, validAt: validAt, knownAt: knownAt) else { continue }
+                    let next = direction == .forward ? edge.target : edge.source
+                    guard seen.insert(next).inserted else { continue }
+                    if destination == nil && queue.count > limit { throw ProductFailure.limit }
+                    let witness = Path(nodes: path.nodes + [next], edgeIds: path.edgeIds + [edge.id],
+                                       evidenceRefs: path.evidenceRefs + [edge.evidenceRef])
+                    if destination == next { return [witness] }
+                    queue.append(witness)
+                }
+            }
+            return destination == nil ? Array(queue.dropFirst()) : []
+        }
+    }
+
+    private static func validateHeader(_ header: Input, _ snapshot: Snapshot) throws {
+        try validateInput(header)
+        try snapshot.validate(for: header)
+        try ProductWire.require(header.edges.isEmpty)
+        guard header.coverage == "complete" else { throw ProductFailure.uncertain }
+    }
+
     private static func visibleIndex(_ input: Input) throws -> Index {
         try visibleIndex(input, edges: input.edges, rootBudget: input.maxEdges)
+    }
+
+    private static func validateHistoryEdge(_ edge: Edge, ids: inout Set<String>) throws {
+        try ProductWire.require(ids.insert(edge.id).inserted)
+        if let end = edge.validTo { try ProductWire.require(edge.validFrom < end) }
+        if let end = edge.knownTo { try ProductWire.require(edge.knownFrom < end) }
     }
 
     private static func visibleIndex(_ input: Input, edges: [Edge], rootBudget: Int) throws -> Index {
@@ -209,9 +369,7 @@ enum EvidenceQuery: ProductKernel {
         var ids = Set<String>(minimumCapacity: edges.count)
         var hasOtherSource = false
         for (i, edge) in edges.enumerated() {
-            try ProductWire.require(ids.insert(edge.id).inserted)
-            if let end = edge.validTo { try ProductWire.require(edge.validFrom < end) }
-            if let end = edge.knownTo { try ProductWire.require(edge.knownFrom < end) }
+            try validateHistoryEdge(edge, ids: &ids)
             guard edge.visible else { continue }
             if edge.source == input.startId { index.roots.append(i) }
             else { hasOtherSource = true }
@@ -234,7 +392,7 @@ enum EvidenceQuery: ProductKernel {
         return index
     }
 
-    private static func walk(_ input: Input, index: Index) -> Output {
+    private static func walk(_ input: Input, index: Index, edges: [Edge]) -> Output {
         var result = Output(sourceRevision: input.sourceRevision, coverage: input.coverage, bindings: [],
                             reason: input.coverage == "complete" ? nil : "source_incomplete")
         var visits = 0
@@ -249,17 +407,17 @@ enum EvidenceQuery: ProductKernel {
         for i in index.roots {
             guard visits < input.maxEdges else { return partial("edge_limit") }
             visits += 1
-            let edge = input.edges[i]
+            let edge = edges[i]
             guard edge.relation == "thread", current(edge, input) else { continue }
             guard input.maxDepth == 2 else { return partial("depth") }
             if !index.children.isEmpty { parents.append(i) }
         }
         for i in parents.reversed() {
-            let parent = input.edges[i]
+            let parent = edges[i]
             for j in index.children[parent.target] ?? [] {
                 guard visits < input.maxEdges else { return partial("edge_limit") }
                 visits += 1
-                let edge = input.edges[j]
+                let edge = edges[j]
                 guard edge.relation == "document", current(edge, input) else { continue }
                 guard result.bindings.count < input.limit else { return partial("result_limit") }
                 result.bindings.append(Binding(targetId: edge.target, edgeIds: [parent.id, edge.id],

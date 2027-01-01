@@ -331,3 +331,342 @@ extension NextAction.Replan {
             remaining: remaining, status: status))
     }
 }
+
+extension NextAction.Replan {
+    /// A host-authored, single-entry, single-goal procedure. No operation is executed here.
+    struct Procedure: Sendable {
+        struct Question: Hashable, Sendable {
+            let subject, decision, basis: String
+        }
+
+        enum Action: Sendable, Equatable {
+            case observe, delegate, ask(Question), propose
+
+            var capability: String {
+                switch self {
+                case .observe: return "observe"
+                case .delegate: return "delegate"
+                case .ask: return "ask"
+                case .propose: return "propose"
+                }
+            }
+        }
+
+        struct Step: Sendable {
+            let ref, version: String
+            let action: Action
+            let durationMs: Int
+            var after: [String] = []
+            var cost: Int = 0
+            var resource: String?
+            var dueAt: UInt64?
+        }
+
+        // A fixed decomposition only. Each primitive occurs exactly once.
+        enum Task: Sendable {
+            case leaf(String), series([Task]), parallel([Task])
+        }
+
+        let revision, goal: String
+        let steps: [Step]
+        fileprivate let parents: [UInt32]
+        fileprivate let impact: NextAction.ImpactIndex
+
+        init(revision: String, entry: String, goal: String, steps: [Step], hierarchy: Task? = nil) throws {
+            try ProductWire.require([revision, entry, goal].allSatisfy(ProductWire.identifier) && !steps.isEmpty)
+            try ProductWire.bound(steps.count <= 32)
+            var edges = [String: Set<String>]()
+            var count = 0
+            for step in steps {
+                try ProductWire.bound(step.after.count <= 64 - count)
+                count += step.after.count
+                try ProductWire.require(ProductWire.identifier(step.ref) && ProductWire.identifier(step.version)
+                    && (step.resource.map(ProductWire.identifier) ?? true)
+                    && (1...2147483647).contains(step.durationMs) && (0...2147483647).contains(step.cost)
+                    && step.after.allSatisfy(ProductWire.identifier))
+                if case .ask(let q) = step.action {
+                    try ProductWire.require([q.subject, q.decision, q.basis].allSatisfy(ProductWire.identifier))
+                }
+                let deps = Set(step.after)
+                try ProductWire.require(deps.count == step.after.count && edges[step.ref] == nil)
+                edges[step.ref] = deps
+            }
+            if let hierarchy {
+                try ProductWire.require(count == 0)
+                var visited = Set<String>()
+                // Returning the exits avoids enumerating every path through a join.
+                func expand(_ task: Task, from incoming: Set<String>, depth: Int) throws -> Set<String> {
+                    try ProductWire.bound(depth <= 32)
+                    switch task {
+                    case .leaf(let ref):
+                        try ProductWire.require(ProductWire.identifier(ref) && edges[ref] != nil
+                            && visited.insert(ref).inserted)
+                        count += incoming.count
+                        try ProductWire.bound(count <= 64)
+                        edges[ref] = incoming
+                        return [ref]
+                    case .series(let parts), .parallel(let parts):
+                        try ProductWire.require(parts.count >= 2)
+                        try ProductWire.bound(parts.count <= 32)
+                        var exits = Set<String>()
+                        for part in parts {
+                            if case .series = task {
+                                exits = try expand(part, from: exits.isEmpty ? incoming : exits, depth: depth + 1)
+                            } else {
+                                exits.formUnion(try expand(part, from: incoming, depth: depth + 1))
+                            }
+                        }
+                        return exits
+                    }
+                }
+                _ = try expand(hierarchy, from: [], depth: 1)
+                try ProductWire.require(visited.count == steps.count)
+            }
+            // In an acyclic graph a unique source and sink put every node on an entry-to-goal path.
+            let refs = Set(edges.keys)
+            let used = Set(edges.values.joined())
+            try ProductWire.require(used.isSubset(of: refs) && refs.subtracting(used) == [goal]
+                && Set(edges.keys.filter { edges[$0]?.isEmpty == true }) == [entry])
+            var available = steps.sorted { $0.ref < $1.ref }
+            var placed = [String: UInt32]()
+            var ordered = [Step]()
+            var masks = [UInt32]()
+            while !available.isEmpty {
+                guard let next = available.firstIndex(where: { step in
+                    edges[step.ref]!.allSatisfy { placed[$0] != nil }
+                }) else { throw ProductFailure.invalid }
+                var step = available.remove(at: next)
+                step.after = edges[step.ref]!.sorted()
+                masks.append(step.after.reduce(UInt32(0)) { $0 | placed[$1]! })
+                placed[step.ref] = 1 << ordered.count
+                ordered.append(step)
+            }
+            var index = NextAction.ImpactIndex()
+            try index.replace(generation: 1, parents: masks)
+            self.revision = revision
+            self.goal = goal
+            self.steps = ordered
+            parents = masks
+            impact = index
+        }
+    }
+}
+
+extension NextAction.Replan {
+    struct Limits: Sendable {
+        let slots, funds, reserve: Int
+        var resources: [String] = []
+    }
+
+    struct QuestionKey: Hashable, Sendable {
+        fileprivate let scope, work, goal: String
+        let question: Procedure.Question
+        let dueAt: UInt64?
+    }
+
+    struct QuestionGroup: Equatable, Sendable {
+        let key: QuestionKey
+        var steps: [String]
+    }
+
+    struct Schedule: Equatable, Sendable {
+        enum Decision: Equatable, Sendable {
+            case reconcile(String), cancelled, finish, waiting, incomplete, stalled
+            case budget, resource, deadline, questions([QuestionGroup]), ready([String])
+        }
+
+        // Only the validated local planner can construct a comparison result.
+        fileprivate let requestId, scopeRef, workId, targetRef, revision, snapshotRef: String
+        let decision: Decision
+        let reusable, criticalPath: [String]
+        let minimumMs, cost: Int
+        let waves: [[String]]
+        let startsMs: [Int]
+        let elapsedMs: Int
+
+        /// Optional model output is only a subset of already eligible IDs in canonical order.
+        func shortlist(_ refs: [String], context: ProductContext, target: String,
+                       snapshot: String) throws -> [String] {
+            try context.validate()
+            try ProductWire.bound(refs.count <= 32)
+            try ProductWire.require(ProductWire.identifier(target) && ProductWire.identifier(snapshot) && !refs.isEmpty
+                && refs.allSatisfy(ProductWire.identifier) && Set(refs).count == refs.count)
+            guard context.scopeRef == scopeRef, context.workId == workId, target == targetRef
+            else { throw ProductFailure.denied }
+            guard context.requestId == requestId, context.revision == revision, snapshot == snapshotRef
+            else { throw ProductFailure.stale }
+            guard case .ready(let ids) = decision, Set(refs).isSubset(of: ids) else { throw ProductFailure.denied }
+            return ids.filter(refs.contains)
+        }
+
+        func verify(_ candidate: Self) throws {
+            guard candidate == self else { throw ProductFailure.denied }
+        }
+    }
+
+    /// Pure preview. Bind the procedure and every reused result to the host's current snapshot.
+    func schedule(_ original: NextAction.Input, context: ProductContext, at now: UInt64,
+                  resuming prior: Self? = nil, procedure: Procedure, limits: Limits,
+                  awaiting: [QuestionKey] = [], afterAttempt previous: Schedule? = nil) throws -> Schedule {
+        var reusable = [String]()
+        var path = [String]()
+        var minimum = 0, cost = 0
+        func result(_ decision: Schedule.Decision, _ timeline: Procedure.Timeline = .init()) -> Schedule {
+            Schedule(requestId: context.requestId, scopeRef: scopeRef, workId: workId, targetRef: targetRef,
+                     revision: revision, snapshotRef: snapshotRef, decision: decision, reusable: reusable,
+                     criticalPath: path, minimumMs: minimum, cost: cost, waves: timeline.waves,
+                     startsMs: timeline.starts, elapsedMs: timeline.elapsed)
+        }
+        let check = try checked(original, context: context, at: now, resuming: prior)
+        if let op = check.input.pendingOperation { return result(.reconcile(op)) }
+        if original.cancelled { return result(.cancelled) }
+        guard procedure.goal == targetRef else { throw ProductFailure.denied }
+        guard procedure.revision == revision else { throw ProductFailure.stale }
+        let steps = procedure.steps
+        let refs = Set(steps.map(\.ref))
+        let supplied = Set(original.evidenceRefs)
+        guard refs == Set(requiredRefs), requiredRefs.count == refs.count,
+              supplied.count == original.evidenceRefs.count, supplied.isSubset(of: refs)
+        else { throw ProductFailure.denied }
+        try ProductWire.bound(limits.slots <= 32 && limits.resources.count <= 32 && awaiting.count <= 32)
+        try ProductWire.require(limits.slots > 0 && limits.funds >= 0 && limits.reserve >= 0
+            && limits.resources.allSatisfy(ProductWire.identifier) && Set(limits.resources).count == limits.resources.count)
+        guard let usable = check.usable else { return result(.incomplete) }
+        let recorded = Dictionary(uniqueKeysWithValues: evidence.map { ($0.ref, $0.recorded) })
+        var changed: UInt32 = 0
+        for (i, step) in steps.enumerated() {
+            if !supplied.contains(step.ref) || usable[step.ref] != true || recorded[step.ref] != step.version {
+                changed |= 1 << i
+            }
+        }
+        // The immutable index belongs only to this compiled procedure.
+        let pending = try procedure.impact.affected(generation: 1, changed: changed)
+        let remaining = steps.indices.filter { pending & (1 << $0) != 0 }
+        reusable = steps.indices.filter { pending & (1 << $0) == 0 }.map { steps[$0].ref }
+        if remaining.isEmpty {
+            if original.needsChoice { return result(.waiting) }
+            return try result(NextAction.evaluate(check.input).intent == "finish" ? .finish : .incomplete)
+        }
+        guard original.coverage == "complete" else { return result(.incomplete) }
+        for i in remaining {
+            guard original.capabilities.contains(steps[i].action.capability) else { throw ProductFailure.denied }
+            if let resource = steps[i].resource, !limits.resources.contains(resource) { return result(.resource) }
+            cost += steps[i].cost
+        }
+        guard remaining.count <= original.remainingSteps, original.remainingMs > 0,
+              limits.reserve <= limits.funds, cost <= limits.funds - limits.reserve else { return result(.budget) }
+
+        let parents = procedure.parents
+        let frontier = remaining.filter { parents[$0] & pending == 0 }
+        var questions = [QuestionGroup]()
+        var hasQuestion = false
+        for i in frontier {
+            guard case .ask(let q) = steps[i].action else { continue }
+            hasQuestion = true
+            let key = QuestionKey(scope: scopeRef, work: workId, goal: targetRef, question: q, dueAt: steps[i].dueAt)
+            if awaiting.contains(key) { continue }
+            if let group = questions.firstIndex(where: { $0.key == key }) {
+                questions[group].steps.append(steps[i].ref)
+            } else {
+                questions.append(.init(key: key, steps: [steps[i].ref]))
+            }
+        }
+        if hasQuestion && !original.needsChoice { return result(.incomplete) }
+        if questions.isEmpty && (original.needsChoice || hasQuestion) { return result(.waiting) }
+        if let previous {
+            guard previous.scopeRef == scopeRef, previous.workId == workId, previous.targetRef == targetRef,
+                  case .ready = previous.decision else { throw ProductFailure.denied }
+            guard previous.revision == revision else { throw ProductFailure.stale }
+            if !hasQuestion && reusable.count <= previous.reusable.count { return result(.stalled) }
+        }
+
+        // Longest dependency chain is a lower bound. Propagate every individual deadline separately.
+        var latest = Array(repeating: original.remainingMs, count: steps.count)
+        var lengths = Array(repeating: 0, count: steps.count)
+        var successor = [Int?](repeating: nil, count: steps.count)
+        for i in remaining.reversed() {
+            if let due = steps[i].dueAt {
+                latest[i] = due <= now ? 0 : Int(min(due - now, UInt64(latest[i])))
+            }
+            for j in remaining where parents[j] & (1 << i) != 0 {
+                latest[i] = min(latest[i], latest[j])
+                if lengths[j] > lengths[i] {
+                    lengths[i] = lengths[j]
+                    successor[i] = j
+                }
+            }
+            lengths[i] += steps[i].durationMs
+            latest[i] -= steps[i].durationMs
+        }
+        var cursor = frontier.max { lengths[$0] < lengths[$1] }
+        while let i = cursor {
+            path.append(steps[i].ref)
+            minimum += steps[i].durationMs
+            cursor = successor[i]
+        }
+        if latest.contains(where: { $0 < 0 }) { return result(.deadline) }
+
+        // A serial candidate can meet a deadline that concurrent dispatch would miss.
+        let policies = limits.slots == 1 ? [(false, 1), (true, 1)] : [(false, 1), (true, 1), (true, limits.slots)]
+        var best: Procedure.Timeline?
+        for (urgent, slots) in policies {
+            if let trial = try procedure.timeline(pending, latest: latest, urgent: urgent, slots: slots),
+               trial.elapsed < (best?.elapsed ?? Int.max) { best = trial }
+        }
+        guard let best else { return result(.deadline) }
+        if hasQuestion { return result(.questions(questions)) }
+        return result(.ready(best.waves[0]), best)
+    }
+}
+
+extension NextAction.Replan.Procedure {
+    fileprivate struct Timeline {
+        var waves = [[String]]()
+        var starts = [Int]()
+        var elapsed = 0
+    }
+
+    fileprivate func timeline(_ pending: UInt32, latest: [Int], urgent: Bool, slots: Int) throws -> Timeline? {
+        var outstanding = pending
+        var running = [Int: Int]()
+        var result = Timeline()
+        while outstanding != 0 {
+            let ready = steps.indices.filter {
+                outstanding & (1 << $0) != 0 && running[$0] == nil && parents[$0] & outstanding == 0
+            }
+            let ordered = ready.sorted { a, b in
+                let askA = steps[a].action.capability == "ask"
+                let askB = steps[b].action.capability == "ask"
+                if askA != askB { return askA }
+                if urgent && latest[a] != latest[b] { return latest[a] < latest[b] }
+                return steps[a].ref < steps[b].ref
+            }
+            var wave = [String]()
+            var busy = Set(running.keys.compactMap { steps[$0].resource })
+            for i in ordered {
+                if running.count == slots { break }
+                if !running.isEmpty && steps[i].action != .observe {
+                    if wave.isEmpty { break }
+                    continue
+                }
+                if let resource = steps[i].resource, !busy.insert(resource).inserted { continue }
+                guard result.elapsed <= latest[i] else { return nil }
+                running[i] = result.elapsed + steps[i].durationMs
+                wave.append(steps[i].ref)
+                if steps[i].action != .observe { break }
+            }
+            if !wave.isEmpty {
+                result.waves.append(wave)
+                result.starts.append(result.elapsed)
+            }
+            // Release only the slots and resources that have actually finished at this event.
+            guard let next = running.values.min() else { throw ProductFailure.invalid }
+            result.elapsed = next
+            for (i, finish) in running where finish == next {
+                outstanding &= ~(1 << i)
+                running.removeValue(forKey: i)
+            }
+        }
+        return result
+    }
+}

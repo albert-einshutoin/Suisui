@@ -275,3 +275,197 @@ struct SenseLintReviewCore: Sendable {
         return .knownIssue(evidenceRefs: observations.union(checks).sorted())
     }
 }
+
+// Local host records only. The vocabulary, provenance and observation times are not model output.
+extension SenseLintReviewCore {
+    struct Vocabulary: Codable, Sendable {
+        struct Rule: Codable, Equatable, Sendable {
+            let relation, targetType: String
+            let minCount, maxCount, minOrigins: Int
+        }
+
+        let namespace, revision, subjectType: String
+        let rules: [Rule]
+
+        fileprivate func index() throws -> [String: Rule] {
+            try ProductWire.bound(rules.count <= 128)
+            try ProductWire.require(!rules.isEmpty && [namespace, revision, subjectType].allSatisfy(ProductWire.identifier))
+            var result = [String: Rule]()
+            for rule in rules {
+                try ProductWire.require(ProductWire.identifier(rule.relation) && ProductWire.identifier(rule.targetType))
+                try ProductWire.require(rule.minCount >= 0 && (1...128).contains(rule.maxCount)
+                    && rule.minCount <= rule.maxCount && (1...128).contains(rule.minOrigins))
+                try ProductWire.require(result.updateValue(rule, forKey: rule.relation) == nil)
+            }
+            // One row can support only one target of one relation.
+            try ProductWire.require(rules.reduce(0) { $0 + $1.minCount * $1.minOrigins } <= 128)
+            return result
+        }
+
+        struct Difference: Codable, Equatable, Sendable {
+            let added, removed, changed: [String]
+            let subjectTypeChanged, backwardCompatible: Bool
+        }
+
+        /// Structural inclusion of the old constraints, never permission to rebind old observations.
+        func changes(from previous: Self) throws -> Difference {
+            let old = try previous.index(), new = try index()
+            guard namespace == previous.namespace else { throw ProductFailure.denied }
+            let subjectChanged = subjectType != previous.subjectType
+            try ProductWire.require(revision != previous.revision || (!subjectChanged && old == new))
+            let added = new.keys.filter { old[$0] == nil }.sorted()
+            let removed = old.keys.filter { new[$0] == nil }.sorted()
+            let changed = old.keys.filter { new[$0] != nil && new[$0] != old[$0] }.sorted()
+            let compatible = !subjectChanged && removed.isEmpty
+                && added.allSatisfy { new[$0]?.minCount == 0 }
+                && changed.allSatisfy { key in
+                    guard let before = old[key], let after = new[key] else { return false }
+                    return before.targetType == after.targetType && after.minCount <= before.minCount
+                        && after.maxCount >= before.maxCount && after.minOrigins <= before.minOrigins
+                }
+            return Difference(added: added, removed: removed, changed: changed,
+                              subjectTypeChanged: subjectChanged, backwardCompatible: compatible)
+        }
+    }
+
+    struct Snapshot: Codable, Sendable {
+        struct Row: Codable, Sendable {
+            enum Basis: String, Codable, Sendable { case checkedOriginal, ai, extraction }
+            let fact: FactValidation.Fact
+            let basis: Basis
+            let observedAt, validFrom, validUntil: String
+        }
+        struct Source: Codable, Sendable {
+            enum Kind: String, Codable, Sendable { case original, copy, ai }
+            let id: String
+            let kind: Kind
+            let parent, withdrawnAt: String?
+        }
+        let context: ProductContext
+        let namespace, vocabularyRevision, sourceRevision, subject, subjectType: String
+        let rows: [Row]
+        let sources: [Source]
+
+        /// Validate even unused sources. Do not let filtering a withdrawn edge hide an invalid chain.
+        fileprivate func provenance(at time: String) throws
+            -> (sources: [String: Source], withdrawn: Set<String>, missingParent: Bool) {
+            try ProductWire.bound(sources.count <= 128)
+            var byID = [String: Source]()
+            for source in sources {
+                try ProductWire.require(ProductWire.identifier(source.id)
+                    && byID.updateValue(source, forKey: source.id) == nil)
+                try ProductWire.require((source.kind == .copy) == (source.parent != nil))
+                if let parent = source.parent { try ProductWire.require(ProductWire.identifier(parent)) }
+                if let date = source.withdrawnAt { try ProductWire.require(ProductWire.utc(date)) }
+            }
+            var withdrawn = Set<String>(), missingParent = false
+            for source in sources.sorted(by: { $0.id < $1.id }) {
+                var current = source, seen = Set<String>()
+                while true {
+                    try ProductWire.require(seen.insert(current.id).inserted)
+                    if let date = current.withdrawnAt, date <= time { withdrawn.insert(source.id) }
+                    guard let parent = current.parent else { break }
+                    try ProductWire.bound(seen.count <= 8)
+                    guard let next = byID[parent] else { missingParent = true; break }
+                    current = next
+                }
+            }
+            return (byID, withdrawn, missingParent)
+        }
+    }
+
+    struct Assessment: Codable, Equatable, Sendable {
+        struct Issue: Codable, Equatable, Sendable {
+            let relation: String?
+            let reason: String
+        }
+        let status: String
+        let issues: [Issue]
+        let typedFactIds, hypothesisIds, withdrawnFactIds, inactiveFactIds: [String]
+    }
+
+    func assess(_ snapshot: Snapshot, vocabulary: Vocabulary, context: ProductContext,
+                subject: String, currentSourceRevision: String, at time: String) throws -> Assessment {
+        let rules = try vocabulary.index()
+        try ProductWire.bound(snapshot.rows.count <= 128)
+        try snapshot.context.validate()
+        try ProductWire.require(ProductWire.utc(time) && [subject, snapshot.subject, snapshot.subjectType,
+            snapshot.namespace, snapshot.vocabularyRevision, snapshot.sourceRevision].allSatisfy(ProductWire.identifier))
+        let review = try checkedEntries(context: context, currentSourceRevision: currentSourceRevision)
+        guard snapshot.context.scopeRef == context.scopeRef, snapshot.context.workId == context.workId,
+              snapshot.context.requestId == context.requestId, snapshot.subject == subject,
+              snapshot.namespace == vocabulary.namespace else { throw ProductFailure.denied }
+        guard snapshot.context.revision == context.revision, snapshot.sourceRevision == currentSourceRevision,
+              snapshot.vocabularyRevision == vocabulary.revision else { throw ProductFailure.stale }
+
+        let provenance = try snapshot.provenance(at: time)
+        var seen = Set<String>(), missing = false
+        var invalid = [Assessment.Issue](), pending = [Assessment.Issue]()
+        var active = [String: [Snapshot.Row]]()
+        var confirmed = [String](), hypotheses = [String](), affected = [String](), inactive = [String]()
+        if snapshot.subjectType != vocabulary.subjectType {
+            invalid.append(.init(relation: nil, reason: "subject_type_mismatch"))
+        }
+        var unknownRelations = Set<String>(), mistyped = Set<String>(), revoked = Set<String>()
+        for row in snapshot.rows {
+            let fact = row.fact
+            try fact.validate()
+            try ProductWire.require(seen.insert(fact.id).inserted)
+            try ProductWire.require([row.observedAt, row.validFrom, row.validUntil].allSatisfy(ProductWire.utc)
+                && row.validFrom < row.validUntil)
+            guard fact.subject == subject else { throw ProductFailure.denied }
+            if let entry = review.rows[fact.id] {
+                guard entry.subject == subject, entry.relation == fact.relation, entry.target == fact.target,
+                      entry.evidenceRef == fact.evidenceRef else { throw ProductFailure.denied }
+            } else { missing = true }
+            if let rule = rules[fact.relation] {
+                if rule.targetType != fact.targetType { mistyped.insert(fact.relation) }
+            } else { unknownRelations.insert(fact.relation) }
+            if provenance.sources[fact.evidenceRef] == nil { missing = true }
+            if row.observedAt > time { throw ProductFailure.stale }
+            let removed = provenance.withdrawn.contains(fact.evidenceRef)
+            if removed { affected.append(fact.id) }
+            guard row.validFrom <= time, time < row.validUntil else { inactive.append(fact.id); continue }
+            if removed { revoked.insert(fact.relation); continue }
+            active[fact.relation, default: []].append(row)
+        }
+        for name in unknownRelations.sorted() { invalid.append(.init(relation: name, reason: "wrong_relation")) }
+        for name in mistyped.sorted() { invalid.append(.init(relation: name, reason: "type_mismatch")) }
+        for name in revoked.sorted() { invalid.append(.init(relation: name, reason: "withdrawn")) }
+        if !complete { pending.append(.init(relation: nil, reason: "incomplete")) }
+        if provenance.missingParent { pending.append(.init(relation: nil, reason: "missing_parent")) }
+        if missing || seen.count != review.rows.count { pending.append(.init(relation: nil, reason: "missing_evidence")) }
+        if entries.contains(where: { $0.standing == .unknown }) { pending.append(.init(relation: nil, reason: "unknown_authority")) }
+        if entries.contains(where: { $0.objections.count != $0.cleared.count }) {
+            pending.append(.init(relation: nil, reason: "open_objection"))
+        }
+
+        for rule in vocabulary.rules.sorted(by: { $0.relation < $1.relation }) {
+            let rows = active[rule.relation] ?? []
+            var support = [String: Set<String>]()
+            for row in rows {
+                let fact = row.fact
+                // A model may cite a real source. Check the row basis independently of the source kind.
+                if row.basis == .checkedOriginal, fact.certainty == "confirmed",
+                   provenance.sources[fact.evidenceRef]?.kind == .original,
+                   review.rows[fact.id]?.standing == .verified {
+                    support[fact.target, default: []].insert(fact.evidenceRef)
+                    confirmed.append(fact.id)
+                } else { hypotheses.append(fact.id) }
+            }
+            if support.count > rule.maxCount {
+                invalid.append(.init(relation: rule.relation, reason: "conflict"))
+            } else if Set(rows.map(\.fact.target)).count > support.count {
+                pending.append(.init(relation: rule.relation, reason: "unconfirmed_target"))
+            } else if support.count < rule.minCount {
+                pending.append(.init(relation: rule.relation, reason: "missing_required"))
+            } else if support.values.contains(where: { $0.count < rule.minOrigins }) {
+                pending.append(.init(relation: rule.relation, reason: "insufficient_origins"))
+            }
+        }
+        let status = !invalid.isEmpty ? "invalid" : pending.isEmpty && review.ready ? "valid" : "unresolved"
+        return Assessment(status: status, issues: invalid + pending,
+            typedFactIds: status == "valid" ? confirmed.sorted() : [], hypothesisIds: hypotheses.sorted(),
+            withdrawnFactIds: affected.sorted(), inactiveFactIds: inactive.sorted())
+    }
+}

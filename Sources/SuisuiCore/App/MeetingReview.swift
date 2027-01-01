@@ -53,6 +53,14 @@ struct MeetingReview: Sendable {
         let state: Observation<RunEvaluation.Receipt>
     }
 
+    // The host records only transient failures of a read-only receipt lookup.
+    // A deadline or exhausted budget retains the unresolved operation without scheduling work.
+    struct FailedRead: Sendable {
+        let context: ProductContext
+        let operationRef: String
+        let failedReads, attemptLimit, initialSeconds, capSeconds, minimumSeconds, remainingSeconds, sample: Int
+    }
+
     struct Snapshot: Sendable {
         var context: ProductContext
         var wake: ResumePolicy.Input
@@ -61,11 +69,13 @@ struct MeetingReview: Sendable {
         var target: MeetingTarget?
         var route: RoutePolicy.Input
         var reminder: ExecutionCheck.Input
+        var failedRead: FailedRead?
     }
 
     enum Outcome: Equatable, Sendable {
         case waiting(ResumePolicy.Output)
         case reconcile(scopeRef: String, workId: String, operationRef: String)
+        case recheck(scopeRef: String, workId: String, operationRef: String, afterSeconds: Int?)
         case unresolved(FactValidation.Output)
         case unroutable(RoutePolicy.Output)
         case reviewed(MeetingExtraction.Output, NextAction.Output, ExecutionCheck.Output)
@@ -120,8 +130,25 @@ struct MeetingReview: Sendable {
                   check.operationRef == reminder.operationRef, next.targetRef == reminder.operationRef else {
                 throw ProductFailure.denied
             }
+            if let failure = snapshot.failedRead {
+                let origin = failure.context
+                try context.checkOrigin(workId: origin.workId, scopeRef: origin.scopeRef, revision: origin.revision)
+                guard context.requestId.utf8.elementsEqual(origin.requestId.utf8) else { throw ProductFailure.stale }
+                // The transition already charged this lookup. Its delay applies to the
+                // reserved request, not a second request after the transition.
+                var lookup = wake.state
+                lookup.remainingSteps = input.snapshot.remainingSteps
+                let delay = try ResumePolicy.nextReadDelay(for: lookup, operationRef: failure.operationRef,
+                    failedReads: failure.failedReads, attemptLimit: failure.attemptLimit,
+                    initialSeconds: failure.initialSeconds, capSeconds: failure.capSeconds,
+                    minimumSeconds: failure.minimumSeconds, remainingSeconds: failure.remainingSeconds,
+                    sample: failure.sample)
+                return .stop(.recheck(scopeRef: context.scopeRef, workId: context.workId,
+                                      operationRef: reminder.operationRef, afterSeconds: delay))
+            }
             return .stop(.reconcile(scopeRef: context.scopeRef, workId: context.workId, operationRef: reminder.operationRef))
         }
+        guard snapshot.failedRead == nil else { throw ProductFailure.stale }
         guard snapshot.query.sourceRevision == context.revision,
               snapshot.query.knownAt == snapshot.wake.now, snapshot.route.now == snapshot.wake.now else {
             throw ProductFailure.stale
@@ -168,6 +195,46 @@ struct MeetingReview: Sendable {
             if hasHidden { query.edges.removeAll { !$0.visible } }
         }
         return query
+    }
+
+    // A prior review belongs to one visible history and one independently checked original.
+    // This gate can veto reuse. The current selection and every v1 check still run afterwards.
+    struct Reuse: Sendable {
+        let validAt, knownAt: String
+        let path: EvidenceQuery.Binding
+        let graph: EvidenceQuery.Snapshot
+        let currentGraph: @Sendable () throws -> EvidenceQuery.Snapshot
+        let review: SenseLintReviewCore
+        let source: SenseLintReviewCore.Snapshot
+    }
+
+    func canReuse(_ prior: Reuse, for snapshot: Snapshot) throws -> Bool {
+        let context = snapshot.context, query = snapshot.query
+        guard let target = snapshot.target, let selection = snapshot.confirmedDocument,
+              graph.location == .local, ontology.location == .local else { throw ProductFailure.denied }
+        try context.checkOrigin(workId: prior.graph.workId, scopeRef: prior.graph.scopeRef,
+                                revision: prior.graph.revision)
+        try context.checkOrigin(workId: query.startId, scopeRef: context.scopeRef, revision: query.sourceRevision)
+        try ProductWire.require(ProductWire.utc(prior.knownAt) && prior.knownAt <= query.knownAt)
+        try prior.path.validate()
+        guard prior.path == target.path else { return false }
+        guard query.knownAt == snapshot.wake.now else { throw ProductFailure.stale }
+        let projection = try visibleQuery(query, context: context, forComparison: true)
+        let diff = try EvidenceQuery.changes(projection, validAt: prior.validAt, knownAt: prior.knownAt,
+            snapshot: prior.graph, currentSnapshot: prior.currentGraph)
+        guard !diff.affectedTargets.contains(selection.documentId) else { return false }
+
+        let vocabulary = SenseLintReviewCore.Vocabulary(namespace: "meetings", revision: "v1",
+            subjectType: "request", rules: [.init(relation: "meeting_document", targetType: "document",
+                                                 minCount: 1, maxCount: 1, minOrigins: 1)])
+        let result = try prior.review.assess(prior.source, vocabulary: vocabulary, context: context,
+            subject: context.workId, currentSourceRevision: context.revision, at: query.knownAt)
+        guard result.status == "valid", prior.source.rows.count == 1, let row = prior.source.rows.first,
+              result.typedFactIds == [row.fact.id], row.observedAt <= prior.knownAt,
+              row.validFrom <= prior.knownAt, row.fact.target == selection.documentId,
+              row.fact.evidenceRef == target.path.evidenceRefs.last else { return false }
+        try prior.graph.check(prior.currentGraph())
+        return true
     }
 
     /// The host must recheck current access to every projected edge, including for a historical read.
