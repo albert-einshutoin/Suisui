@@ -112,17 +112,6 @@ extension SQLiteProjectBoardStore: TaskDecisionReviewing {
         }
     }
 
-    private func currentRecord(_ task: ProjectBoardTask, forUpdate: Bool = true) throws -> TaskRecord {
-        let record = try SQLiteTaskStore(connection: connection).get(id: task.id)
-        guard try makeBoardTask(record) == task else { throw ProductFailure.stale }
-        guard !forUpdate || (task.status != .blocked && task.status != .done) else { throw ProductFailure.stale }
-        if forUpdate {
-            guard try SQLiteProjectStore(connection: connection).get(id: task.projectID).status == "active"
-            else { throw ProductFailure.stale }
-        }
-        return record
-    }
-
     private func activeRow(_ id: Int64) throws -> SQLiteMaterializedRow? {
         try connection.queryRows("SELECT * FROM task_review_decisions WHERE task_id = ? AND active = 1",
                                  parameters: [.integer(id)]).first
@@ -206,7 +195,7 @@ extension SQLiteProjectBoardStore: TaskDecisionReviewing {
 
     func taskReview(_ task: ProjectBoardTask, begin: Bool, at now: Date) throws -> TaskDecisionReview {
         try connection.transaction {
-            let record = try currentRecord(task, forUpdate: begin)
+            let record = try currentReviewRecord(task, forUpdate: begin)
             let snapshot = try read(record, at: now)
             guard begin, snapshot.token == nil else { return snapshot }
             _ = try open(record, at: now)
@@ -217,7 +206,7 @@ extension SQLiteProjectBoardStore: TaskDecisionReviewing {
     func saveReview(_ task: ProjectBoardTask, session: TaskDecisionReview, choice: TaskDecisionReview.Choice,
                     elapsedMS: Int64?, at now: Date) throws -> TaskDecisionReview {
         try connection.transaction {
-            let record = try currentRecord(task)
+            let record = try currentReviewRecord(task)
             let current = try read(record, at: now)
             guard let token = session.token, token == current.token, session.choice == current.choice else {
                 throw ProductFailure.stale
@@ -245,7 +234,7 @@ extension SQLiteProjectBoardStore: TaskDecisionReviewing {
 
     func muteReview(_ task: ProjectBoardTask, session: TaskDecisionReview, at now: Date) throws -> TaskDecisionReview {
         try connection.transaction {
-            let record = try currentRecord(task)
+            let record = try currentReviewRecord(task)
             guard let token = session.token, token == (try read(record, at: now)).token else { throw ProductFailure.stale }
             try connection.execute("""
                 UPDATE task_review_decisions SET notice = 'muted'

@@ -877,7 +877,18 @@ public final class SQLiteProjectBoardStore: ProjectBoardStore, @unchecked Sendab
         )
     }
 
-    func makeBoardTask(
+    func currentReviewRecord(_ task: ProjectBoardTask, forUpdate: Bool = true) throws -> TaskRecord {
+        let record = try taskStore.get(id: task.id)
+        guard try makeBoardTask(record) == task else { throw ProductFailure.stale }
+        guard !forUpdate || (task.status != .blocked && task.status != .done) else { throw ProductFailure.stale }
+        if forUpdate {
+            guard try projectStore.get(id: task.projectID).status == "active"
+            else { throw ProductFailure.stale }
+        }
+        return record
+    }
+
+    private func makeBoardTask(
         _ record: TaskRecord,
         fallbackProjectID: Int64? = nil,
         projectIDs: Set<Int64>? = nil
