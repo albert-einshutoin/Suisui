@@ -147,6 +147,89 @@ enum EvalFolioDecisionMetrics {
         let interventionMs: Time
     }
 
+    struct Period: Sendable {
+        let protocolRef: String
+        let plan: Plan
+        let observations: [Observation]
+        let truths: [Truth]
+    }
+
+    struct TimePair: Sendable {
+        enum Status: Sendable { case paired, missingBefore, missingAfter, missingBoth, excluded }
+        let opportunityRef: String
+        let status: Status
+        /// After minus before, in milliseconds. Negative means less intervention.
+        let differenceMs: Int?
+    }
+
+    struct TimeComparison: Sendable {
+        let slots: [TimePair]
+        let paired, missingBefore, missingAfter, missingBoth, excluded: Int
+        /// Exact sum over paired observations only. Nil means no comparable pair.
+        let differenceMs: Int?
+    }
+
+    static func compareIntervention(_ before: Period, _ after: Period,
+                                    excluding: [String]) throws -> TimeComparison {
+        try ProductWire.bound(excluding.count <= 4096)
+        try ProductWire.require(ProductWire.identifier(before.protocolRef) &&
+                                before.protocolRef == after.protocolRef)
+        let left = try score(before.plan, observations: before.observations, truths: before.truths)
+        let right = try score(after.plan, observations: after.observations, truths: after.truths)
+        try ProductWire.require(before.plan.cohortRef == after.plan.cohortRef &&
+                                before.plan.revision != after.plan.revision &&
+                                before.plan.observationSource == after.plan.observationSource &&
+                                before.plan.truthSource == after.plan.truthSource &&
+                                before.plan.opportunityRefs == after.plan.opportunityRefs)
+        let excluded = Set(excluding)
+        try ProductWire.require(excluding.allSatisfy(ProductWire.identifier) &&
+                                excluded.count == excluding.count &&
+                                excluded.isSubset(of: Set(before.plan.opportunityRefs)))
+        // A report or time record from one period cannot stand in for the other.
+        func refs(_ report: Report) -> Set<String> {
+            Set(report.slots.flatMap {
+                [$0.observation?.evidence.ref, $0.truth?.evidence.ref, $0.observation?.intervention?.ref]
+                    .compactMap { $0 }
+            })
+        }
+        func decisionRefs(_ report: Report) -> Set<String> {
+            Set(report.slots.flatMap { slot in
+                [slot.observation?.applied, slot.truth?.expected].compactMap { choice in
+                    if case let .decision(id) = choice { return id }
+                    return nil
+                }
+            })
+        }
+        let leftRefs = refs(left), rightRefs = refs(right)
+        try ProductWire.require(leftRefs.isDisjoint(with: rightRefs) &&
+                                leftRefs.isDisjoint(with: decisionRefs(right)) &&
+                                rightRefs.isDisjoint(with: decisionRefs(left)))
+        var counts = [TimePair.Status: Int]()
+        var total = 0
+        let slots = zip(left.slots, right.slots).map { l, r in
+            let status: TimePair.Status
+            var difference: Int?
+            if excluded.contains(l.opportunityRef) { status = .excluded }
+            else if let a = l.observation?.intervention?.milliseconds,
+                    let b = r.observation?.intervention?.milliseconds {
+                status = .paired
+                difference = b - a
+                total += b - a
+            } else if l.observation?.intervention == nil && r.observation?.intervention == nil {
+                status = .missingBoth
+            } else if l.observation?.intervention == nil {
+                status = .missingBefore
+            } else { status = .missingAfter }
+            counts[status, default: 0] += 1
+            return TimePair(opportunityRef: l.opportunityRef, status: status, differenceMs: difference)
+        }
+        let paired = counts[.paired, default: 0]
+        return TimeComparison(slots: slots, paired: paired, missingBefore: counts[.missingBefore, default: 0],
+                              missingAfter: counts[.missingAfter, default: 0],
+                              missingBoth: counts[.missingBoth, default: 0], excluded: counts[.excluded, default: 0],
+                              differenceMs: paired == 0 ? nil : total)
+    }
+
     static func score(_ plan: Plan, observations: [Observation], truths: [Truth]) throws -> Report {
         let n = plan.opportunityRefs.count
         try ProductWire.bound(n <= 4096 && observations.count <= 4096 && truths.count <= 4096)

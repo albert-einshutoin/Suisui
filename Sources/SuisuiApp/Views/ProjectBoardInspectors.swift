@@ -1365,6 +1365,15 @@ struct TaskInspectorView: View {
                     TaskInspectorSuggestionSection(task: task, viewModel: viewModel)
                 }
 
+                if viewModel.supportsTaskReview {
+                    Section(reviewLabel("Review order")) {
+                        TaskDecisionCard(task: task, viewModel: viewModel, editable: task.status != .done &&
+                            task.status != .blocked && viewModel.selectedProject?.status == "active")
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("task-review-card")
+                    }
+                }
+
                 Section("Automation") {
                     TaskInspectorAutomationSection(task: task, viewModel: viewModel)
                 }

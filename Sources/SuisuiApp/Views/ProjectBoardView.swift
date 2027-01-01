@@ -141,6 +141,7 @@ struct ProjectBoardView: View {
     // Palette content hits reveal their task after the destination switch
     // settles, because applySelectedDestination clears task selection.
     @State private var pendingCommandPaletteRevealTaskID: Int64?
+    @State private var pendingReviewTarget: TaskReviewDestination?
 
     init(
         viewModel: ProjectBoardViewModel,
@@ -488,6 +489,10 @@ struct ProjectBoardView: View {
                 // can open Inbox with a seeded capture selected.
                 applySelectedTaskOverrideIfNeeded()
                 applyPendingCommandPaletteRevealIfNeeded()
+                if let target = pendingReviewTarget {
+                    pendingReviewTarget = nil
+                    if destination == .project(target.projectID) { openTaskInspector(target.taskID) }
+                }
             }
     }
 
@@ -1421,6 +1426,8 @@ struct ProjectBoardView: View {
 
     private func applySceneOpenRequest(_ request: ProjectBoardOpenRequest) {
         let route = validatedRoute(request.route)
+        let previousDestination = selectedDestination
+        let review = TaskReviewNavigation.pending.consume(id: request.id)
         if ProjectBoardSelectionPersistence.environmentOverrideRawValue == nil {
             persistRoute(
                 route,
@@ -1443,7 +1450,14 @@ struct ProjectBoardView: View {
             consumePendingAssistantQueueRequestIfNeeded(id: request.id)
         case .voiceCommand:
             consumeSecretaryFirstCaptureIfNeeded(id: request.id)
-        case .primary, .project, .smartList, .review, .settings:
+        case .project(let projectID):
+            if let review, review.projectID == projectID,
+               viewModel.snapshot.projects.first(where: { $0.id == projectID })?.tasks.contains(where: { $0.id == review.taskID }) == true {
+                // A destination change clears selectedTaskID during onChange.
+                if previousDestination == selectedDestination { openTaskInspector(review.taskID) }
+                else { pendingReviewTarget = review }
+            }
+        case .primary, .smartList, .review, .settings:
             break
         }
         // Acknowledge only after route state and any feature payload are

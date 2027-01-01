@@ -95,11 +95,12 @@ extension ProjectBoardViewModel {
         captures: [InboxCaptureRecord]
     ) throws -> ProjectBoardTask {
         if let atomicStore = store as? any ProjectBoardDeleteUndoRestoring,
-           triageRecord != nil || !captures.isEmpty {
+           triageRecord != nil || !captures.isEmpty || boardOperationUndo.latestReviews != nil {
             return try atomicStore.restoreDeletedTask(
                 from: snapshot,
                 triageRecord: triageRecord,
-                captures: captures
+                captures: captures,
+                reviews: boardOperationUndo.latestReviews
             )
         }
 

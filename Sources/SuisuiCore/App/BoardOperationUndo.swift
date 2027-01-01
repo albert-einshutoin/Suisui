@@ -47,10 +47,12 @@ public enum BoardOperationUndoEntry: Equatable, Sendable {
 /// from `ProjectBoardStore`: only stores sharing the task, triage, and capture
 /// database can truthfully provide the all-or-nothing guarantee.
 protocol ProjectBoardDeleteUndoRestoring {
+    func deleteForUndo(id: Int64) throws -> TaskReviewArchive?
     func restoreDeletedTask(
         from snapshot: ProjectBoardTask,
         triageRecord: InboxTriageRecord?,
-        captures: [InboxCaptureRecord]
+        captures: [InboxCaptureRecord],
+        reviews: TaskReviewArchive?
     ) throws -> ProjectBoardTask
 }
 
@@ -61,38 +63,46 @@ protocol ProjectBoardDeleteUndoRestoring {
 public struct BoardOperationUndoStack: Equatable, Sendable {
     public static let maxEntries = 10
 
-    public private(set) var entries: [BoardOperationUndoEntry]
-
-    public init() {
-        entries = []
+    private struct Item: Equatable, Sendable {
+        let entry: BoardOperationUndoEntry
+        let reviews: TaskReviewArchive?
     }
+    private var items: [Item] = []
+    public var entries: [BoardOperationUndoEntry] { items.map(\.entry) }
+    var latestReviews: TaskReviewArchive? { items.last?.reviews }
+
+    public init() {}
 
     public var isEmpty: Bool {
-        entries.isEmpty
+        items.isEmpty
     }
 
     public var count: Int {
-        entries.count
+        items.count
     }
 
     /// The entry that the next undo will apply (most recent operation).
     public var last: BoardOperationUndoEntry? {
-        entries.last
+        items.last?.entry
     }
 
     public mutating func push(_ entry: BoardOperationUndoEntry) {
-        entries.append(entry)
-        if entries.count > Self.maxEntries {
-            entries.removeFirst(entries.count - Self.maxEntries)
+        push(entry, reviews: nil)
+    }
+
+    mutating func push(_ entry: BoardOperationUndoEntry, reviews: TaskReviewArchive?) {
+        items.append(Item(entry: entry, reviews: reviews))
+        if items.count > Self.maxEntries {
+            items.removeFirst(items.count - Self.maxEntries)
         }
     }
 
     @discardableResult
     public mutating func pop() -> BoardOperationUndoEntry? {
-        entries.popLast()
+        items.popLast()?.entry
     }
 
     public mutating func removeAll() {
-        entries.removeAll()
+        items.removeAll()
     }
 }

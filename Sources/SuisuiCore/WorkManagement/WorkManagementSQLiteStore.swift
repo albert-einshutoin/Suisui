@@ -51,7 +51,7 @@ private struct ProjectBoardStoreIndexes {
 }
 
 public final class SQLiteProjectBoardStore: ProjectBoardStore, @unchecked Sendable {
-    private let connection: SQLiteConnection
+    let connection: SQLiteConnection
     private let projectStore: SQLiteProjectStore
     private let taskStore: SQLiteTaskStore
     private let artifactStore: SQLiteArtifactStore
@@ -416,16 +416,26 @@ public final class SQLiteProjectBoardStore: ProjectBoardStore, @unchecked Sendab
         try taskStore.delete(id: id)
     }
 
-    /// Delete Undo crosses three foreign-key-linked tables. Restoring them in
+    func deleteForUndo(id: Int64) throws -> TaskReviewArchive? {
+        var archive: TaskReviewArchive?
+        _ = try taskStore.delete(id: id, expectedSnapshotFingerprint: nil) {
+            archive = try TaskReviewArchive(connection: self.connection, taskID: id)
+        }
+        return archive
+    }
+
+    /// Delete Undo crosses several foreign-key-linked tables. Restoring them in
     /// one SQLite transaction avoids relying on best-effort compensating
     /// deletes, which can fail for the same storage error as a capture insert.
     func restoreDeletedTask(
         from snapshot: ProjectBoardTask,
         triageRecord: InboxTriageRecord?,
-        captures: [InboxCaptureRecord]
+        captures: [InboxCaptureRecord],
+        reviews: TaskReviewArchive?
     ) throws -> ProjectBoardTask {
         try connection.transaction {
             let restoredTask = try restoreTask(from: snapshot)
+            try reviews?.restore(connection: connection, taskID: restoredTask.id)
             if let triageRecord {
                 let restoredRecord = try InboxTriageRecord(
                     taskID: restoredTask.id,
@@ -867,7 +877,7 @@ public final class SQLiteProjectBoardStore: ProjectBoardStore, @unchecked Sendab
         )
     }
 
-    private func makeBoardTask(
+    func makeBoardTask(
         _ record: TaskRecord,
         fallbackProjectID: Int64? = nil,
         projectIDs: Set<Int64>? = nil

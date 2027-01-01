@@ -33,6 +33,7 @@ public struct SuisuiCLIReadOnlyReporter {
         let connection = try openConnection(requiredTables: ["projects", "tasks", "knowledge_frames"])
         let dueTasks = try SQLiteTaskStore(connection: connection).listDue(onOrBefore: nowISO8601String())
         let knowledgeFrames = try SQLiteKnowledgeFrameStore(connection: connection).list()
+        let review = try taskReviewLines(connection)
 
         return [
             "Suisui CLI status",
@@ -42,6 +43,37 @@ public struct SuisuiCLIReadOnlyReporter {
             "tasks open: \(try countRows(connection, sql: activeOpenTaskCountSQL))",
             "tasks due: \(dueTasks.count)",
             "knowledge frames: \(knowledgeFrames.count)"
+        ] + review
+    }
+
+    /// Only compare the first repeat of the same decision. Never emit task IDs or free text.
+    private func taskReviewLines(_ db: SQLiteConnection) throws -> [String] {
+        guard try db.tableExists("task_review_decisions") else { return [] }
+        let rows = try db.queryRows("""
+            SELECT token, initial_ms, reuse_ms FROM task_review_decisions
+            WHERE choice IS NOT NULL ORDER BY seq DESC LIMIT 4096
+            """)
+        guard !rows.isEmpty else { return [] }
+        typealias Metrics = EvalFolioDecisionMetrics
+        let ids = try rows.map { try $0.string("token") }
+        func period(_ column: String) throws -> Metrics.Period {
+            let plan = Metrics.Plan(cohortRef: "local-review", revision: column, observationSource: "inspector",
+                                   truthSource: "owner", opportunityRefs: ids)
+            let observations = try zip(ids, rows).compactMap { id, row -> Metrics.Observation? in
+                guard let value = try row.optionalInt64(column) else { return nil }
+                let evidence = Metrics.Evidence(cohortRef: plan.cohortRef, revision: column, opportunityRef: id,
+                                               source: plan.observationSource, ref: "event/\(column)/\(id)")
+                return .init(evidence: evidence, asked: nil, applied: nil,
+                             intervention: .init(ref: "clock/\(column)/\(id)", milliseconds: Int(value)))
+            }
+            return .init(protocolRef: "review-order-v1", plan: plan, observations: observations, truths: [])
+        }
+        let result = try Metrics.compareIntervention(period("initial_ms"), period("reuse_ms"), excluding: [])
+        let saved = result.differenceMs.map { String(-$0) } ?? "unavailable"
+        return [
+            "task review decisions (latest 4096): \(ids.count)",
+            "paired: \(result.paired), missing initial: \(result.missingBefore), missing reuse: \(result.missingAfter), missing both: \(result.missingBoth)",
+            "paired review time, initial minus repeat (ms): \(saved)"
         ]
     }
 

@@ -25,8 +25,11 @@ extension AppRuntimeFactory {
     }
 
     static func deletePublicAlphaMeasurement() throws {
-        try makePublicAlphaMeasurement().deleteParticipant()
         UserDefaults.standard.set(false, forKey: "suisui.publicAlphaMeasurementEnabled")
+        UserDefaults.standard.set(false, forKey: "suisui.measureTaskReview")
+        let board = try SQLiteProjectBoardStore(connection: migratedConnection())
+        try board.clearReviewMeasurements()
+        try makePublicAlphaMeasurement().deleteParticipant()
         UserDefaults.standard.set(UUID().uuidString, forKey: "suisui.publicAlphaParticipantSeed")
     }
 

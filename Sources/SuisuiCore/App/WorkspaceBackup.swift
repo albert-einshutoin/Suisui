@@ -7,6 +7,8 @@ import Foundation
 /// gain fields. It contains projects (including archived and completed),
 /// tasks (including completed, with recurrence/detail/completedAt), and
 /// knowledge frames.
+/// Local review history, notification reservations and optional timing stay on this device.
+/// Restored tasks receive new identities and must collect fresh decisions.
 ///
 /// SECURITY: the backed-up stores hold no secrets (no API keys, tokens, or
 /// Keychain material), and this format must never grow secret-bearing fields.
