@@ -740,15 +740,14 @@ exercise_keyboard_entrypoints() {
   press_keyboard_shortcut 18 "command"
   wait_for_process_ax_identifier "voice-conversation-workspace" "present"
   press_keyboard_shortcut 19 "command" "skip-board-focus"
-  wait_for_process_ax_identifier "schedule-workflow" "present"
-  wait_for_process_ax_identifier "voice-conversation-workspace" "absent"
-  press_keyboard_shortcut 20 "command" "skip-board-focus"
   wait_for_process_ax_identifier "today-workflow" "present"
-  wait_for_process_ax_identifier "work-hub" "present"
-  wait_for_process_ax_identifier "schedule-workflow" "absent"
+  wait_for_process_ax_identifier "voice-conversation-workspace" "absent"
+  press_keyboard_shortcut 21 "command" "skip-board-focus"
+  wait_for_process_ax_identifier "schedule-workflow" "present"
+  wait_for_process_ax_identifier "today-workflow" "absent"
   press_keyboard_shortcut 43 "command" "skip-board-focus"
   wait_for_process_ax_identifier "settings-status-overview" "present"
-  printf "OK: hidden-sidebar keyboard shortcuts opened Secretary, Schedule, Work, and Settings\n"
+  printf "OK: hidden-sidebar keyboard shortcuts opened Secretary, Today, Schedule, and Settings\n"
 }
 
 exercise_runtime_crud_recovery_entrypoints() {
@@ -1357,7 +1356,7 @@ wait_for_display_mode_content() {
   local content_identifier
   case "$mode" in
     overview)
-      content_identifier="project-overview-add-task"
+      content_identifier="project-overview-progress"
       ;;
     board)
       content_identifier="project-kanban-board"

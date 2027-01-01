@@ -306,7 +306,7 @@
         "height": 676
       },
       "axFrameAudit": true,
-      "axTargetIdentifier": "settings-ai-readiness-rail",
+      "axTargetIdentifier": "ai-provider-readiness-row",
       "artifacts": {
         "light": "settings-ai-light.png",
         "dark": "settings-ai-dark.png"

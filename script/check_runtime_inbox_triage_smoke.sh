@@ -268,12 +268,6 @@ pressButtonUntilSQLiteValue() {
   local actual=""
 
   while true; do
-    # Scheduling lives in the real selected-item context menu. Open that
-    # visible menu before each retry so this gate never relies on a hidden
-    # surrogate control or a shortcut whose dispatch can vary by focus.
-    if [[ "$fragment" == "inbox-action-schedule-today" ]]; then
-      pressButtonContaining "inbox-selected-item-more"
-    fi
     pressButtonContaining "$fragment"
 
     local postcondition_deadline=$((SECONDS + 3))

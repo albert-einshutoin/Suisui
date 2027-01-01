@@ -657,22 +657,6 @@ prepare_production_fixture() {
   seed_production_fixture
 }
 
-try_click_destination() {
-  local destination_identifier="$1"
-  "$AX_PRESS_ELEMENT_HELPER_EXECUTABLE" "$APP_PID" "$destination_identifier" >/dev/null 2>&1
-}
-
-click_sidebar_destination() {
-  local destination_identifier="$1"
-  local destination_label="$2"
-  if ! "$AX_PRESS_ELEMENT_HELPER_EXECUTABLE" "$APP_PID" "$destination_identifier"; then
-    capture_current_app_failure_diagnostics
-    ax_emit_failure_category "product-marker" "performance-destination-unavailable"
-    echo "BLOCKER: performance smoke could not select $destination_label in owned app pid $APP_PID" >&2
-    return 1
-  fi
-}
-
 run_ax_press_before_deadline() {
   local destination_identifier="$1"
   local deadline_ms="$2"
@@ -855,25 +839,6 @@ measure_destination() {
   record_elapsed_sample "$label-sample-$sample_index" "$LAST_DESTINATION_ELAPSED_MS"
 }
 
-measure_review_assistant_queue() {
-  local sample_index="$1"
-  local start_ms end_ms
-  start_ms="$(now_ms)"
-  if try_click_destination "work-destination-pending-actions"; then
-    printf "OK: selected Pending Actions from wide Work navigation\n"
-  else
-    # The default CI window can render Work in compact mode. Open the visible
-    # chooser and press its stable menu-item identifier without changing the
-    # product's adaptive breakpoint solely for performance evidence.
-    click_sidebar_destination "work-hub-compact-navigation" "Work view chooser"
-    click_destination_until_available "work-destination-pending-actions" "Pending Actions"
-  fi
-  wait_for_marker "assistant-queue-workflow"
-  end_ms="$(now_ms)"
-  LAST_DESTINATION_ELAPSED_MS=$((end_ms - start_ms))
-  record_elapsed_sample "destination-assistant-queue-sample-$sample_index" "$LAST_DESTINATION_ELAPSED_MS"
-}
-
 trap cleanup EXIT
 
 {
@@ -954,7 +919,7 @@ wait_for_marker "project-board-sidebar"
 DESTINATION_SECRETARY_SAMPLES=()
 DESTINATION_SCHEDULE_SAMPLES=()
 DESTINATION_ASSISTANT_QUEUE_SAMPLES=()
-DESTINATION_WORK_SAMPLES=()
+DESTINATION_TODAY_SAMPLES=()
 LAST_DESTINATION_ELAPSED_MS=""
 
 # Repeat the real navigation cycle instead of pressing an already-selected
@@ -965,21 +930,19 @@ for sample_index in $(seq 1 "$DESTINATION_SAMPLE_COUNT"); do
   DESTINATION_SECRETARY_SAMPLES+=("$LAST_DESTINATION_ELAPSED_MS")
   measure_destination "destination-schedule" "$sample_index" "sidebar-destination-schedule" "Schedule" "schedule-workflow"
   DESTINATION_SCHEDULE_SAMPLES+=("$LAST_DESTINATION_ELAPSED_MS")
-  measure_destination "destination-work" "$sample_index" "sidebar-destination-work" "Work" "work-hub"
-  DESTINATION_WORK_SAMPLES+=("$LAST_DESTINATION_ELAPSED_MS")
-  # Pending Actions remains a separately measured nested transition so the
-  # benchmark proves the consolidated Work surface still reaches the canonical queue.
-  measure_review_assistant_queue "$sample_index"
+  measure_destination "destination-today" "$sample_index" "sidebar-destination-today" "Today" "today-workflow"
+  DESTINATION_TODAY_SAMPLES+=("$LAST_DESTINATION_ELAPSED_MS")
+  measure_destination "destination-assistant-queue" "$sample_index" "sidebar-destination-pending-actions" "Pending Actions" "assistant-queue-workflow"
   DESTINATION_ASSISTANT_QUEUE_SAMPLES+=("$LAST_DESTINATION_ELAPSED_MS")
 done
 
 median_destination_secretary_ms="$(median_elapsed_ms "${DESTINATION_SECRETARY_SAMPLES[@]}")"
 median_destination_schedule_ms="$(median_elapsed_ms "${DESTINATION_SCHEDULE_SAMPLES[@]}")"
 median_destination_assistant_queue_ms="$(median_elapsed_ms "${DESTINATION_ASSISTANT_QUEUE_SAMPLES[@]}")"
-median_destination_work_ms="$(median_elapsed_ms "${DESTINATION_WORK_SAMPLES[@]}")"
+median_destination_today_ms="$(median_elapsed_ms "${DESTINATION_TODAY_SAMPLES[@]}")"
 record_elapsed_sample "destination-secretary" "$median_destination_secretary_ms" "$MAX_DESTINATION_SWITCH_MS"
 record_elapsed_sample "destination-schedule" "$median_destination_schedule_ms" "$MAX_DESTINATION_SWITCH_MS"
-record_elapsed_sample "destination-work" "$median_destination_work_ms" "$MAX_DESTINATION_SWITCH_MS"
+record_elapsed_sample "destination-today" "$median_destination_today_ms" "$MAX_DESTINATION_SWITCH_MS"
 record_elapsed_sample "destination-assistant-queue" "$median_destination_assistant_queue_ms" "$MAX_DESTINATION_SWITCH_MS"
 
 printf '\nStatus: passed\n' >>"$SUMMARY_FILE"

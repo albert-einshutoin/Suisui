@@ -1192,12 +1192,13 @@ write_appearance_preference() {
 write_app_preference() {
   local key="$1"
   local value="$2"
+  local type="${3:--string}"
 
   mkdir -p "$EVIDENCE_HOME/Library/Preferences"
   /usr/bin/env \
     HOME="$EVIDENCE_HOME" \
     CFFIXED_USER_HOME="$EVIDENCE_HOME" \
-    /usr/bin/defaults write "$BUNDLE_IDENTIFIER" "$key" -string "$value"
+    /usr/bin/defaults write "$BUNDLE_IDENTIFIER" "$key" "$type" "$value"
 }
 
 localized_evidence_day_label() {
@@ -1414,13 +1415,13 @@ persist_project_board_selection() {
       inbox_classification_actions_label="Inbox classification actions"
       ;;
     japanese)
-      inbox_label="インボックス"
+      inbox_label="受信箱"
       planned_label="予定"
       in_progress_label="進行中"
       medium_label="中"
       high_label="高"
       no_due_date_label="期限なし"
-      inbox_classification_actions_label="インボックス分類操作"
+      inbox_classification_actions_label="受信箱分類操作"
       ;;
   esac
 
@@ -1643,7 +1644,7 @@ capture_settings_overview() {
   SETTINGS_WINDOW_OVERRIDE=1
   SETTINGS_TAB_OVERRIDE="Overview"
   VOICE_COMMAND_WINDOW_OVERRIDE=""
-  prepare_named_evidence_window "" "Settings overview" "settings-status-overview=>|settings-overview-detail-rail=>"
+  prepare_named_evidence_window "" "Settings overview" "settings-status-overview=>"
 
   capture_visible_window "$appearance Settings overview" "$output_path" "" "settings-status-overview"
 }
@@ -1685,9 +1686,9 @@ capture_settings_ai() {
   SETTINGS_WINDOW_OVERRIDE=1
   SETTINGS_TAB_OVERRIDE="AI"
   VOICE_COMMAND_WINDOW_OVERRIDE=""
-  prepare_named_evidence_window "" "Settings AI" "settings-ai-readiness-rail=>"
+  prepare_named_evidence_window "" "Settings AI" "ai-provider-readiness-row=>"
 
-  capture_visible_window "$appearance Settings AI" "$output_path" "" "settings-ai-readiness-rail"
+  capture_visible_window "$appearance Settings AI" "$output_path" "" "ai-provider-readiness-row"
 }
 
 capture_settings_privacy() {
@@ -2144,7 +2145,7 @@ write_done_analytics_evidence_file() {
     printf -- '- Generated at: `%s`\n' "$generated_at"
     printf -- '- Source commit: `%s`\n' "$source_commit"
     printf -- '- Screen Recording preflight: `script/capture_ui_evidence.sh --doctor`\n'
-    printf -- '- Target markers: `done-workflow`, `done-completion-heatmap`, `done-productivity-insight`, `done-local-rule-insight`\n'
+    printf -- '- Target markers: `done-workflow`, `done-completion-heatmap`\n'
     printf '\n'
     printf '%s\n' '## Done Analytics'
     printf '\n'
@@ -2370,21 +2371,21 @@ case "$EVIDENCE_LOCALE" in
     TODAY_ROUTE_LABEL="Today"
     PROJECTS_ROUTE_LABEL="Projects"
     SCHEDULE_ROUTE_LABEL="Schedule"
-    DONE_ROUTE_LABEL="Done"
+    DONE_ROUTE_LABEL="Completed"
     VOICE_COMMAND_LABEL="Voice Quick Capture"
     VOICE_COMMAND_LISTENING_LABEL="Listening"
     INBOX_CLASSIFICATION_ACTIONS_LABEL="Inbox classification actions"
     INBOX_VOICE_TITLE="Create tomorrow's presentation materials"
     ;;
   japanese)
-    INBOX_ROUTE_LABEL="インボックス"
+    INBOX_ROUTE_LABEL="受信箱"
     TODAY_ROUTE_LABEL="今日"
     PROJECTS_ROUTE_LABEL="プロジェクト"
-    SCHEDULE_ROUTE_LABEL="予定"
+    SCHEDULE_ROUTE_LABEL="スケジュール"
     DONE_ROUTE_LABEL="完了"
     VOICE_COMMAND_LABEL="音声クイックキャプチャ"
     VOICE_COMMAND_LISTENING_LABEL="聞き取り中"
-    INBOX_CLASSIFICATION_ACTIONS_LABEL="インボックス分類操作"
+    INBOX_CLASSIFICATION_ACTIONS_LABEL="受信箱分類操作"
     INBOX_VOICE_TITLE="明日のプレゼン資料を作成する"
     ;;
 esac
@@ -2393,9 +2394,9 @@ esac
 # user-visible content. Seeded workflow captures additionally require stable
 # fixture text so a blank or wrong database cannot be accepted as evidence.
 INBOX_TARGET_MARKERS="inbox-workflow=>$INBOX_ROUTE_LABEL|inbox-action-panel=>$INBOX_ROUTE_LABEL"
-TODAY_TARGET_MARKERS="today-workflow=>$TODAY_ROUTE_LABEL|today-briefing-panel=>$TODAY_ROUTE_LABEL|today-assistant-rail=>$TODAY_ROUTE_LABEL"
+TODAY_TARGET_MARKERS="today-workflow=>$TODAY_ROUTE_LABEL|today-briefing-panel=>$TODAY_ROUTE_LABEL|today-plan-summary=>$TODAY_ROUTE_LABEL"
 P0_INBOX_TARGET_MARKERS="inbox-workflow=>$INBOX_ROUTE_LABEL|inbox-action-panel=>$INBOX_ROUTE_LABEL"
-P0_TODAY_TARGET_MARKERS="today-workflow=>$TODAY_ROUTE_LABEL|today-briefing-panel=>$TODAY_ROUTE_LABEL|today-assistant-rail=>$TODAY_ROUTE_LABEL"
+P0_TODAY_TARGET_MARKERS="today-workflow=>$TODAY_ROUTE_LABEL|today-briefing-panel=>$TODAY_ROUTE_LABEL|today-plan-summary=>$TODAY_ROUTE_LABEL"
 INBOX_VOICE_ROUTE_MARKERS="inbox-workflow=>$INBOX_ROUTE_LABEL"
 # The detail panel now exposes stable accessibility anchors for the voice
 # surface. Keep the visual harness independent of localized action copy so a
@@ -2403,13 +2404,13 @@ INBOX_VOICE_ROUTE_MARKERS="inbox-workflow=>$INBOX_ROUTE_LABEL"
 P0_INBOX_VOICE_TARGET_MARKERS="inbox-workflow=>$INBOX_ROUTE_LABEL|inbox-voice-intake-detail=>Voice intake detail for $INBOX_VOICE_TITLE|inbox-action-panel=>$INBOX_CLASSIFICATION_ACTIONS_LABEL"
 # Work navigation adapts to a closed Menu at compact widths; validate the
 # visible hub and localized Projects content instead of a hidden menu item.
-PROJECTS_TARGET_MARKERS="work-hub=>|projects-portfolio-overview=>$PROJECTS_ROUTE_LABEL"
+PROJECTS_TARGET_MARKERS="projects-portfolio-overview=>$PROJECTS_ROUTE_LABEL"
 SCHEDULE_TARGET_MARKERS="schedule-workflow=>$SCHEDULE_ROUTE_LABEL|schedule-mode-overview=>|schedule-mini-calendar=>"
 SCHEDULE_COCKPIT_TARGET_MARKERS="schedule-workflow=>$SCHEDULE_ROUTE_LABEL|schedule-mode-overview=>|schedule-mini-calendar=>"
 SCHEDULE_WORKLOAD_TARGET_MARKERS="schedule-workflow=>$SCHEDULE_ROUTE_LABEL|schedule-mode-workload=>|schedule-mini-calendar=>"
 SCHEDULE_WORKLOAD_DETAIL_MARKERS="schedule-workload-attention-banner=>|schedule-workload-day-detail=>"
 DONE_TARGET_MARKERS="done-workflow=>$DONE_ROUTE_LABEL"
-DONE_ANALYTICS_TARGET_MARKERS="done-workflow=>$DONE_ROUTE_LABEL|done-completion-heatmap=>|done-productivity-insight=>|done-local-rule-insight=>"
+DONE_ANALYTICS_TARGET_MARKERS="done-workflow=>$DONE_ROUTE_LABEL|done-completion-heatmap=>"
 VOICE_COMMAND_TARGET_MARKERS="voice-command-root=>$VOICE_COMMAND_LABEL"
 VOICE_COMMAND_LISTENING_TARGET_MARKERS="voice-command-listening-hero=>$VOICE_COMMAND_LISTENING_LABEL"
 VOICE_CONVERSATION_TARGET_MARKERS="voice-conversation-workspace=>"
@@ -2466,6 +2467,8 @@ if [[ "$SCHEDULE_WORKLOAD" == "1" ]]; then
 fi
 
 if [[ "$DONE_ANALYTICS" == "1" ]]; then
+  # The heatmap lives inside a disclosure that starts closed.
+  write_app_preference projectBoard.done.insightsExpanded true -bool
   capture_project_board_destination light done "$DONE_LIGHT_SCREENSHOT" "Done analytics" "$DONE_ANALYTICS_TARGET_MARKERS" "" "" "done-workflow"
   capture_project_board_destination dark done "$DONE_DARK_SCREENSHOT" "Done analytics" "$DONE_ANALYTICS_TARGET_MARKERS" "" "" "done-workflow"
 

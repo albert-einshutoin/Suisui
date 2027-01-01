@@ -493,33 +493,25 @@ route_text_for() {
     secretary:en) printf '%s' "Conversation" ;;
     secretary:ja) printf '%s' "会話" ;;
     inbox:en) printf '%s' "Inbox" ;;
-    inbox:ja) printf '%s' "インボックス" ;;
+    inbox:ja) printf '%s' "受信箱" ;;
     today:en) printf '%s' "Today" ;;
     today:ja) printf '%s' "今日" ;;
-    work:en) printf '%s' "Work" ;;
-    work:ja) printf '%s' "仕事" ;;
     projects:en) printf '%s' "Projects" ;;
     projects:ja) printf '%s' "プロジェクト" ;;
+    all-projects:en) printf '%s' "Projects" ;;
+    all-projects:ja) printf '%s' "プロジェクト" ;;
     review:en) printf '%s' "Review" ;;
     review:ja) printf '%s' "確認" ;;
     review-schedule:en) printf '%s' "Schedule" ;;
-    review-schedule:ja) printf '%s' "予定" ;;
+    review-schedule:ja) printf '%s' "スケジュール" ;;
     review-completed:en) printf '%s' "Completed" ;;
     review-completed:ja) printf '%s' "完了" ;;
     review-automation:en) printf '%s' "Automation Activity" ;;
     review-automation:ja) printf '%s' "自動化アクティビティ" ;;
     review-assistant-queue:en) printf '%s' "Pending Actions" ;;
-    review-assistant-queue:ja) printf '%s' "保留中のアクション" ;;
+    review-assistant-queue:ja) printf '%s' "確認待ち" ;;
     smart-list:en) printf '%s' "Due this week" ;;
     smart-list:ja) printf '%s' "今週締切" ;;
-    work-inbox:en) printf '%s' "Inbox" ;;
-    work-inbox:ja) printf '%s' "インボックス" ;;
-    work-projects:en) printf '%s' "Projects" ;;
-    work-projects:ja) printf '%s' "プロジェクト" ;;
-    work-completed:en) printf '%s' "Completed" ;;
-    work-completed:ja) printf '%s' "完了" ;;
-    work-pending-actions:en) printf '%s' "Pending Actions" ;;
-    work-pending-actions:ja) printf '%s' "保留中のアクション" ;;
     project:*|inspector:*) printf '%s' "fixture-project-1" ;;
     *) return 1 ;;
   esac
@@ -827,20 +819,18 @@ run_normal_routes() {
   local route_content_marker_value
   local keep_app_running
   local routes=(
-    # At the canonical 1024px smoke width NavigationSplitView may compact the
-    # outer primary sidebar. Work routes therefore prove their visible compact
-    # chooser; Secretary/Schedule prove the shared sidebar toggle plus content.
+    # At the canonical 1024px smoke width NavigationSplitView may collapse the
+    # sidebar, so every route proves the always-present sidebar toggle plus its content.
     # At this width Secretary exposes the conversation workspace rather than the wider Quick Capture header.
     "secretary|secretary|project-board-sidebar-toggle|voice-conversation-workspace"
     "review-schedule|schedule|project-board-sidebar-toggle|schedule-workflow"
-    "work|work|work-hub-compact-navigation|work-hub"
-    "today|today|work-hub-compact-navigation|today-workflow"
-    "work-inbox|inbox|work-hub-compact-navigation|inbox-workflow"
-    "work-projects|projects|work-hub-compact-navigation|projects-portfolio-overview"
-    "smart-list|smart-list-v1:cHJlc2V0LWR1ZS10aGlzLXdlZWs=|work-hub-compact-navigation|smart-list-workflow"
-    "work-completed|review:completed|work-hub-compact-navigation|done-workflow"
-    "review-assistant-queue|review:assistant-queue|work-hub-compact-navigation|assistant-queue-workflow"
-    "review-automation|review:automation|work-hub-compact-navigation|automation-activity-workflow"
+    "today|today|project-board-sidebar-toggle|today-workflow"
+    "inbox|inbox|project-board-sidebar-toggle|inbox-workflow"
+    "all-projects|projects|project-board-sidebar-toggle|projects-portfolio-overview"
+    "smart-list|smart-list-v1:cHJlc2V0LWR1ZS10aGlzLXdlZWs=|project-board-sidebar-toggle|smart-list-workflow"
+    "review-completed|review:completed|project-board-sidebar-toggle|done-workflow"
+    "review-assistant-queue|review:assistant-queue|project-board-sidebar-toggle|assistant-queue-workflow"
+    "review-automation|review:automation|project-board-sidebar-toggle|automation-activity-workflow"
   )
 
   for route_spec in "${routes[@]}"; do
@@ -858,7 +848,7 @@ run_normal_routes() {
   run_route \
     "project" \
     "project:$seed_project_id" \
-    "work-hub-compact-navigation" \
+    "project-board-sidebar-toggle" \
     "project-board-detail" \
     "$(route_text_for "project")"
 }
@@ -955,7 +945,7 @@ run_case() {
     # The empty fixture preserves the Today CPU/toolbar regression gate. The
     # seeded fixture covers the complete consolidated navigation matrix in en/ja.
     route_text="$(route_text_for "today")"
-    run_route "today" "today" "work-hub-compact-navigation" "today-workflow" "$route_text" || return 1
+    run_route "today" "today" "project-board-sidebar-toggle" "today-workflow" "$route_text" || return 1
   fi
 
   printf 'status=passed\nfixture=%s\nlocale=%s\nlanguage_preference=%s\n' "$fixture" "$locale_label" "$locale" >"$case_artifact_dir/summary.txt"

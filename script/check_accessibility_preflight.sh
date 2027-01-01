@@ -57,7 +57,11 @@ REQUIRED_RUNTIME_BUTTON_A11Y_MARKERS=(
 REQUIRED_RUNTIME_SCREEN_MARKERS=(
   "Secretary sidebar=>sidebar-destination-secretary"
   "Schedule sidebar=>sidebar-destination-schedule"
-  "Work sidebar=>sidebar-destination-work"
+  "Today sidebar=>sidebar-destination-today"
+  "Inbox sidebar=>sidebar-destination-inbox"
+  "Pending Actions sidebar=>sidebar-destination-pending-actions"
+  "Completed sidebar=>sidebar-destination-completed"
+  "Projects sidebar=>sidebar-destination-projects"
   "Settings sidebar=>sidebar-action-settings"
 )
 REQUIRED_RUNTIME_DESTRUCTIVE_CANCEL_MARKERS=(
@@ -117,19 +121,21 @@ REQUIRED_FUNCTIONAL_SURFACE_ANCHORS=(
   "project-board::.help(\"Archives the selected project after confirmation\")"
   "project-board::.help(\"Deletes the selected project after confirmation\")"
   "project-board::project-overview-task-open-"
-  "project-board::project-overview-add-task"
+  "project-board::project-overview-progress"
   "project-board::project-local-suggestion-open-task"
   "project-board::project-local-suggestion-review-action"
   "project-board::project-artifact-path"
   "project-board::project-artifact-track"
   "project-board::project-artifact-remove-"
   "project-board::sidebar-destination-"
+  "project-board::assistant-queue-open-activity"
   "project-board::inbox-quick-add-button"
   "project-board::workflow-task-row-"
   "project-board::workflow-task-completion-"
   "project-board::inbox-action-panel"
   "project-board::inbox-row-triage-summary-"
   "project-board::inbox-action-grid"
+  "project-board::inbox-action-move-to-project"
   "project-board::inbox-voice-intake-detail"
   "project-board::inbox-voice-transcript-preview"
   "project-board::inbox-voice-playback-toggle"
@@ -140,6 +146,8 @@ REQUIRED_FUNCTIONAL_SURFACE_ANCHORS=(
   "project-board::inbox-voice-memo-editor"
   "project-board::inbox-voice-memo-save"
   "project-board::today-plan-summary"
+  "project-board::today-primary-action"
+  "project-board::today-rail-actions-menu"
   "project-board::catch-up-workflow"
   "project-board::catch-up-missed-review-panel"
   "project-board::catch-up-missed-review-row-"
@@ -155,9 +163,8 @@ REQUIRED_FUNCTIONAL_SURFACE_ANCHORS=(
 )
 REQUIRED_SOURCE_OWNER_ASSERTIONS=(
   "Sources/SuisuiApp/SuisuiApp.swift::.keyboardShortcut(\",\", modifiers: [.command])"
-  "Sources/SuisuiApp/SuisuiApp.swift::.keyboardShortcut(\"1\", modifiers: [.command])"
-  "Sources/SuisuiApp/SuisuiApp.swift::.keyboardShortcut(\"2\", modifiers: [.command])"
-  "Sources/SuisuiApp/SuisuiApp.swift::.keyboardShortcut(\"3\", modifiers: [.command])"
+  # Command-1 through Command-7 are generated from the sidebar order, so the source has one line.
+  "Sources/SuisuiApp/SuisuiApp.swift::.keyboardShortcut(KeyEquivalent(Character(\"\\(index + 1)\")), modifiers: [.command])"
   "Sources/SuisuiApp/Views/MenuBarPanel.swift::.keyboardShortcut(.return, modifiers: [.command])"
 )
 
@@ -252,7 +259,8 @@ trap cleanup_launched_app EXIT INT TERM
 
 project_board_surface_source_files() {
   find "$ROOT_DIR/Sources/SuisuiApp/Views" -type f \
-    \( -name 'ProjectBoard*.swift' -o -name 'ProjectWorkflow*.swift' -o -name 'TaskInspector*.swift' \) \
+    \( -name 'ProjectBoard*.swift' -o -name 'ProjectWorkflow*.swift' -o -name 'TaskInspector*.swift' \
+       -o -name 'Today*.swift' \) \
     -print | LC_ALL=C sort
 }
 

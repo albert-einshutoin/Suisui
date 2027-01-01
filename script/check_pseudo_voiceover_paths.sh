@@ -73,19 +73,16 @@ REQUIRED_MARKERS=(
   "today-primary-action"
   "today-command-capture-field"
   "today-secondary-actions-menu"
-  "today-flow-strip"
-  "today-assistant-rail"
-  "today-rail-next-action"
+  "today-plan-summary"
   "today-rail-task-detail"
   "today-rail-actions-menu"
-  "work-hub"
-  "work-hub-navigation"
-  "work-destination-today"
-  "work-destination-inbox"
-  "work-destination-projects"
-  "work-destination-completed"
-  "work-destination-smart-list"
-  "work-destination-pending-actions"
+  "sidebar-destination-secretary"
+  "sidebar-destination-today"
+  "sidebar-destination-inbox"
+  "sidebar-destination-schedule"
+  "sidebar-destination-pending-actions"
+  "sidebar-destination-completed"
+  "sidebar-destination-projects"
   "inbox-selected-context"
   "inbox-action-grid"
   "assistant-queue-workflow"
@@ -99,43 +96,50 @@ REQUIRED_MARKERS=(
   "assistant-queue-edit-cancel"
 )
 
-TODAY_UI_ACCESSIBILITY_IDENTIFIERS=(
-  "today-workflow"
-  "today-briefing-panel"
-  "today-focus-recommendation"
-  "today-primary-action"
-  "today-command-capture-field"
-  "today-secondary-actions-menu"
-  "today-flow-strip"
-  "today-assistant-rail"
-  "today-rail-next-action"
-  "today-rail-task-detail"
-  "today-rail-actions-menu"
+TODAY_WORKFLOW_MARKERS=(
+  '.accessibilityIdentifier("today-workflow")'
+)
+
+TODAY_DASHBOARD_MARKERS=(
+  '.accessibilityIdentifier("today-briefing-panel")'
+)
+
+TODAY_NEXT_ACTION_MARKERS=(
+  '.accessibilityIdentifier("today-plan-summary")'
+  '.accessibilityIdentifier("today-focus-recommendation")'
+  '.accessibilityIdentifier("today-primary-action")'
+  '.accessibilityIdentifier("today-rail-task-detail")'
+  '.accessibilityIdentifier("today-rail-actions-menu")'
+)
+
+TODAY_CAPTURE_MARKERS=(
+  '.accessibilityIdentifier("today-command-capture-field")'
+  '.accessibilityIdentifier("today-secondary-actions-menu")'
 )
 
 SIDEBAR_ACCESSIBILITY_MARKERS=(
   '.accessibilityIdentifier(accessibilityIdentifier(for: item.id))'
   'case .secretary: "sidebar-destination-secretary"'
+  'case .today: "sidebar-destination-today"'
+  'case .inbox: "sidebar-destination-inbox"'
   'case .schedule: "sidebar-destination-schedule"'
-  'case .work: "sidebar-destination-work"'
+  'case .pendingActions: "sidebar-destination-pending-actions"'
+  'case .completed: "sidebar-destination-completed"'
+  'case .projects: "sidebar-destination-projects"'
 )
 
 TODAY_WORKFLOW_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectWorkflowTodayView.swift"
+TODAY_DASHBOARD_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/TodayDashboardView.swift"
+TODAY_NEXT_ACTION_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/TodayNextActionCard.swift"
+TODAY_CAPTURE_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/TodayCaptureBar.swift"
 SIDEBAR_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift"
 SIDEBAR_DESTINATION_SOURCE="$ROOT_DIR/Sources/SuisuiCore/App/ProjectBoardSelectionPersistence.swift"
 INBOX_WORKFLOW_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectWorkflowInboxView.swift"
 ASSISTANT_QUEUE_WORKFLOW_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectWorkflowAssistantQueueView.swift"
-WORK_HUB_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift"
 
 INBOX_APPROVAL_FLOW_MARKERS=(
   '.accessibilityIdentifier("inbox-selected-context")'
   '.accessibilityIdentifier("inbox-action-grid")'
-)
-
-WORK_HUB_APPROVAL_FLOW_MARKERS=(
-  '.accessibilityIdentifier("work-hub")'
-  '.accessibilityIdentifier("work-hub-navigation")'
-  '.accessibilityIdentifier(workAccessibilityIdentifier(for: destination))'
 )
 
 ASSISTANT_QUEUE_APPROVAL_FLOW_MARKERS=(
@@ -159,7 +163,6 @@ SOURCES=(
   "$SIDEBAR_SOURCE"
   "$INBOX_WORKFLOW_SOURCE"
   "$ASSISTANT_QUEUE_WORKFLOW_SOURCE"
-  "$WORK_HUB_SOURCE"
   "$ROOT_DIR/docs/quality/accessibility-focus-paths.md"
 )
 
@@ -206,12 +209,6 @@ if ! check_source_markers \
   missing=$((missing + 1))
 fi
 if ! check_source_markers \
-  "$WORK_HUB_SOURCE" \
-  "ProjectBoardWorkHubView.swift" \
-  "${WORK_HUB_APPROVAL_FLOW_MARKERS[@]}"; then
-  missing=$((missing + 1))
-fi
-if ! check_source_markers \
   "$ASSISTANT_QUEUE_WORKFLOW_SOURCE" \
   "ProjectWorkflowAssistantQueueView.swift" \
   "${ASSISTANT_QUEUE_APPROVAL_FLOW_MARKERS[@]}"; then
@@ -255,16 +252,29 @@ if [[ -f "$SIDEBAR_SOURCE" ]]; then
   fi
 fi
 
-if [[ ! -f "$TODAY_WORKFLOW_SOURCE" ]]; then
-  echo "BLOCKER: Today workflow source is missing: $TODAY_WORKFLOW_SOURCE" >&2
+if ! check_source_markers \
+  "$TODAY_WORKFLOW_SOURCE" \
+  "ProjectWorkflowTodayView.swift" \
+  "${TODAY_WORKFLOW_MARKERS[@]}"; then
   missing=$((missing + 1))
-else
-  for identifier in "${TODAY_UI_ACCESSIBILITY_IDENTIFIERS[@]}"; do
-    if ! grep -F ".accessibilityIdentifier(\"$identifier\")" "$TODAY_WORKFLOW_SOURCE" >/dev/null; then
-      echo "BLOCKER: Today UI accessibilityIdentifier missing from ProjectWorkflowTodayView.swift: $identifier" >&2
-      missing=$((missing + 1))
-    fi
-  done
+fi
+if ! check_source_markers \
+  "$TODAY_DASHBOARD_SOURCE" \
+  "TodayDashboardView.swift" \
+  "${TODAY_DASHBOARD_MARKERS[@]}"; then
+  missing=$((missing + 1))
+fi
+if ! check_source_markers \
+  "$TODAY_NEXT_ACTION_SOURCE" \
+  "TodayNextActionCard.swift" \
+  "${TODAY_NEXT_ACTION_MARKERS[@]}"; then
+  missing=$((missing + 1))
+fi
+if ! check_source_markers \
+  "$TODAY_CAPTURE_SOURCE" \
+  "TodayCaptureBar.swift" \
+  "${TODAY_CAPTURE_MARKERS[@]}"; then
+  missing=$((missing + 1))
 fi
 
 if ! check_source_markers \
