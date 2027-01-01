@@ -406,3 +406,171 @@ extension MeetingExtraction {
         return iso
     }
 }
+
+// Local, single-source review. The host binds the current revision and required
+// pages independently before comparing documents. This is not a v1 wire operation.
+extension MeetingExtraction {
+    static func measures(_ input: Input) throws -> [String: String] {
+        var values = [String: String]()
+        for (field, reading) in try measureReadings(input) {
+            // A dictionary cannot report conflicting or unreadable evidence as a separate state.
+            if let reason = reading.reason, reason != .missing { throw ProductFailure.invalid }
+            values[field] = reading.value
+        }
+        return values
+    }
+
+    private typealias Cell = Substring.UnicodeScalarView
+
+    private enum Measure: String, CaseIterable {
+        case amount, quantity
+
+        init?(label: String) {
+            switch label {
+            case "Amount", "金額": self = .amount
+            case "Quantity", "数量": self = .quantity
+            default: return nil
+            }
+        }
+
+        func accepts(header: String) -> Bool {
+            switch self {
+            case .amount: header == "Currency" || header == "通貨"
+            case .quantity: header == "Unit" || header == "単位"
+            }
+        }
+
+        func canonical(_ literal: Cell, _ unit: Cell) -> String? {
+            guard literal.count <= 32, (1...3).contains(unit.count) else { return nil }
+            let symbol = String(unit)
+            switch self {
+            case .amount: guard ["JPY", "円", "USD", "EUR"].contains(symbol) else { return nil }
+            case .quantity: guard ["g", "kg", "m", "cm", "個", "pcs"].contains(symbol) else { return nil }
+            }
+            // Exact decimal text. No rounding, scale inference or exchange rates.
+            let parts = String(literal).split(separator: ".", omittingEmptySubsequences: false)
+            guard (1...2).contains(parts.count) else { return nil }
+            let groups = parts[0].split(separator: ",", omittingEmptySubsequences: false)
+            guard groups.count == 1 || ((1...3).contains(groups[0].count) && groups.dropFirst().allSatisfy({ $0.count == 3 }))
+            else { return nil }
+            let whole = groups.joined()
+            var fraction = parts.count == 2 ? String(parts[1]) : ""
+            guard (1...18).contains(whole.count), whole.count == 1 || whole.first != "0",
+                  parts.count == 1 || (1...6).contains(fraction.count),
+                  (whole + fraction).utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+            while fraction.last == "0" { fraction.removeLast() }
+            return whole + (fraction.isEmpty ? "" : "." + fraction) + " " + (symbol == "円" ? "JPY" : symbol)
+        }
+    }
+
+    struct MeasureReading {
+        private var first: String?
+        private var spans = [ReviewEvidence]()
+        private var invalid: ReviewEvidence?
+
+        fileprivate mutating func add(_ value: String?, location: @autoclosure () -> ReviewEvidence) {
+            guard spans.count < 2 else { return }
+            guard let value else {
+                if invalid == nil { invalid = location() }
+                return
+            }
+            if first == value { return }
+            if first == nil { first = value }
+            spans.append(location())
+        }
+
+        var reason: ReviewItem.Reason? {
+            if spans.count == 2 { return .conflict }
+            if invalid != nil { return .unreadable }
+            return first == nil ? .missing : nil
+        }
+
+        var value: String? { reason == nil ? first : nil }
+        var withheld: String? { reason == .unreadable ? first : nil }
+        var evidence: [ReviewEvidence] {
+            if let invalid, reason == .unreadable { return [invalid] + spans }
+            return spans
+        }
+    }
+
+    /// Each page owns its table. Only adjacent, explicitly labelled value/unit pairs are supported.
+    static func measureReadings(_ input: Input) throws -> [(field: String, reading: MeasureReading)] {
+        try validateInput(input)
+        guard !input.pages.isEmpty else { throw ProductFailure.denied }
+        _ = try ProductWire.encode(input)
+        let space = CharacterSet.whitespaces.contains
+        var readings = [Measure: MeasureReading]()
+        for page in input.pages.sorted(by: { $0.page < $1.page }) {
+            let text = page.text.unicodeScalars
+            func span(_ first: Cell, through last: Cell) -> ReviewEvidence {
+                ReviewEvidence(page, text[first.startIndex..<last.endIndex])
+            }
+            func adjacent(_ previous: Cell, _ line: Cell) -> Bool {
+                let gap = text[previous.endIndex..<line.startIndex]
+                return gap.count == 1 || gap.elementsEqual("\r\n".unicodeScalars)
+            }
+            func unreadable(_ keys: [Measure], at line: Cell) {
+                for key in keys { readings[key, default: MeasureReading()].add(nil, location: .init(page, line)) }
+            }
+            var table: (keys: [Measure], header: Cell, last: Cell, empty: Bool)?
+            func closeTable() {
+                if let table, table.empty { unreadable(table.keys, at: table.header) }
+                table = nil
+            }
+            for line in text.split(whereSeparator: CharacterSet.newlines.contains) {
+                if let colon = line.firstIndex(where: { $0 == ":" || $0 == "：" }),
+                   let key = Measure(label: String(trimmed(line[..<colon]))) {
+                    closeTable()
+                    let cells = line[line.index(after: colon)...].split(maxSplits: 2, whereSeparator: space)
+                    if cells.count == 2 {
+                        readings[key, default: MeasureReading()].add(key.canonical(cells[0], cells[1]),
+                                                                    location: span(cells[0], through: cells[1]))
+                    } else {
+                        unreadable([key], at: line)
+                    }
+                    continue
+                }
+                guard line.contains("\t") else {
+                    // A number immediately below a row may have lost its unit column.
+                    // Keep the broken row as evidence and do not carry its header past the break.
+                    if let previous = table, !previous.empty, adjacent(previous.last, line),
+                       let first = line.drop(while: { space($0) || "+-−.,".unicodeScalars.contains($0) }).first,
+                       CharacterSet.decimalDigits.contains(first) {
+                        unreadable(previous.keys, at: line)
+                    }
+                    closeTable()
+                    continue
+                }
+                // Check all labels even when the table is too wide to accept.
+                let cells = line.split(separator: "\t", omittingEmptySubsequences: false).map(trimmed)
+                let keys = cells.compactMap { Measure(label: String($0)) }
+                if !keys.isEmpty, cells.count == keys.count * 2, Set(keys).count == keys.count,
+                   keys.enumerated().allSatisfy({ i, key in
+                       Measure(label: String(cells[2*i])) == key && key.accepts(header: String(cells[2*i+1]))
+                   }) {
+                    closeTable()
+                    table = (keys, line, line, true)
+                    continue
+                }
+                // A malformed cell can itself be a label. Keep reading other established pairs.
+                unreadable(keys, at: line)
+                if let previous = table {
+                    guard cells.count == previous.keys.count * 2, adjacent(previous.last, line) else {
+                        unreadable(previous.keys, at: line)
+                        table = nil
+                        continue
+                    }
+                    for (i, key) in previous.keys.enumerated() {
+                        let number = cells[2*i], unit = cells[2*i+1]
+                        let value = key.canonical(number, unit)
+                        readings[key, default: MeasureReading()].add(value, location:
+                            value == nil ? .init(page, line) : span(number, through: unit))
+                    }
+                    table = (previous.keys, previous.header, line, false)
+                }
+            }
+            closeTable()
+        }
+        return Measure.allCases.map { ($0.rawValue, readings[$0, default: MeasureReading()]) }
+    }
+}

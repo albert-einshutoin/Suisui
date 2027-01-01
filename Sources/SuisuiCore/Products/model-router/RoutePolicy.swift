@@ -206,4 +206,21 @@ enum RoutePolicy: ProductKernel {
                             dominatedBy: better?.id)
         }
     }
+
+    // The host supplies only verified deterministic handlers for this task.
+    // Keep every row for duplicate detection and ordered exclusion reporting.
+    static func deterministic(_ input: Input, registered: [String]) throws -> Output {
+        try validateInput(input)
+        try ProductWire.bound(registered.count <= 64)
+        try ProductWire.require(registered.allSatisfy(ProductWire.identifier))
+        let ids = Set(registered)
+        try ProductWire.require(ids.count == registered.count)
+
+        var scoped = input
+        scoped.zone = "local_only"
+        for index in scoped.candidates.indices where !ids.contains(scoped.candidates[index].id) {
+            scoped.candidates[index].eligible = false
+        }
+        return try evaluate(scoped)
+    }
 }

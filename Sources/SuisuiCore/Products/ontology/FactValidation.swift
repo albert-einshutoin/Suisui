@@ -278,6 +278,17 @@ struct SenseLintReviewCore: Sendable {
 
 // Local host records only. The vocabulary, provenance and observation times are not model output.
 extension SenseLintReviewCore {
+    /// The host pins the requested target before observation. Each pair identifies one verified
+    /// row and its original source, never a delivery ID or an unreviewed extraction.
+    static func sameTarget(expected: String, observed: [String], origins: [String], minimum: Int) throws -> Bool {
+        try ProductWire.bound(observed.count <= 128 && origins.count <= 128)
+        try ProductWire.require(observed.count == origins.count && (1...128).contains(minimum))
+        // Validate every ID before an early mismatch or a Set can hide malformed input.
+        try ProductWire.require(ProductWire.identifier(expected) && observed.allSatisfy(ProductWire.identifier)
+            && origins.allSatisfy(ProductWire.identifier))
+        return observed.allSatisfy { $0 == expected } && Set(origins).count >= minimum
+    }
+
     struct Vocabulary: Codable, Sendable {
         struct Rule: Codable, Equatable, Sendable {
             let relation, targetType: String

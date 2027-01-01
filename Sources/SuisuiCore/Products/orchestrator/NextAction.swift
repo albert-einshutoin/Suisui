@@ -34,6 +34,33 @@ enum NextAction: ProductKernel {
         try ProductWire.require(output.intent == expected.intent && output.reason == expected.reason)
     }
 
+    /// The host binds condition IDs and evidence to one job, revision and snapshot.
+    /// A single confirmed receipt can finish v1, but cannot prove a multi-condition job.
+    static func review(_ input: Input, required: [String], verified: [String],
+                       conflicting: Bool) throws -> Output {
+        try validateInput(input)
+        if input.pendingOperation != nil || input.cancelled { return try evaluate(input) }
+
+        try ProductWire.bound(required.count <= 128 && verified.count <= 128)
+        try ProductWire.require(!required.isEmpty && required.allSatisfy(ProductWire.identifier)
+            && verified.allSatisfy(ProductWire.identifier))
+        let conditions = Set(required)
+        let proofs = Set(verified)
+        try ProductWire.require(conditions.count == required.count && proofs.count == verified.count)
+        guard proofs.isSubset(of: conditions) else { throw ProductFailure.denied }
+
+        var claim = input
+        // A documented mismatch may explain a failed condition. Present it before asking,
+        // without manufacturing a candidate or carrying a decision into a later call.
+        let difference = conflicting && input.hasCandidate
+        if input.evidenceRefs.isEmpty || (!difference && proofs != conditions) {
+            claim.coverage = "unknown"
+        }
+        claim.fulfilled = input.fulfilled && !conflicting && claim.coverage == "complete"
+        if difference { claim.needsChoice = false }
+        return try evaluate(claim)
+    }
+
     /// One host-owned plan. Each bit names a node in this generation's topological order.
     /// Affected nodes require revalidation. They carry no authority to act.
     struct ImpactIndex: Sendable {

@@ -52,6 +52,21 @@ enum RunEvaluation: ProductKernel {
         // The bounded input determines every output field, including ordered evidence.
         try ProductWire.require(output == evaluate(input))
     }
+
+    /// The host binds condition IDs to one work item and revision before each call.
+    /// A false result never authorizes a retry.
+    static func completed(_ input: Input, required: [String], verified: [String], conflict: Bool) throws -> Bool {
+        try input.validate()
+        try ProductWire.bound(required.count <= 128 && verified.count <= 128)
+        try ProductWire.require(!required.isEmpty && required.allSatisfy(ProductWire.identifier)
+                                && verified.allSatisfy(ProductWire.identifier))
+        let plan = Set(required)
+        let confirmed = Set(verified)
+        try ProductWire.require(plan.count == required.count && confirmed.isSubset(of: plan))
+        // Always check the records, even when a missing condition or conflict prevents completion.
+        let audit = try evaluate(input)
+        return audit.verdict == "pass" && !conflict && confirmed == plan
+    }
 }
 
 /// Scores one frozen set of required checks. Does not authorize execution or change score/v1.

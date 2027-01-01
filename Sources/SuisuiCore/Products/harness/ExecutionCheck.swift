@@ -31,6 +31,23 @@ enum ExecutionCheck: ProductKernel {
         guard output == (try evaluate(input)) else { throw ProductFailure.denied }
     }
 
+    /// The host binds both sets to one work item and revision before calling.
+    /// Business evidence can restrict authority, never supply it or settle a prior attempt.
+    static func review(_ input: Input, required: [String], verified: [String], conflict: Bool) throws -> Output {
+        try validateInput(input)
+        try ProductWire.bound(required.count <= 128 && verified.count <= 128)
+        try ProductWire.require(!required.isEmpty && required.allSatisfy(ProductWire.identifier)
+                                && verified.allSatisfy(ProductWire.identifier))
+        let conditions = Set(required)
+        let evidence = Set(verified)
+        try ProductWire.require(conditions.count == required.count && evidence.count == verified.count)
+        guard evidence.isSubset(of: conditions) else { throw ProductFailure.denied }
+
+        var restricted = input
+        restricted.allowed = input.allowed && !conflict && evidence == conditions
+        return try evaluate(restricted)
+    }
+
     /// Host-normalized identity. A new delivery, approval or policy cannot erase an effect.
     struct EffectKey: Hashable, Sendable {
         let scopeRef, workId, causeRef, effectRef, targetRef, targetRevision: String

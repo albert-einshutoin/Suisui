@@ -102,6 +102,19 @@ enum ResumePolicy: ProductKernel {
         return .unknown
     }
 
+    /// The host binds owner, reason and due to the work revision and original operation.
+    /// Only the deadline projects onto v1. A redelivery cannot revise the saved timer.
+    static func exception(_ input: Input, owner: String, reason: String, due: String) throws -> Output {
+        try input.validate()
+        try ProductWire.require(ProductWire.identifier(owner) && ProductWire.identifier(reason) &&
+                                ProductWire.utc(due))
+        var bound = input
+        if !input.event.consumed && input.snapshot.state == "waiting" {
+            bound.snapshot.wakeAt = due
+        }
+        return try evaluate(bound)
+    }
+
     /// A relative delay for a transiently failed, read-only reconciliation.
     /// The host supplies a recorded nonnegative sample and a monotonic time budget.
     /// A nil result leaves the operation unresolved. No retry is dispatched here.

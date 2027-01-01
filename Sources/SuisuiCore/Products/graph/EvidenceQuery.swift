@@ -15,6 +15,20 @@ enum EvidenceQuery: ProductKernel {
         try walk(input, index: visibleIndex(input), edges: input.edges)
     }
 
+    // The host fixes the required IDs before projecting the currently authorized graph.
+    // A negative result does not distinguish missing, hidden or incomplete evidence.
+    static func covers(_ input: Input, required: [String]) throws -> Bool {
+        try validateInput(input)
+        try ProductWire.bound(required.count <= 1024)
+        try ProductWire.require(!required.isEmpty && required.allSatisfy(ProductWire.identifier))
+        let targets = Set(required)
+        try ProductWire.require(targets.count == required.count)
+
+        let output = try evaluate(input)
+        try output.validate()
+        return output.coverage == "complete" && targets.isSubset(of: output.bindings.map(\.targetId))
+    }
+
     // A single host-authorized snapshot. Only observation time may vary within this call.
     static func evaluatePair(_ input: Input, knownAt second: String) throws -> (Output, Output) {
         try pair(input, validAt: input.validAt, knownAt: second)
