@@ -1,5 +1,7 @@
 # NemuOki 設計書（Loop）
 
+**2027-01-02・[IBM資料と工程評価](../process-evaluation.md)（P0・P1）**　観測の残手数を再開後も引き継ぐ。終状態が同じでも途中で消費を巻き戻した履歴を拒否。停滞時も結果不明の操作を再送しない。 [NemuOkiの設計](https://github.com/albert-einshutoin/NemuOki/blob/6cf9e07826eb1903d219508414b4bbb4e102fd6a/docs/design.md)
+
 **2027-01-02・[成果物評価](../deliverable-evaluation.md)**　進捗を示す根拠と操作の照合を分ける。周期だけを基準にすると7例中2例を誤停止候補にした。 [NemuOkiの記録](https://github.com/albert-einshutoin/NemuOki/blob/0e83e1af6b491e50a4117522ead30de9935aba74/docs/design.md)
 
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　最後の有効な活動、通知履歴、期限と上限から再通知の要否を判定する。消費済みの起床を再利用せず、結果不明なら元の操作を照会する。

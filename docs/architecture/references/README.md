@@ -1,5 +1,7 @@
 # Suisui の8プロダクト別参考資料
 
+[IBM関連の動画・論文・運用資料](ibm.md)と[10業種330件の検証](../products/process-evaluation.md)を参照。工程・権限・成果物を分け、読取完了と正しい保留を区別する。
+
 [Harvey LAB、Stirrupと手順改善の研究](../products/deliverable-evaluation.md)に、6資料と2つの公開実装、8製品の採否、比較条件、再検討条件をまとめた。
 
 [CookoutとSkills PR #1622](../products/cookout-decisions.md)で、試行中のレビュー案と実際の判断記録を区別し、製品別の採否・比較結果を掲載した。

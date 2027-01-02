@@ -1,5 +1,7 @@
 # Agents 開発ロードマップ
 
+**2027-01-02・[IBM資料と工程評価](../process-evaluation.md)（P0〜P2）**　許可外15経路と処理先・版違い2経路で呼出し0回。会議と金額の2順序を比較。常時両方を呼ぶ利益は未確認。本文を技能選択後にだけ渡す。会議と金額の併用は別々の必要性と許可がある場合に限定。精度・取得量・費用の実測前に自動併用しない。 [単体の計画](https://github.com/albert-einshutoin/Mochiwaza/blob/74b9fde7b32d4fe3f8fd2f731f72a9d2e0b5bbac/docs/roadmap.md)
+
 **2027-01-02・[成果物評価](../deliverable-evaluation.md)**　案件の混入・同値の別位置・断片の結合を回帰試験に残す。出典を独立に確認できない場合は成果物の根拠にしない。 [Mochiwazaの記録](https://github.com/albert-einshutoin/Mochiwaza/blob/9f55595301dd6d40b189d0e70021f0a4f0d1ce2f/docs/roadmap.md)
 
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　未使用の担当指定書で誤引継ぎと保留を数える。通知・割当ての実行は含めない。

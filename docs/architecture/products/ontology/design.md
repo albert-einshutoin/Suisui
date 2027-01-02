@@ -1,5 +1,7 @@
 # SenseLint 設計書（Ontology）
 
+**2027-01-02・[IBM資料と工程評価](../process-evaluation.md)（P0・P1）**　固定済みの語彙・型・必須条件と根拠を検査。値が同じでもAI生成・抽出・転載を独立した原本に数えず、矛盾と証拠不足を分ける。 [SenseLintの設計](https://github.com/albert-einshutoin/SenseLint/blob/690ec236a14bc55860ed88586ff05471bcc8af4c/docs/design.md)
+
 **2027-01-02・[成果物評価](../deliverable-evaluation.md)**　必須行の存在だけでは推測・矛盾・出典交換・別案件・撤回を判別できない。既存の確定条件が5例すべてを阻止した。 [SenseLintの記録](https://github.com/albert-einshutoin/SenseLint/blob/288e0d94b318f57ffdfe0c930bfaf9fa3929d457/docs/design.md)
 
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　原本の対象・論点・値・根拠と現在の前提版、有効期間を照合する。既読や推測を明示回答に昇格させない。

@@ -458,6 +458,23 @@ extension NextAction.Replan {
         fileprivate let parents: [UInt32]
         fileprivate let impact: NextAction.ImpactIndex
 
+        /// Check the host's complete, ordered record of finished steps against this procedure.
+        /// This checks completion order only, not authorization, start order or record completeness.
+        func acceptsCompletionOrder(_ completed: [String]) throws -> Bool {
+            try ProductWire.bound(completed.count <= steps.count)
+            try ProductWire.require(completed.allSatisfy(ProductWire.identifier)
+                && Set(completed).count == completed.count)
+            let positions = Dictionary(uniqueKeysWithValues: steps.enumerated().map { ($0.element.ref, $0.offset) })
+            guard completed.allSatisfy({ positions[$0] != nil }) else { throw ProductFailure.denied }
+            var seen: UInt32 = 0
+            for ref in completed {
+                guard let index = positions[ref] else { throw ProductFailure.denied }
+                if parents[index] & seen != parents[index] { return false }
+                seen |= UInt32(1) << index
+            }
+            return true
+        }
+
         init(revision: String, entry: String, goal: String, steps: [Step], hierarchy: Task? = nil) throws {
             try ProductWire.require([revision, entry, goal].allSatisfy(ProductWire.identifier) && !steps.isEmpty)
             try ProductWire.bound(steps.count <= 32)

@@ -12,6 +12,11 @@ struct MeetingReview: Sendable {
     var ontology = ProductPort<FactValidation>()
     var router = ProductPort<RoutePolicy>()
     var agents = ProductPort<MeetingExtraction>()
+    // The host allows only the existing local meeting fields. A provider update must not widen this list.
+    var meetingGrants: [MeetingExtraction.ReviewSkill: MeetingExtraction.ReviewGrant] = [
+        .meeting: .init(providerID: "local-extractor", providerVersion: "agents/extract_meeting/v1",
+                        fields: ["title", "meetingDate", "revision"])
+    ]
     var orchestrator = ProductPort<NextAction>()
     var harness = ProductPort<ExecutionCheck>()
     var evaluation = ProductPort<RunEvaluation>()
@@ -346,8 +351,15 @@ struct MeetingReview: Sendable {
             throw ProductFailure.stale
         }
         let input = MeetingExtraction.Input(sourceRef: id, pageBudget: 1, pages: [.init(page: 1, text: selection.summary)])
-        let extracted = try agents.extractSelected(input, context: context, sourceRef: current.documentId,
-                                                   requiredPages: [1: current.summary])
+        guard agents.location == .local else { throw ProductFailure.denied }
+        let approved = ProductContext(requestId: context.requestId, scopeRef: selection.scopeRef,
+                                      workId: selection.workId, revision: selection.revision)
+        let extracted = try MeetingExtraction.withApprovedReviewSkill(input, context: context,
+            approvedContext: approved, sourceRef: current.documentId, requiredPages: [1: current.summary],
+            skill: .meeting, providerID: provider.id, providerVersion: MeetingExtraction.schema,
+            fields: MeetingExtraction.ReviewSkill.meeting.fields, grants: meetingGrants) {
+                try agents.call($0, context: context)
+            }
         guard extracted.sourceRef == id else { throw ProductFailure.denied }
         for field in extracted.fields {
             if field.field == "meetingDate" && field.value != target.date { throw ProductFailure.stale }

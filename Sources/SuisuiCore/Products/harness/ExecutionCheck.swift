@@ -186,6 +186,17 @@ enum ExecutionCheck: ProductKernel {
         let approved: WriteIntent
     }
 
+    /// Independently observed host policy for one active workflow stage.
+    struct StagePolicy: Sendable {
+        let scopeRef, workId, revision, observedAt, policyRef, stageRef, principalRef, endpointRef: String
+        let allowed, writes: Bool
+    }
+
+    enum StageAction: Sendable {
+        case tool(Capability?)
+        case write(WriteGrant?, WriteIntent?)
+    }
+
     struct Reservation: Sendable {
         let requestId, revision, attemptRef, expiresAt: String
         let capability: Capability
@@ -262,6 +273,46 @@ enum ExecutionCheck: ProductKernel {
             guard let approval else { return }
             try approval.validate()
             guard approval.operationRef == operationRef else { throw ProductFailure.denied }
+        }
+
+        /// The host owns the stage, policy lookup, reservations and external operation.
+        func inspectStep(_ original: Input, context: ProductContext, history: EffectHistory, command: Command,
+                         action: StageAction, stage: String, policy: StagePolicy,
+                         required: [String], verified: [String], conflict: Bool,
+                         at checkpoint: Checkpoint = .dryRun)
+            throws -> (outcome: Inspection, pending: [EffectHistory.Entry]) {
+            let business = try ExecutionCheck.review(original, context: context, ledger: self, effect: command.effect,
+                                                     history: history, required: required, verified: verified,
+                                                     conflict: conflict)
+            guard business.output.decision == "allow" else { return (.stopped(business.output), business.pending) }
+            let result: (outcome: Inspection, pending: [EffectHistory.Entry])
+            let writes: Bool
+            switch action {
+            case .tool(let capability):
+                writes = false
+                result = try inspect(original, context: context, history: history, command: command,
+                                     capability: capability, at: checkpoint)
+            case let .write(grant, current):
+                writes = true
+                result = try inspectWrite(original, context: context, history: history, command: command,
+                                          grant: grant, current: current, at: checkpoint)
+            }
+            if case .stopped = result.outcome { return result }
+            try ProductWire.require([stage, policy.scopeRef, policy.workId, policy.revision, policy.policyRef,
+                                     policy.stageRef, policy.principalRef, policy.endpointRef]
+                .allSatisfy(ProductWire.identifier) && ProductWire.utc(policy.observedAt))
+            guard policy.scopeRef == context.scopeRef, policy.workId == context.workId, policy.stageRef == stage,
+                  policy.principalRef == command.principalRef, policy.endpointRef == command.endpointRef,
+                  policy.writes == writes else {
+                throw ProductFailure.denied
+            }
+            guard policy.revision == context.revision, policy.policyRef == original.policyRef,
+                  policy.observedAt == original.now else { throw ProductFailure.stale }
+            guard policy.allowed else {
+                return (.stopped(Output(decision: "deny", reason: "prohibited", operationRef: original.operationRef)),
+                        result.pending)
+            }
+            return result
         }
 
         /// Source-only artifact preflight. The host must independently bind the intent at approval.

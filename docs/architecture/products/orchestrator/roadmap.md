@@ -1,5 +1,7 @@
 # Orchestrator 開発ロードマップ
 
+**2027-01-02・[IBM資料と工程評価](../process-evaluation.md)（P0〜P2）**　4経路を同条件で検証。独立読取の2枠分割で仮時間13→11。許可された能力と既知の手順に限定し、最短見積だけで委任しない。手順を組み直す場合、同一の版変更を与え、誤完了・再利用・費用を比較。現行の順序検査は開始時刻や実行権限を保証しない。実行履歴と実測費用が揃うまで動的な分割は保留。 [単体の計画](https://github.com/albert-einshutoin/Yomikaji/blob/aba353e7b692506eced5e0e580c7cdf9275df4c8/docs/roadmap.md)
+
 **2027-01-02・[成果物評価](../deliverable-evaluation.md)**　未確認と不合格を分け、期限切れで旧合格を持ち越さない。分解ごとの手数と完結を比較してから自動生成を検討する。 [Yomikajiの記録](https://github.com/albert-einshutoin/Yomikaji/blob/1070ed0bae810c3093065ad3f49b4b1c29fed6fe/docs/roadmap.md)
 
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　合成例の再質問と誤適用を追跡する。提示済みでも、前提版や対立する判断の組が変われば新しい問いとして扱う。

@@ -1,5 +1,7 @@
 # Graph 開発ロードマップ
 
+**2027-01-02・[IBM資料と工程評価](../process-evaluation.md)（P0〜P2）**　撤回と探索失敗が重なる3例は全て拒否。455要求と二時点216組で既存比較を再現。上位件数だけでは原本の網羅を判定できない。失効時は古い結果・古い探索理由を返さない。検索品質は同一権限・同一取得枠で必須原本の再現率と読取量を測る。実業務での再順位付けの採用は保留。 [単体の計画](https://github.com/albert-einshutoin/TokiGraph/blob/c59d2687cc335eb2ce4a13e878b7535b3dfb2e7c/docs/roadmap.md)
+
 **2027-01-02・[成果物評価](../deliverable-evaluation.md)**　検証中に権限が変わる場合を統合試験に残す。来歴の一致から報告の真偽を断定しない。 [TokiGraphの記録](https://github.com/albert-einshutoin/TokiGraph/blob/9a2a17bcc74823e5ccce6cfe313346b1d514d1a9/docs/roadmap.md)
 
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P1）**　部分置換・並行分岐・未観測・循環を反例に残す。履歴を拡大する前に探索上限での停止と影響範囲を再測定する。

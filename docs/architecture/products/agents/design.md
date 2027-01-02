@@ -1,5 +1,7 @@
 # Mochiwaza 設計書（Agents）
 
+**2027-01-02・[IBM資料と工程評価](../process-evaluation.md)（P0・P1）**　会議技能の識別子・処理先・版・欄・許可と選択した原文を照合し、必要な時だけローカル処理を呼ぶ。技能の動的インストールや自由な委任は行わない。 [Mochiwazaの設計](https://github.com/albert-einshutoin/Mochiwaza/blob/74b9fde7b32d4fe3f8fd2f731f72a9d2e0b5bbac/docs/design.md)
+
 **2027-01-02・[成果物評価](../deliverable-evaluation.md)**　案件・版・全ページと原文の欄全体を照合する。単純な部分一致で通る64反例を拒否し、正常16例を受理した。 [Mochiwazaの記録](https://github.com/albert-einshutoin/Mochiwaza/blob/9f55595301dd6d40b189d0e70021f0a4f0d1ce2f/docs/design.md)
 
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　会議確認の不足項目と担当の根拠を同時に渡す。引用や一斉メンションから担当を決めず、別途確認した個人と原文の位置を照合する。
@@ -12,7 +14,7 @@
 
 [8製品の一覧と共通条件](../README.md) · [開発ロードマップ](roadmap.md) · [調査資料](../../references/agents.md)
 
-**P1 の工程連携**　会議資料のプレビューで `extractSelected` を使う。役割と指示は抽出操作に固定し、知識は選択済みの原文だけ、権限はローカル読取に限る。ページ番号が同じでも、原文に追記された報告は処理先に渡さない。 [Noodle・TAKTの比較と採否](../noodle-takt.md#mochiwaza)
+**P1 の工程連携**　会議資料のプレビューで `withApprovedReviewSkill` に現在のページと許可条件を渡し、照合後に `agents.call` で呼び出す。役割と指示は抽出操作に固定し、知識は選択済みの原文だけ、権限はローカル読取に限る。ページ番号が同じでも、原文に追記された報告は処理先に渡さない。 [Noodle・TAKTの比較と採否](../noodle-takt.md#mochiwaza)
 
 **実務追跡**　原画像の枠と文字位置を持つ縦書きの日欄はレビュー用。日だけでは会議を確定しない。表と日付が混在すれば保留し明確な矛盾を優先。 [実装と検証範囲](../field-trial.md#mochiwaza)
 

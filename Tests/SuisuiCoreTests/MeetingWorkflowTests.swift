@@ -18,6 +18,20 @@ final class MeetingWorkflowTests: XCTestCase {
             })
     }
 
+    func testOnlyTheApprovedMeetingSkillCanReadTheSelectedDocument() throws {
+        let snapshot = MeetingReviewExample.snapshot()
+        let doc = try XCTUnwrap(snapshot.confirmedDocument)
+        var host = MeetingReview()
+        host.meetingGrants = [:]
+        XCTAssertThrowsError(try host.preview(snapshot) { _ in doc }) { XCTAssertEqual($0 as? ProductFailure, .denied) }
+        host.meetingGrants = [.meeting: .init(providerID: "local-extractor",
+            providerVersion: MeetingExtraction.schema, fields: ["title"])]
+        XCTAssertThrowsError(try host.preview(snapshot) { _ in doc }) { XCTAssertEqual($0 as? ProductFailure, .denied) }
+        host.meetingGrants = [.meeting: .init(providerID: "local-extractor",
+            providerVersion: "old", fields: MeetingExtraction.ReviewSkill.meeting.fields)]
+        XCTAssertThrowsError(try host.preview(snapshot) { _ in doc }) { XCTAssertEqual($0 as? ProductFailure, .stale) }
+    }
+
     func testForkAndJoinGiveSameOrderedReadsWithOneOrTwoSlots() async throws {
         let plan = [step("a"), step("b"), step("c", after: ["a", "b"])]
         let serial = try await read(plan, slots: 1)
@@ -30,6 +44,24 @@ final class MeetingWorkflowTests: XCTestCase {
             XCTAssertEqual(score?.verdict, "pass")
             XCTAssertTrue(item.releasesDependents)
         }
+    }
+
+    func testIndependentBranchesMayFinishInEitherOrderButCannotSkipARead() async throws {
+        let plan = [step("start"), step("a", after: ["start"]), step("b", after: ["start"]),
+                    step("finish", after: ["a", "b"])]
+        let outcomes = try await read(plan)
+        let procedure = try NextAction.Replan.Procedure(revision: "s1", entry: "start", goal: "finish", steps: plan.map {
+            .init(ref: $0.snapshot.context.workId, version: $0.snapshot.context.revision,
+                  action: .observe, durationMs: 1, after: $0.after)
+        })
+        let released = zip(plan, outcomes).compactMap { step, result in
+            result.releasesDependents ? step.snapshot.context.workId : nil
+        }
+        XCTAssertEqual(released.count, 4)
+        XCTAssertTrue(try procedure.acceptsCompletionOrder(released))
+        XCTAssertTrue(try procedure.acceptsCompletionOrder(["start", "b", "a", "finish"]))
+        XCTAssertFalse(try procedure.acceptsCompletionOrder(["start", "a", "finish"]))
+        XCTAssertFalse(try procedure.acceptsCompletionOrder(["start", "finish", "b", "a"]))
     }
 
     func testImpactRequiresFreshRoutingBeforeReadingTheDocument() async throws {
@@ -406,28 +438,40 @@ final class MeetingWorkflowTests: XCTestCase {
             .init(scopeRef: "project", workId: "a", operationRef: "op1", reversible: false, affectedRefs: [person])
         }
         let execution = ExecutionCheck.DecisionEvidence.executionApproval(record: approval, approved: impact("a"), current: impact("a"))
+        func stage(_ allowed: Bool, endpoint: String = "mock") -> ExecutionCheck.StagePolicy {
+            .init(scopeRef: "project", workId: "a", revision: "s1", observedAt: now, policyRef: "p1",
+                  stageRef: "reminder", principalRef: "user", endpointRef: endpoint, allowed: allowed, writes: false)
+        }
         for evidence in [ExecutionCheck.DecisionEvidence.read, .handled, .reviewed, .decided, .completed,
                          .executionApproval(record: approval, approved: impact("a"), current: impact("b"))] {
-            a.effect?.inspection = .init(command: command(1), capability: grant, checkpoint: .dryRun, evidence: evidence)
+            a.effect?.inspection = .init(command: command(1), capability: grant, policy: stage(true), checkpoint: .dryRun, evidence: evidence)
             let blocked = try await read([a])
             guard case let .inspected(.reviewed(_, _, gate), _) = blocked[0] else { return XCTFail() }
             XCTAssertEqual(gate.decision, "reapprove")
         }
-        a.effect?.inspection = .init(command: command(1), capability: grant, checkpoint: .dryRun, evidence: .executed)
+        a.effect?.inspection = .init(command: command(1), capability: grant, policy: stage(true), checkpoint: .dryRun, evidence: .executed)
         let unknown = try await read([a])
         guard case .inspected(.reconcile, _) = unknown.first else { return XCTFail() }
-        a.effect?.inspection = .init(command: command(1), capability: grant, checkpoint: .dryRun, evidence: execution)
+        a.effect?.inspection = .init(command: command(1), capability: grant, policy: stage(true), checkpoint: .dryRun, evidence: execution)
+        a.effect?.inspection?.policy = stage(false)
+        let denied = try await read([a])
+        guard case .checkedReminder(.stopped(let stop), _) = denied[0] else { return XCTFail() }
+        XCTAssertEqual(stop.decision, "deny")
+        a.effect?.inspection?.policy = stage(true, endpoint: "other")
+        do { _ = try await read([a]); XCTFail("foreign endpoint") }
+        catch { XCTAssertEqual(error as? ProductFailure, .denied) }
+        a.effect?.inspection?.policy = stage(true)
         let preview = try await read([a])
         guard case .checkedReminder(.wouldAllow, _) = preview[0] else { return XCTFail() }
-        a.effect?.inspection = .init(command: command(1), capability: grant,
+        a.effect?.inspection = .init(command: command(1), capability: grant, policy: stage(true),
             checkpoint: .reserved(attemptRef: "attempt", claims: [claim], complete: true), evidence: execution)
         let checked = try await read([a, step("b", after: ["a"])])
         guard case .checkedReminder(.matched, _) = checked[0] else { return XCTFail() }
         XCTAssertEqual(checked[1], .blocked)
-        a.effect?.inspection = .init(command: command(2), capability: grant, checkpoint: .dryRun, evidence: execution)
+        a.effect?.inspection = .init(command: command(2), capability: grant, policy: stage(true), checkpoint: .dryRun, evidence: execution)
         do { _ = try await read([a]); XCTFail("changed arguments") }
         catch { XCTAssertEqual(error as? ProductFailure, .denied) }
-        a.effect?.inspection = .init(command: command(1), capability: grant,
+        a.effect?.inspection = .init(command: command(1), capability: grant, policy: stage(true),
             checkpoint: .reserved(attemptRef: "attempt", claims: [claim, claim], complete: true), evidence: execution)
         do { _ = try await read([a]); XCTFail("competing claim") }
         catch { XCTAssertEqual(error as? ProductFailure, .uncertain) }

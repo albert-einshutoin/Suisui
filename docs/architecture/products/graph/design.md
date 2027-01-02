@@ -1,5 +1,7 @@
 # TokiGraph 設計書（Graph）
 
+**2027-01-02・[IBM資料と工程評価](../process-evaluation.md)（P0・P1）**　出典集約の失敗時も権限を再確認する。現在の許可と時点を満たす経路を返し、必要な資料の指定と網羅性の宣言はホストに残す。 [TokiGraphの設計](https://github.com/albert-einshutoin/TokiGraph/blob/c59d2687cc335eb2ce4a13e878b7535b3dfb2e7c/docs/design.md)
+
 **2027-01-02・[成果物評価](../deliverable-evaluation.md)**　検証時の案件と権限をホストから受け取り、来歴照合の前後に再確認する。来歴同士だけでは通った別案件など4例を拒否。 [TokiGraphの記録](https://github.com/albert-einshutoin/TokiGraph/blob/9a2a17bcc74823e5ccce6cfe313346b1d514d1a9/docs/design.md)
 
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P1）**　明示された置換と依存を別々にたどる。先行判断が失効した場合は依存先の再評価を要求し、後継の判断を巻き込まない。

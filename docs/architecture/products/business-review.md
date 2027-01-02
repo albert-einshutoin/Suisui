@@ -1,5 +1,7 @@
 # 業務ルールによる読取と判定
 
+[工程評価と330入力](process-evaluation.md)では、下記30依頼に網羅性、対象や版、期限等の11条件を適用した。実行記録は `deliverableVersion: "review-v1"` と `traceRun` を指定したときだけ返す。
+
 [成果物の出力と独立した再採点](deliverable-evaluation.md)は `deliverableVersion` を明示した場合に利用できる。未指定時は従来の判定結果を返す。
 
 2027-01-01　[8製品の担当](README.md) ・ [規則の一覧](../../../Sources/SuisuiCore/Resources/business-rules.json) ・ [30条件](../../../Tests/SuisuiCoreTests/Fixtures/industry-reviews.json)

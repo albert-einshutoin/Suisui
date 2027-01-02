@@ -1,5 +1,7 @@
 # Yomikaji 設計書（Orchestrator）
 
+**2027-01-02・[IBM資料と工程評価](../process-evaluation.md)（P0・P1）**　通常・技能・委任・併用を固定候補として比較。権限がなければ委任2案を除く。依存順を検査し、独立読取の順序は固定しない。 [Yomikajiの設計](https://github.com/albert-einshutoin/Yomikaji/blob/aba353e7b692506eced5e0e580c7cdf9275df4c8/docs/design.md)
+
 **2027-01-02・[成果物評価](../deliverable-evaluation.md)**　確認した全項目から合格したものだけを完了条件に渡す。3条件を観測して1件不合格の例は再観測になる。 [Yomikajiの記録](https://github.com/albert-einshutoin/Yomikaji/blob/1070ed0bae810c3093065ad3f49b4b1c29fed6fe/docs/design.md)
 
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　複数製品が挙げた同一の論点を1件にまとめる。確認済みの明示回答だけを再利用し、異なる回答が並ぶときは選択を本人に残す。

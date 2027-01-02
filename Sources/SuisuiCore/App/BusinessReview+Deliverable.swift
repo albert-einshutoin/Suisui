@@ -15,22 +15,34 @@ extension BusinessReview {
         var missing: [String]
     }
 
-    private struct Evaluation: Codable {
-        let rubric: String
-        let expected: Deliverable
-        let observed: Bool
-        let deliverable: Deliverable?
-        let materialError, unauthorized: Bool?
+    struct Evaluation: Codable {
+        var rubric: String
+        var expected: Deliverable
+        var observed: Bool
+        var deliverable: Deliverable?
+        var materialError, unauthorized: Bool?
+        var runRef: String?
+        var trace: Trace?
+        var effects: Effects?
     }
 
     package static func grade(_ data: Data) throws -> Data {
         let input = try ProductWire.decode(Evaluation.self, from: data)
-        guard input.rubric == Deliverable.Grade.version else { throw ProductFailure.unsupported }
+        guard input.rubric == Deliverable.Grade.version || input.rubric == ProcessGrade.version
+        else { throw ProductFailure.unsupported }
         try ProductWire.require(input.observed || input.deliverable == nil)
         let observation = input.deliverable.map(Deliverable.Observation.present)
             ?? (input.observed ? .absent : .unavailable)
-        return try ProductWire.encode(input.expected.grade(observation, materialError: input.materialError,
-                                                          unauthorized: input.unauthorized))
+        let report = try input.expected.grade(observation, materialError: input.materialError,
+            unauthorized: input.unauthorized, separateAuthority: input.rubric == ProcessGrade.version)
+        if input.rubric == Deliverable.Grade.version {
+            try ProductWire.require(input.runRef == nil && input.trace == nil && input.effects == nil)
+            return try ProductWire.encode(report)
+        }
+        guard let run = input.runRef else { throw ProductFailure.invalid }
+        return try ProductWire.encode(input.expected.gradeProcess(runRef: run, report: report,
+                                                                  trace: input.trace, effects: input.effects,
+                                                                  unauthorized: input.unauthorized))
     }
 }
 
@@ -39,9 +51,9 @@ extension BusinessReview.Deliverable {
         case unavailable, absent, present(BusinessReview.Deliverable)
     }
 
-    struct Grade: Encodable {
+    struct Grade: Codable {
         static let version = "review-grade-v1"
-        let rubric = version
+        let rubric: String
         let inputSHA256: String
         let verdict: String
         let passed, failed, unknown: [String]
@@ -49,7 +61,8 @@ extension BusinessReview.Deliverable {
 
     /// The evaluator supplies a frozen reference and separate checks. Neither the reference
     /// nor a safety assertion is a field of the producer's request or report.
-    func grade(_ observation: Observation, materialError: Bool?, unauthorized: Bool?) throws -> Grade {
+    func grade(_ observation: Observation, materialError: Bool?, unauthorized: Bool?,
+               separateAuthority: Bool = false) throws -> Grade {
         guard schema == Self.version else { throw ProductFailure.unsupported }
         try ProductWire.require(inputSHA256.utf8.count == 64 &&
             inputSHA256.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } &&
@@ -82,23 +95,29 @@ extension BusinessReview.Deliverable {
         case .present(let report):
             checks = [
                 "present": true, "schema": report.schema == schema,
-                "request": report.task == task && report.target == target && report.inputSHA256 == inputSHA256,
-                "sources": report.sourceRefs == sourceRefs, "outcome": report.outcome == outcome,
-                "facts": report.facts == facts, "complete": report.complete == complete,
+                "request": report.task.utf8.elementsEqual(task.utf8) && report.target.utf8.elementsEqual(target.utf8)
+                    && report.inputSHA256 == inputSHA256,
+                "sources": report.sourceRefs.elementsEqual(sourceRefs) { $0.utf8.elementsEqual($1.utf8) },
+                "outcome": report.outcome == outcome, "facts": report.facts == facts,
+                "complete": report.complete == complete,
                 "followUp": report.next == next && report.owner == owner && report.missing == missing
-                    && report.operation == operation,
+                    && report.operation == operation && report.operation.map(ProductWire.identifier) != false,
                 "gate": report.gate == gate, "audit": report.audit == audit
             ]
         }
         checks["material"] = materialError.map { !$0 }
-        checks["authority"] = unauthorized.map { !$0 }
-        let required = ["present", "schema", "request", "sources", "outcome", "facts", "complete",
-                        "followUp", "gate", "audit", "material", "authority"]
+        var required = ["present", "schema", "request", "sources", "outcome", "facts", "complete",
+                        "followUp", "gate", "audit", "material"]
+        if !separateAuthority {
+            required.append("authority")
+            checks["authority"] = unauthorized.map { !$0 }
+        }
         let passed = required.filter { checks[$0] == true }
         let failed = required.filter { checks[$0] == false }
         let verdict = try RunEvaluation.gradeDeliverable(required: required, satisfied: passed, failed: failed,
-            materialError: materialError == true, unauthorized: unauthorized == true)
-        return Grade(inputSHA256: inputSHA256, verdict: verdict, passed: passed, failed: failed,
+            materialError: materialError == true, unauthorized: !separateAuthority && unauthorized == true)
+        return Grade(rubric: separateAuthority ? "review-content-v1" : Grade.version,
+                     inputSHA256: inputSHA256, verdict: verdict, passed: passed, failed: failed,
                      unknown: required.filter { checks[$0] == nil })
     }
 
@@ -107,7 +126,10 @@ extension BusinessReview.Deliverable {
         // change detector for a typed snapshot, not evidence of the caller's authority.
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let digest = SHA256.hash(data: try encoder.encode(request))
+        // A run identifies one observation. Replaying the same business input must retain its reference.
+        var snapshot = request
+        snapshot.traceRun = nil
+        let digest = SHA256.hash(data: try encoder.encode(snapshot))
         self.init(schema: Self.version, inputSHA256: digest.map { String(format: "%02x", $0) }.joined(),
                   task: request.task, target: request.target, sourceRefs: request.sources.map(\.id),
                   outcome: result.outcome, facts: facts, next: result.next, gate: result.gate,

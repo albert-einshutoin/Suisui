@@ -37,6 +37,7 @@ extension MeetingReview {
         struct Inspection: Sendable {
             let command: ExecutionCheck.Command
             let capability: ExecutionCheck.Capability?
+            var policy: ExecutionCheck.StagePolicy
             let checkpoint: ExecutionCheck.Checkpoint
             let evidence: ExecutionCheck.DecisionEvidence
         }
@@ -356,9 +357,13 @@ extension MeetingReview {
                             guard let ledger = step.preflight, inspection.command.effect == effect.key else {
                                 throw ProductFailure.denied
                             }
-                            let check = try ledger.inspect(snapshot.reminder, context: snapshot.context,
+                            // Only a proposed reminder with a clean, empty receipt ledger reaches this step.
+                            // A tool check here never models a file write or supplies its own policy.
+                            let check = try ledger.inspectStep(snapshot.reminder, context: snapshot.context,
                                 history: effect.history, command: inspection.command,
-                                capability: inspection.capability, at: inspection.checkpoint)
+                                action: .tool(inspection.capability), stage: "reminder", policy: inspection.policy,
+                                required: ["propose", "pass"], verified: [next.intent, score.verdict],
+                                conflict: false, at: inspection.checkpoint)
                             guard check.pending.isEmpty else { throw ProductFailure.uncertain }
                             return (index, .checkedReminder(check.outcome, score))
                         }

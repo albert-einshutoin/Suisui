@@ -1,5 +1,7 @@
 # 8製品の独立ビルドと交換試験
 
+[IBM関連の工程評価](process-evaluation.md)でYomikaji、ExecLatch、TokiGraph、Mochiwaza、EvalFolioの組込処理と固定値を更新。製品のv1通信契約には変更なし。追加の工程記録と採点はSuisuiの `work` コマンドが担当する。
+
 [成果物評価の統合](deliverable-evaluation.md)でEvalFolio、TokiGraph、Mochiwaza、ExecLatchの組込処理を更新した。8製品のv1操作と通信形式は維持している。
 
 [判断の再利用と失効の検証](cookout-decisions.md)で8製品の判断ファイルと固定値を更新した。組込用の追加処理はホスト統合試験で検査し、変更のないv1の通信互換性は独立CLIで別に検査する。

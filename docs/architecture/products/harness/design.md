@@ -1,5 +1,7 @@
 # ExecLatch 設計書（Harness）
 
+**2027-01-02・[IBM資料と工程評価](../process-evaluation.md)（P0・P1）**　現在の工程・主体・ツールと、許可された引数・出力先を実行直前に照合。会議リマインダーの検査は読取専用。業務側の禁止を上書きしない。 [ExecLatchの設計](https://github.com/albert-einshutoin/ExecLatch/blob/18694b3fa0464a9f7b8ee6c3abce5343c971d2ae/docs/design.md)
+
 **2027-01-02・[成果物評価](../deliverable-evaluation.md)**　承認時と直前の出力先・版・作成／上書き・修復指定を最終引数に加えて照合する。引数だけでは識別できない変更があった。 [ExecLatchの記録](https://github.com/albert-einshutoin/ExecLatch/blob/d40da796ca68ea717a184d931a08434ea9ec012f/docs/design.md)
 
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0）**　最終操作の検査では実行承認と現在の対象集合・可逆性を照合する。既読やレビューは許可にならず、実行報告だけなら照合を優先する。

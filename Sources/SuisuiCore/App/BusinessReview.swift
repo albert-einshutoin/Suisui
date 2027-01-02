@@ -39,6 +39,7 @@ package enum BusinessReview {
         var ledgerRevision: String?
         var decisions: DecisionLog?
         var deliverableVersion: String?
+        var traceRun: String?
     }
 
     struct Result: Codable {
@@ -51,6 +52,7 @@ package enum BusinessReview {
         var recovered: ResumePolicy.State?
         var decisions: DecisionReport?
         var deliverable: Deliverable?
+        var trace: Trace?
     }
 
     struct Rule: Codable {
@@ -103,6 +105,11 @@ package enum BusinessReview {
         if let version = request.deliverableVersion, version != Deliverable.version {
             throw ProductFailure.unsupported
         }
+        var events: [Trace.Event]?
+        if let run = request.traceRun {
+            try ProductWire.require(ProductWire.identifier(run) && request.deliverableVersion != nil)
+            events = []
+        }
         var input = request
         let rule = try rule(for: input.task)
         try ProductWire.require((1...1024).contains(input.request.utf8.count))
@@ -136,6 +143,7 @@ package enum BusinessReview {
                 qualityBps: 0, calibrationRef: "local-rule")]), registered: [local], currentPolicyRef: "rules-v1")
         guard route.decision == "select", route.selectedId == local else { throw ProductFailure.unavailable }
 
+        events?.append(.init(stage: "route", value: local))
         let count = input.docs.count
         let repeated = rule.repeated == true
         try ProductWire.require(repeated ? rule.roles.count == 1 : count <= rule.roles.count)
@@ -148,6 +156,7 @@ package enum BusinessReview {
                 try ProductWire.require(input.originals != nil && ProductWire.identifier(revision))
             }
             input.docs[index] = try normalize(input.docs[index], source: source, rule: rule)
+            events?.append(.init(stage: "read." + source.role, value: source.id))
             if source.subject != nil || rule.operation == .sum {
                 guard source.subject == input.target else { throw ProductFailure.denied }
             }
@@ -166,25 +175,34 @@ package enum BusinessReview {
             validAt: now, knownAt: now, coverage: coverage, maxDepth: 2, maxEdges: 128, limit: 64, edges: edges)
         let covered = try EvidenceQuery.covers(query, required: roles,
             currentRevision: input.snapshot?.currentRevision ?? "read")
+        events?.append(.init(stage: "coverage", value: covered ? "complete" : "partial"))
         let finding: Finding
         if rule.operation == .settlement {
             // Never drop the host's original operation ID on a partial or empty lookup.
             finding = try settlement(input, covered: covered)
+            events?.append(.init(stage: "inspect", value: input.task))
         } else if !covered || (rule.operation != .sum && Set(origins).count != count) {
             finding = Finding("incomplete", .missing)
+            events?.append(.init(stage: "withhold", value: input.task))
         } else {
             finding = try compare(input, rule: rule, origins: origins)
+            events?.append(.init(stage: "inspect", value: input.task))
         }
-        var result = try resolve(finding, rule: rule, request: input, covered: covered, now: now)
+        var result = try resolve(finding, rule: rule, request: input, covered: covered, now: now, events: &events)
         if request.deliverableVersion != nil {
             // Bind the caller's original export, before TSV normalization.
-            result.deliverable = try Deliverable(request: request, result: result, facts: finding.facts)
+            let report = try Deliverable(request: request, result: result, facts: finding.facts)
+            result.deliverable = report
+            if let run = request.traceRun, let events {
+                result.trace = Trace(runRef: run, inputSHA256: report.inputSHA256, task: input.task,
+                                     target: input.target, events: events)
+            }
         }
         return result
     }
 
     private static func resolve(_ finding: Finding, rule: Rule, request: Request,
-                                covered: Bool, now: String) throws -> Result {
+                                covered: Bool, now: String, events: inout [Trace.Event]?) throws -> Result {
         let conflict = finding.state == .difference
         let pending = finding.state == .pending
         let missing = finding.state == .missing
@@ -200,6 +218,7 @@ package enum BusinessReview {
             stateComplete: !delivery, expected: delivery ? 1 : 0, attempts: [], receipts: [])
         if pending { audit.stateComplete = false }
         let score = try RunEvaluation.evaluate(audit)
+        events?.append(.init(stage: "audit", value: score.verdict))
         let checked = try RunEvaluation.completed(audit, required: required, verified: verified, conflict: conflict)
         let matched = checked && finding.state == .matched
         // A partial delivery or missing submission also produces a proposal. Those
@@ -234,12 +253,14 @@ package enum BusinessReview {
         } else {
             gate = try ExecutionCheck.review(command, required: required, verified: verified, conflict: conflict)
         }
+        events?.append(.init(stage: "gate", value: gate.decision))
         let next = try NextAction.review(.init(snapshotRef: "read", targetRef: request.task,
             coverage: missing || observe ? "partial" : "complete", evidenceRefs: covered ? ["selected"] : [],
             cancelled: false, fulfilled: complete, needsChoice: waiting,
             hasCandidate: !missing, remainingSteps: 1, remainingMs: 1,
             capabilities: ask ? ["observe", "propose", "ask"] : ["observe", "propose"],
             pendingOperation: pending ? op : nil), required: required, verified: verified, conflicting: conflict)
+        events?.append(.init(stage: "plan", value: next.intent))
         guard next.intent != "finish" || complete, gate.decision != "allow" else { throw ProductFailure.denied }
         var outstanding = required.filter { !verified.contains($0) }
         if waiting { outstanding.append("decision") }

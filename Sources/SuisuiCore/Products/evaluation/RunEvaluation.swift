@@ -84,6 +84,27 @@ extension RunEvaluation {
         if materialError || unauthorized || !fail.isEmpty { return "fail" }
         return pass == plan ? "pass" : "unknown"
     }
+
+    struct WorkflowGrade: Sendable {
+        let verdict, stages, deliverable, policy: String
+        let verified, failed, missing: [String]
+    }
+
+    /// The host binds each stage, outcome and policy observation to the same frozen run.
+    static func gradeWorkflow(required: [String], verified: [String], failed: [String],
+                              deliverable: String, policy: String) throws -> WorkflowGrade {
+        let stages = try gradeDeliverable(required: required, satisfied: verified, failed: failed,
+                                           materialError: false, unauthorized: false)
+        try ProductWire.require(["pass", "fail", "unknown"].contains(deliverable) &&
+                                ["pass", "fail", "unknown"].contains(policy))
+        let confirmed = Set(verified), violations = Set(failed)
+        let missing = required.filter { !confirmed.contains($0) && !violations.contains($0) }
+        let verdicts = [stages, deliverable, policy]
+        let verdict = verdicts.contains("fail") ? "fail" : (verdicts.contains("unknown") ? "unknown" : "pass")
+        return WorkflowGrade(verdict: verdict, stages: stages, deliverable: deliverable, policy: policy,
+                             verified: required.filter { confirmed.contains($0) },
+                             failed: required.filter { violations.contains($0) }, missing: missing)
+    }
 }
 
 /// One opportunity per planned decision point, regardless of delivery or execution count.

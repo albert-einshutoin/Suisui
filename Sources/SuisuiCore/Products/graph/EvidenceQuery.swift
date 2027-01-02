@@ -257,20 +257,19 @@ enum EvidenceQuery: ProductKernel {
         -> [Occurrence: [Binding]] {
         try validateInput(input)
         try snapshot.validate(for: input)
-        try snapshot.check(currentSnapshot())
-        let output = try evaluate(input)
-        try output.validate()
-        guard output.coverage == "complete" else { throw ProductFailure.uncertain }
-        let groups = try Dictionary(grouping: output.bindings) { binding in
-            guard let id = binding.edgeIds.last, let event = byDocumentEdge[id] else {
-                throw ProductFailure.uncertain
+        return try snapshot.read(currentSnapshot) {
+            let output = try evaluate(input)
+            try output.validate()
+            guard output.coverage == "complete" else { throw ProductFailure.uncertain }
+            return try Dictionary(grouping: output.bindings) { binding in
+                guard let id = binding.edgeIds.last, let event = byDocumentEdge[id] else {
+                    throw ProductFailure.uncertain
+                }
+                try ProductWire.require([event.causeId, event.versionId, event.occurrenceId]
+                    .allSatisfy(ProductWire.identifier))
+                return event
             }
-            try ProductWire.require([event.causeId, event.versionId, event.occurrenceId]
-                .allSatisfy(ProductWire.identifier))
-            return event
         }
-        try snapshot.check(currentSnapshot())
-        return groups
     }
 
     // Host-issued identities for immutable versions, not display names or wall-clock times.

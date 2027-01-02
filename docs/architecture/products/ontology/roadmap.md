@@ -1,5 +1,7 @@
 # Ontology 開発ロードマップ
 
+**2027-01-02・[IBM資料と工程評価](../process-evaluation.md)（P0〜P2）**　合成7例で独立原本の正例を確定、生成等3例は保留。矛盾・旧版を拒否し、変更後の証拠不足を保留。規則の版と構造差を検出した箇所はホストで再評価する。影響先の自動探索は依存先の正解集合と見逃し率が揃うまで保留。承認や実行順は判定しない。 [単体の計画](https://github.com/albert-einshutoin/SenseLint/blob/690ec236a14bc55860ed88586ff05471bcc8af4c/docs/roadmap.md)
+
 **2027-01-02・[成果物評価](../deliverable-evaluation.md)**　新しい帳票でも対象と根拠の対応を検査する。意味の検証と専門家による最終採点は分ける。 [SenseLintの記録](https://github.com/albert-einshutoin/SenseLint/blob/288e0d94b318f57ffdfe0c930bfaf9fa3929d457/docs/roadmap.md)
 
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　失効・矛盾・原本欠測を別々に再生する。未確認の判断を採用した場合や順序依存があれば再利用を止める。

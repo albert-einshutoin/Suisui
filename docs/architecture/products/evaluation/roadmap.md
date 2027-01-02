@@ -1,5 +1,7 @@
 # Evaluation 開発ロードマップ
 
+**2027-01-02・[IBM資料と工程評価](../process-evaluation.md)（P0〜P2）**　合成243通りで合格1・失敗211・不明31。成果物だけで通すと誤合格80。偏りを混ぜた6例で校正の集計も確認。既知の成功・工程欠落・違反を同じ評価版で再生。人手校正、実記録からの自動回帰生成は許可・匿名化・独立正解・評価集合の分離が揃うまで保留。 [単体の計画](https://github.com/albert-einshutoin/EvalFolio/blob/b3ef27fd738e10d928be4c9a20508d35d2dede4c/docs/roadmap.md)
+
 **2027-01-02・[成果物評価](../deliverable-evaluation.md)**　同じ採点版で保存済みの新旧成果物を再採点する。診断の項目率と全合格、業務完結は別に集計する。 [EvalFolioの記録](https://github.com/albert-einshutoin/EvalFolio/blob/2979c1471aa48989fc94122fadeee2a33a50e348/docs/roadmap.md)
 
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P2）**　業種別の合成試験を維持する。実運用は独立正解・人の作業時間・欠測数を添え、観測できた範囲だけを報告する。

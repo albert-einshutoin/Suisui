@@ -1,5 +1,7 @@
 # Loop 開発ロードマップ
 
+**2027-01-02・[IBM資料と工程評価](../process-evaluation.md)（P0〜P2）**　1,000件×12条件。再照会を分散した条件で最大124件/秒、固定間隔で1,000件/秒。早期復旧が遅れるため読取に限定。期限と残手数を守る再照会を維持。回復時刻ごとの遅延、ピーク、未解決の見逃しを併記する。モデル・操作・時間・費用の総枠はホストが持ち、再開時の自動補充を禁止。 [単体の計画](https://github.com/albert-einshutoin/NemuOki/blob/6cf9e07826eb1903d219508414b4bbb4e102fd6a/docs/roadmap.md)
+
 **2027-01-02・[成果物評価](../deliverable-evaluation.md)**　進捗あり・不明・無進捗で停止違いを測り、取消・残数ゼロでも未照合IDを保持する。自動再送を許さない。 [NemuOkiの記録](https://github.com/albert-einshutoin/NemuOki/blob/0e83e1af6b491e50a4117522ead30de9935aba74/docs/roadmap.md)
 
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　再通知の間隔と停止条件を再生する。実配信を有効にする前に発生回と通知回番号を一括確定し、並行端末で重複しないことを検査する。

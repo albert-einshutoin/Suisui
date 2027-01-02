@@ -1,5 +1,7 @@
 # EriMichi 設計書（Model Router）
 
+**2027-01-02・[IBM資料と工程評価](../process-evaluation.md)（P0・P1）**　同意、端末限定、利用資格、予算、品質下限と実際の選択を照合。最終結果だけが良い経路を採用せず、モデル固定と手順固定を分けて比較する。 [EriMichiの設計](https://github.com/albert-einshutoin/EriMichi/blob/955720a084285f89f4b61494cba1c95431ceab64/docs/design.md)
+
 **2027-01-02・[成果物評価](../deliverable-evaluation.md)**　モデルと手順の組合せは研究に限定する。合成データの開発群で4件合格した組が別群で1件に低下した。 [EriMichiの記録](https://github.com/albert-einshutoin/EriMichi/blob/c806577a9dfbb6e568cee1158e46355970c35cdc/docs/design.md)
 
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　判断の重要度と影響範囲が要求する品質下限・予算を経路選択前に反映する。規則変更時は旧経路を失効させ、既読を外部利用の同意にしない。

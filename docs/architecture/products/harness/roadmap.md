@@ -1,5 +1,7 @@
 # Harness 開発ロードマップ
 
+**2027-01-02・[IBM資料と工程評価](../process-evaluation.md)（P0〜P2）**　工程別の合成16条件と同じ承認の再照合を試験。事実・版・権限が変われば再利用しない。同じ有効な承認だけを再照合する。実際の書込みや承認回数削減は別評価。誤許可ゼロを前提に、確認が必要だった回数と人手時間を対応付けて測る。 [単体の計画](https://github.com/albert-einshutoin/ExecLatch/blob/18694b3fa0464a9f7b8ee6c3abce5343c971d2ae/docs/roadmap.md)
+
 **2027-01-02・[成果物評価](../deliverable-evaluation.md)**　合成出力先への事前検査に限定。実書込みには実体の再解決、操作予約と原子的な確定が必要。採点結果から権限を発行しない。 [ExecLatchの記録](https://github.com/albert-einshutoin/ExecLatch/blob/d40da796ca68ea717a184d931a08434ea9ec012f/docs/roadmap.md)
 
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0）**　対象の増減・同数入替・可逆性の変更・受領欠落を回帰条件にする。実行権限を発行する処理はホストに残す。

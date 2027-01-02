@@ -88,6 +88,58 @@ enum MeetingExtraction: ProductKernel {
 // The host supplies an independently selected, current source. Page numbers alone
 // cannot distinguish the original from a report pasted into the same page.
 extension MeetingExtraction {
+    enum ReviewSkill: String, Hashable, Sendable {
+        case meeting = "agents/review_meeting/v1"
+        case measures = "agents/review_measures/v1"
+
+        var fields: [String] {
+            switch self {
+            case .meeting: ["title", "meetingDate", "revision"]
+            case .measures: ["amount", "quantity"]
+            }
+        }
+    }
+
+    struct ReviewGrant: Sendable {
+        let providerID: String
+        let providerVersion: String
+        let fields: [String]
+    }
+
+    /// The host supplies the grant and approved pages independently of the skill.
+    /// Only the closure reached through this call is gated; the host owns its isolation.
+    static func withApprovedReviewSkill<T>(
+        _ input: Input, context: ProductContext, approvedContext: ProductContext,
+        sourceRef: String, requiredPages: [Int: String], skill: ReviewSkill,
+        providerID: String, providerVersion: String, fields: [String], grants: [ReviewSkill: ReviewGrant],
+        perform: (Input) throws -> T
+    ) throws -> T {
+        try context.validate()
+        try approvedContext.validate()
+        guard context.workId == approvedContext.workId, context.scopeRef == approvedContext.scopeRef
+        else { throw ProductFailure.denied }
+        guard context.revision == approvedContext.revision else { throw ProductFailure.stale }
+        try validateSelection(input, sourceRef: sourceRef, requiredPages: requiredPages)
+        _ = try ProductWire.encode(ProductWire.Request(schema: schema, requestId: context.requestId,
+            scopeRef: context.scopeRef, workId: context.workId, revision: context.revision, input: input))
+        try ProductWire.require(!fields.isEmpty && fields.count <= skill.fields.count &&
+                                Set(fields).count == fields.count &&
+                                Set(fields).isSubset(of: Set(skill.fields)))
+        try ProductWire.require(ProductWire.identifier(providerID) && ProductWire.identifier(providerVersion))
+        guard let grant = grants[skill] else { throw ProductFailure.denied }
+        try ProductWire.require(ProductWire.identifier(grant.providerID) && ProductWire.identifier(grant.providerVersion))
+        guard providerID == grant.providerID else { throw ProductFailure.denied }
+        guard providerVersion == grant.providerVersion else { throw ProductFailure.stale }
+        let permitted = grant.fields
+        try ProductWire.require(!permitted.isEmpty && permitted.count <= skill.fields.count &&
+                                Set(permitted).count == permitted.count &&
+                                Set(permitted).isSubset(of: Set(skill.fields)))
+        // Both existing skills return all their defined fields. A narrower grant
+        // cannot safely authorize a callback that may return the whole artifact.
+        guard Set(permitted) == Set(skill.fields) else { throw ProductFailure.denied }
+        return try perform(input)
+    }
+
     static func validateSelection(_ input: Input, sourceRef: String, requiredPages: [Int: String]) throws {
         try validateInput(input)
         guard input.sourceRef.utf8.elementsEqual(sourceRef.utf8),

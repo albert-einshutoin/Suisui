@@ -1,5 +1,7 @@
 # Model Router 開発ロードマップ
 
+**2027-01-02・[IBM資料と工程評価](../process-evaluation.md)（P0〜P2）**　729条件で129選択・誤選択0。別の5経路は結果のみで完了4、経路込みで完了1・違反2・保留1・不明1。既存環境に限定。Graniteの取得と推論は本人指定で保留。実モデル切替には同じ業務・端末・評価版で品質、遅延、実請求、介入時間を揃える。合成費用を転記しない。 [単体の計画](https://github.com/albert-einshutoin/EriMichi/blob/955720a084285f89f4b61494cba1c95431ceab64/docs/roadmap.md)
+
 **2027-01-02・[成果物評価](../deliverable-evaluation.md)**　未使用の異なるモデルで品質下限、確定費用、遅延、本人の介入を揃えてから経路変更を判断する。欠測なら切り替えない。 [EriMichiの記録](https://github.com/albert-einshutoin/EriMichi/blob/c806577a9dfbb6e568cee1158e46355970c35cdc/docs/roadmap.md)
 
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　同じ候補で規則変更・同意撤回・品質下限を検査する。実額と遅延は同条件の記録が揃ってから比較する。
