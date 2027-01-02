@@ -1,5 +1,7 @@
 # Model Router 開発ロードマップ
 
+**2027-01-02・[成果物評価](../deliverable-evaluation.md)**　未使用の異なるモデルで品質下限、確定費用、遅延、本人の介入を揃えてから経路変更を判断する。欠測なら切り替えない。 [EriMichiの記録](https://github.com/albert-einshutoin/EriMichi/blob/c806577a9dfbb6e568cee1158e46355970c35cdc/docs/roadmap.md)
+
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　同じ候補で規則変更・同意撤回・品質下限を検査する。実額と遅延は同条件の記録が揃ってから比較する。
 
 **2027-01-01・[業務別検証](../business-review.md)（P1）**　未登録・停止・混在時の誤経路を追う。端末内推論の計測は規則実行とは別に扱う。

@@ -108,22 +108,30 @@ extension BusinessReview {
             let versions = editions.compactMap { $0.fields.first { $0.field == "revision" }?.value }
             guard versions.count == docs.count else { return Finding("incomplete", .missing) }
             guard let edition = input.edition else { throw ProductFailure.invalid }
-            return versions.allSatisfy { $0 == edition } ? Finding("consistent", .matched) : Finding("conflict", .missing)
+            let matches = versions.allSatisfy { $0 == edition }
+            let facts = Dictionary(uniqueKeysWithValues: zip(rule.roles, versions))
+            return Finding(matches ? "consistent" : "conflict", matches ? .matched : .missing, facts: facts)
         case .agreement:
             let values = try docs.map { try MeetingExtraction.measures($0.input) }
             guard values.allSatisfy({ $0["amount"] != nil && $0["quantity"] != nil }) else {
                 return Finding("incomplete", .missing)
             }
             let currencies = values.compactMap { $0["amount"]?.split(separator: " ").last }
-            guard Set(currencies).count == 1 else { return Finding("currency", .difference) }
-            guard values.dropFirst().allSatisfy({ $0 == values.first }) else { return Finding("conflict", .difference) }
-            return rule.approval == true ? Finding("approval", .proposal) : Finding("consistent", .matched)
+            var facts = [String: String]()
+            for (role, readings) in zip(rule.roles, values) {
+                for (key, value) in readings { facts[role + "." + key] = value }
+            }
+            guard Set(currencies).count == 1 else { return Finding("currency", .difference, facts: facts) }
+            guard values.dropFirst().allSatisfy({ $0 == values.first }) else { return Finding("conflict", .difference, facts: facts) }
+            return rule.approval == true ? Finding("approval", .proposal, facts: facts)
+                                         : Finding("consistent", .matched, facts: facts)
         case .mass:
             guard docs.count == 2, let ordered = try first.weight(), let received = try docs[1].weight()
             else { return Finding("incomplete", .missing) }
             let delta = ordered - received
-            if delta == 0 { return Finding("consistent", .matched) }
-            return Finding((delta > 0 ? "short_" : "over_") + "\(abs(delta))g", .difference)
+            let facts = ["orderedGrams": "\(ordered)", "receivedGrams": "\(received)"]
+            if delta == 0 { return Finding("consistent", .matched, facts: facts) }
+            return Finding((delta > 0 ? "short_" : "over_") + "\(abs(delta))g", .difference, facts: facts)
         case .sum:
             return try total(request, docs, shipment: input.target)
         case .interval:
@@ -136,7 +144,9 @@ extension BusinessReview {
             try ProductWire.require(roster.count == ids.count && ids.count <= 128 && ids.allSatisfy(ProductWire.identifier))
             guard Set(answers).isSubset(of: roster) else { return Finding("review_roster", .difference) }
             let missing = roster.subtracting(answers).sorted()
-            return missing.isEmpty ? Finding("none", .matched) : Finding(missing.joined(separator: ","), .proposal)
+            let facts = ["missingCount": "\(missing.count)"]
+            return missing.isEmpty ? Finding("none", .matched, facts: facts)
+                                   : Finding(missing.joined(separator: ","), .proposal, facts: facts)
         case .verification:
             guard let version = request.wholeMatch(of: #/修正版([A-Za-z0-9_.-]+)(?:の[^A-Za-z0-9]*)?/#)?.1,
                   let artifact = first.fields["成果物"], let end = first.fields["試験終了"]
@@ -150,7 +160,7 @@ extension BusinessReview {
                   proof.checks.contains(where: { $0.evidenceRef == report }) else { throw ProductFailure.denied }
             let score = try EvalFolioVerification.score(proof)
             switch score.verdict {
-            case .pass: return Finding("release", .matched)
+            case .pass: return Finding("release", .matched, facts: ["revision": artifact, "evidence": report])
             case .fail: return Finding("unverified", .missing)
             case .unknown: return Finding("uncertain", .missing)
             }
@@ -167,7 +177,8 @@ extension BusinessReview {
             guard ledger.caseRef == input.target, ledger.operationRef == op, ledger.traceRef != ledger.stateRef,
                   ledger.expected == 1, ledger.attempts.allSatisfy({ $0.id == op }),
                   ledger.receipts.allSatisfy({ $0.attemptId == op }) else { throw ProductFailure.denied }
-            if Set(ledger.receipts.map(\.id)).count > 1 { return Finding("duplicate", .difference, operation: op) }
+            let count = Set(ledger.receipts.map(\.id)).count
+            if count > 1 { return Finding("duplicate", .difference, operation: op, facts: ["accepted": "\(count)"]) }
         }
         guard covered, let text = input.docs.first, let source = input.sources.first else { return pending }
         let doc = try Document(text: text, origin: source.id)
@@ -177,7 +188,7 @@ extension BusinessReview {
         guard let ledger = input.ledger, ids.count == 1, doc.fields["照会"] == nil,
               ids == Set(ledger.receipts.map(\.id)), try RunEvaluation.evaluate(ledger).verdict == "pass"
         else { return pending }
-        return Finding("confirmed", .matched, operation: op)
+        return Finding("confirmed", .matched, operation: op, facts: ["accepted": "1"])
     }
 
     private static func meeting(_ input: Request, _ doc: Document) throws -> Finding {
@@ -194,7 +205,7 @@ extension BusinessReview {
               Int(parts[2]) == Int(args.4), edition == String(args.5) else { return Finding("stale", .missing) }
         guard case .candidate(let checked, _, _, _) = try MeetingExtraction.reviewMeetingDate(doc.input, requiredPages: [1]),
               checked == date else { return Finding("ask", .missing) }
-        return Finding("suppress", .matched)
+        return Finding("suppress", .matched, facts: ["date": date, "edition": edition])
     }
 
     private static func total(_ request: String, _ docs: [Document], shipment: String) throws -> Finding {
@@ -222,9 +233,10 @@ extension BusinessReview {
                 total += n
             }
         }
-        if total == target { return Finding("complete", .matched) }
-        return total > target ? Finding("over_\(total - target)", .difference)
-                              : Finding("remaining_\(target - total)", .proposal)
+        let facts = ["ordered": "\(target)", "received": "\(total)", "receipts": "\(byReceipt.count)"]
+        if total == target { return Finding("complete", .matched, facts: facts) }
+        return total > target ? Finding("over_\(total - target)", .difference, facts: facts)
+                              : Finding("remaining_\(target - total)", .proposal, facts: facts)
     }
 
     private static func interval(_ request: String, target: String?, docs: [Document]) throws -> Finding {
@@ -243,13 +255,14 @@ extension BusinessReview {
         ) else { throw ProductFailure.invalid }
         let start = try minute(x.1, x.2), end = try minute(x.3, x.4)
         try ProductWire.require(start < end)
+        let facts = ["startMinute": "\(start)", "endMinute": "\(end)"]
         for doc in docs {
             guard let room = doc.fields["室"], let from = doc.fields["開始"], let to = doc.fields["終了"]
             else { return Finding("incomplete", .missing) }
             let a = try clock(from), b = try clock(to)
             try ProductWire.require(ProductWire.identifier(room) && a < b)
-            if target == room && a < end && start < b { return Finding("overlap", .difference) }
+            if target == room && a < end && start < b { return Finding("overlap", .difference, facts: facts) }
         }
-        return Finding("available", .matched)
+        return Finding("available", .matched, facts: facts)
     }
 }

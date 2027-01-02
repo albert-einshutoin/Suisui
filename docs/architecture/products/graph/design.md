@@ -1,5 +1,7 @@
 # TokiGraph 設計書（Graph）
 
+**2027-01-02・[成果物評価](../deliverable-evaluation.md)**　検証時の案件と権限をホストから受け取り、来歴照合の前後に再確認する。来歴同士だけでは通った別案件など4例を拒否。 [TokiGraphの記録](https://github.com/albert-einshutoin/TokiGraph/blob/9a2a17bcc74823e5ccce6cfe313346b1d514d1a9/docs/design.md)
+
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P1）**　明示された置換と依存を別々にたどる。先行判断が失効した場合は依存先の再評価を要求し、後継の判断を巻き込まない。
 
 **2027-01-01・[業務規則](../business-review.md)（P1）**　許可範囲内で必要資料の対象IDが揃うかを判定。検索完了だけでは後続に進めない。

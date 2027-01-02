@@ -33,7 +33,7 @@ struct SuisuiCLI {
             return printReadOnlyLines { try $0.tasksDueLines() }
         case .framesSearch(let query):
             return printReadOnlyLines { try $0.framesSearchLines(query: query) }
-        case .workReview:
+        case .workReview, .workGrade:
             // Only the supplied snapshot is visible. Never open the app database or a connector.
             do {
                 var input = Data()
@@ -43,11 +43,13 @@ struct SuisuiCLI {
                     input.append(chunk)
                     if input.count > limit { throw SuisuiCLIParseError(message: "Input too large.") }
                 }
-                let response = try BusinessReview.review(input)
+                let response = try invocation.command == .workGrade
+                    ? BusinessReview.grade(input) : BusinessReview.review(input)
                 print(String(decoding: response, as: UTF8.self))
                 return .success
             } catch {
-                fputs("work review failed: invalid or unsupported input.\n", stderr)
+                let command = invocation.command == .workGrade ? "grade" : "review"
+                fputs("work \(command) failed: invalid or unsupported input.\n", stderr)
                 return .validationFailed
             }
         case .planValidate(let path):

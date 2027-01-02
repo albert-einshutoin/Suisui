@@ -546,6 +546,15 @@ final class MeetingWorkflowTests: XCTestCase {
         let good = Example.proof("r2")
         let ok = try await read([Example.fixed("r2", recorded: good, current: good), b])
         XCTAssertTrue(ok[1].releasesDependents)
+        let checked = OSAllocatedUnfairLock(initialState: false)
+        let revoked = Example.fixed("r2", recorded: good, current: good, access: {
+            checked.withLock { seen in
+                defer { seen = true }
+                return seen ? "revoked" : "grant"
+            }
+        })
+        do { _ = try await read([revoked, b]); XCTFail("released after access changed") }
+        catch { XCTAssertEqual(error as? ProductFailure, .denied) }
         let long = String(repeating: "a", count: 256)
         let large = Example.proof("r2", report: long, reportID: long)
         let boundary = try await read([Example.fixed("r2", recorded: large, current: large,

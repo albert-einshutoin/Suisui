@@ -1,5 +1,7 @@
 # Suisui の8プロダクト別参考資料
 
+[Harvey LAB、Stirrupと手順改善の研究](../products/deliverable-evaluation.md)に、6資料と2つの公開実装、8製品の採否、比較条件、再検討条件をまとめた。
+
 [CookoutとSkills PR #1622](../products/cookout-decisions.md)で、試行中のレビュー案と実際の判断記録を区別し、製品別の採否・比較結果を掲載した。
 
 [LayerXのharoと8製品の比較](../products/haro.md)から一次資料、製品別の検証手順、C ABIとNode-APIの実測、採否の理由を参照できる。

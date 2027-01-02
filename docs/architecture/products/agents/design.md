@@ -1,5 +1,7 @@
 # Mochiwaza 設計書（Agents）
 
+**2027-01-02・[成果物評価](../deliverable-evaluation.md)**　案件・版・全ページと原文の欄全体を照合する。単純な部分一致で通る64反例を拒否し、正常16例を受理した。 [Mochiwazaの記録](https://github.com/albert-einshutoin/Mochiwaza/blob/9f55595301dd6d40b189d0e70021f0a4f0d1ce2f/docs/design.md)
+
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　会議確認の不足項目と担当の根拠を同時に渡す。引用や一斉メンションから担当を決めず、別途確認した個人と原文の位置を照合する。
 
 **2027-01-01・[業務規則](../business-review.md)（P0）**　単体技能と共通の金額・数量抽出を1資料ずつ使用。業務別の換算・合算と対象照合は呼出側が担当。

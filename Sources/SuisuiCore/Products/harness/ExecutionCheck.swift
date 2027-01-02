@@ -169,6 +169,23 @@ enum ExecutionCheck: ProductKernel {
         }
     }
 
+    /// Host-resolved output identity and mode, frozen separately when the user approves.
+    struct WriteIntent: Equatable, Sendable {
+        enum Mode: Sendable { case create, overwrite }
+        let destinationRef, versionRef: String
+        let mode: Mode
+        let repair: Bool
+
+        fileprivate func validate() throws {
+            try ProductWire.require(ProductWire.identifier(destinationRef) && ProductWire.identifier(versionRef))
+        }
+    }
+
+    struct WriteGrant: Sendable {
+        let capability: Capability
+        let approved: WriteIntent
+    }
+
     struct Reservation: Sendable {
         let requestId, revision, attemptRef, expiresAt: String
         let capability: Capability
@@ -245,6 +262,20 @@ enum ExecutionCheck: ProductKernel {
             guard let approval else { return }
             try approval.validate()
             guard approval.operationRef == operationRef else { throw ProductFailure.denied }
+        }
+
+        /// Source-only artifact preflight. The host must independently bind the intent at approval.
+        func inspectWrite(_ original: Input, context: ProductContext, history: EffectHistory, command: Command,
+                          grant: WriteGrant?, current: WriteIntent?, at checkpoint: Checkpoint = .dryRun)
+            throws -> (outcome: Inspection, pending: [EffectHistory.Entry]) {
+            let result = try inspect(original, context: context, history: history, command: command,
+                                     capability: grant?.capability, at: checkpoint)
+            if case .stopped = result.outcome { return result }
+            guard let grant, let current else { throw ProductFailure.denied }
+            try grant.approved.validate()
+            try current.validate()
+            guard grant.approved == current else { throw ProductFailure.denied }
+            return result
         }
 
         /// Read-only, local final check. A match never consumes the host reservation.

@@ -1,5 +1,7 @@
 # ExecLatch 設計書（Harness）
 
+**2027-01-02・[成果物評価](../deliverable-evaluation.md)**　承認時と直前の出力先・版・作成／上書き・修復指定を最終引数に加えて照合する。引数だけでは識別できない変更があった。 [ExecLatchの記録](https://github.com/albert-einshutoin/ExecLatch/blob/d40da796ca68ea717a184d931a08434ea9ec012f/docs/design.md)
+
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0）**　最終操作の検査では実行承認と現在の対象集合・可逆性を照合する。既読やレビューは許可にならず、実行報告だけなら照合を優先する。
 
 **2027-01-01・[業務規則](../business-review.md)（P1）**　矛盾と未達条件は実行を止める。一致した返品も承認待ちとし、同じ操作の照会や受理済み拒否を保持。

@@ -1,5 +1,7 @@
 # NemuOki 設計書（Loop）
 
+**2027-01-02・[成果物評価](../deliverable-evaluation.md)**　進捗を示す根拠と操作の照合を分ける。周期だけを基準にすると7例中2例を誤停止候補にした。 [NemuOkiの記録](https://github.com/albert-einshutoin/NemuOki/blob/0e83e1af6b491e50a4117522ead30de9935aba74/docs/design.md)
+
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　最後の有効な活動、通知履歴、期限と上限から再通知の要否を判定する。消費済みの起床を再利用せず、結果不明なら元の操作を照会する。
 
 **2027-01-01・[業務規則](../business-review.md)（P1）**　担当・理由・期限を検査。期限前は待ち、到来後は再読、未照合なら期限より元の操作の照会を優先。

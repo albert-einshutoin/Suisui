@@ -64,7 +64,8 @@ enum MeetingReviewExample {
     }
 
     static func fixed(_ end: String, recorded: EvidenceQuery.Provenance?, current: EvidenceQuery.Provenance?,
-                      reportID: String = "proof", scoredVersion: String = "v1") -> MeetingReview.Step {
+                      reportID: String = "proof", scoredVersion: String = "v1",
+                      access: @escaping @Sendable () -> String = { "grant" }) -> MeetingReview.Step {
         var a = MeetingReview.Step(snapshot: snapshot(workId: "a"), after: [], evidence: observations(workId: "a"))
         a.snapshot.target?.artifactVersion = "r2"
         let request = EvalFolioVerification.Request(schema: "evalfolio/verification/1", scopeRef: "project",
@@ -73,9 +74,14 @@ enum MeetingReviewExample {
             checks: [.init(scopeRef: "project", branchRef: "unit", lineageRef: "line", fixRef: "fix",
                 checkRef: "test", evidenceRef: reportID, startRevision: "r2", endRevision: end,
                 started: 3, finished: 4, unchanged: true, independent: true, verdict: .pass)])
+        @Sendable func graph(_ access: String) -> EvidenceQuery.Snapshot {
+            .init(scopeRef: "project", workId: "a", revision: "s1", sourceRevision: "s1",
+                  accessRevision: access, startId: "a")
+        }
         a.verification = .init(request: request, scoredVersions: [reportID: scoredVersion],
                                recorded: recorded.map { ["unit": $0] } ?? [:],
-                               current: current.map { ["unit": $0] } ?? [:])
+                               current: current.map { ["unit": $0] } ?? [:],
+                               graph: graph("grant"), currentGraph: { graph(access()) })
         return a
     }
 }

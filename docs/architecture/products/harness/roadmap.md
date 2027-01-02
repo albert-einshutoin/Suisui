@@ -1,5 +1,7 @@
 # Harness 開発ロードマップ
 
+**2027-01-02・[成果物評価](../deliverable-evaluation.md)**　合成出力先への事前検査に限定。実書込みには実体の再解決、操作予約と原子的な確定が必要。採点結果から権限を発行しない。 [ExecLatchの記録](https://github.com/albert-einshutoin/ExecLatch/blob/d40da796ca68ea717a184d931a08434ea9ec012f/docs/roadmap.md)
+
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0）**　対象の増減・同数入替・可逆性の変更・受領欠落を回帰条件にする。実行権限を発行する処理はホストに残す。
 
 **2027-01-01・[業務別検証](../business-review.md)（P1）**　実アダプター接続時に変換後の対象・金額・決済先・操作版を照合し直す。
