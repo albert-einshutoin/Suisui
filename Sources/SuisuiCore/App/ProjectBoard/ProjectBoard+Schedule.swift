@@ -48,53 +48,6 @@ extension ProjectBoardViewModel {
     }
 
     @discardableResult
-    public func addUnscheduledTaskToScheduleDraft(
-        taskID: Int64,
-        on referenceDate: Date = Date(),
-        calendar: Calendar = .current
-    ) -> Bool {
-        guard let task = unscheduledScheduleTasks(excludingTaskIDs: []).first(where: { $0.id == taskID }) else {
-            recordOperationFailure(String(localized: "Select an unscheduled task before adding it to the draft."))
-            todayCommandFeedback = errorMessage
-            return false
-        }
-
-        var draft = scheduleDraftForAddingUnscheduledTask(on: referenceDate, calendar: calendar)
-        if draft.timeBlocks.contains(where: { $0.task.id == taskID }) {
-            todayCommandFeedback = String(localized: "Unscheduled task is already in the schedule draft.")
-            recordOperationFailure(nil)
-            return true
-        }
-
-        guard let block = LocalPlanningPolicy.scheduleDraftTimeBlock(
-            for: task,
-            existingBlocks: draft.timeBlocks,
-            referenceDate: referenceDate,
-            calendar: calendar
-        ) else {
-            recordOperationFailure(String(localized: "Schedule draft could not add the unscheduled task."))
-            todayCommandFeedback = errorMessage
-            return false
-        }
-
-        // This is a local review artifact, not task scheduling. The task keeps
-        // its nil due date until the user separately approves Calendar/app writes.
-        let affectedTaskIDs = Set((scheduleDraft?.timeBlocks ?? []).map(\.task.id))
-            .union(draft.timeBlocks.map(\.task.id))
-        guard invalidateApprovedScheduleQueueItems(taskIDs: affectedTaskIDs) else {
-            return false
-        }
-        draft.timeBlocks.append(block)
-        draft.unscheduledTasks.removeAll { $0.id == taskID }
-        scheduleDraft = draft
-        rebuildScheduleReadModel(around: referenceDate, calendar: calendar)
-        scheduleApplyResult = nil
-        recordOperationFailure(nil)
-        todayCommandFeedback = String(format: String(localized: "Added \"%@\" to the local schedule draft."), task.title)
-        return true
-    }
-
-    @discardableResult
     public func placeTaskInScheduleDraft(
         taskID: Int64,
         startAt: Date,
@@ -195,41 +148,6 @@ extension ProjectBoardViewModel {
         recordOperationFailure(nil)
         todayCommandFeedback = String(localized: "Removed task from the local schedule draft.")
         return true
-    }
-
-    private func scheduleDraftForAddingUnscheduledTask(
-        on referenceDate: Date,
-        calendar: Calendar
-    ) -> ScheduleDraft {
-        guard let draft = scheduleDraft else {
-            return prepareScheduleDraft(on: referenceDate, calendar: calendar)
-        }
-        guard scheduleDraft(draft, isAlignedWith: referenceDate, calendar: calendar) else {
-            // A Schedule draft is approval payload. Regenerating stale day-local
-            // blocks prevents a visible-day Add action from queuing old Calendar writes.
-            return prepareScheduleDraft(on: referenceDate, calendar: calendar)
-        }
-        return draft
-    }
-
-    func scheduleDraft(
-        _ draft: ScheduleDraft,
-        isAlignedWith referenceDate: Date,
-        calendar: Calendar
-    ) -> Bool {
-        guard !draft.timeBlocks.isEmpty else {
-            return true
-        }
-        let formatter = ISO8601DateFormatter()
-        let dates = WorkDates(calendar: calendar)
-        let referenceDayKey = dates.dayKey(referenceDate)
-        return draft.timeBlocks.allSatisfy { block in
-            guard let rawStartAt = block.startAt,
-                  let start = formatter.date(from: rawStartAt) else {
-                return false
-            }
-            return dates.dayKey(start) == referenceDayKey
-        }
     }
 
     @discardableResult

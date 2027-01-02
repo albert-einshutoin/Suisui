@@ -34,7 +34,7 @@ final class SuisuiDesignTokenContractTests: XCTestCase {
 
         XCTAssertTrue(source.contains("func soloAssistantSignal() -> some View"))
         XCTAssertTrue(source.contains("SuisuiSurface.assistantSignal"))
-        XCTAssertTrue(source.contains("SuisuiBorder.attention"))
+        XCTAssertTrue(source.contains("static let selected: Color"))
         XCTAssertTrue(source.contains("func soloCard() -> some View"))
         XCTAssertTrue(source.contains("SuisuiSurface.groupedContent"))
         XCTAssertFalse(source.contains("Material"))
@@ -66,7 +66,7 @@ final class SuisuiDesignTokenContractTests: XCTestCase {
         XCTAssertTrue(documentation.contains("Calm Signal Desk"))
         XCTAssertTrue(documentation.contains("Signal Amber"))
         XCTAssertTrue(documentation.contains("Reduce Motion"))
-        XCTAssertTrue(documentation.contains("native sidebar"))
+        XCTAssertTrue(documentation.contains("native toolbar"))
         XCTAssertTrue(documentation.contains("raw status"))
         XCTAssertTrue(documentation.contains("`.soloAssistantSignal()`"))
     }

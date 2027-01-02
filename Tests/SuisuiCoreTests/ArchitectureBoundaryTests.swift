@@ -240,7 +240,8 @@ final class ArchitectureBoundaryTests: XCTestCase {
     func testProjectWorkflowSurfacesAreSplitIntoOwnedViewFiles() throws {
         let expectedSurfaceFiles = [
             ("Sources/SuisuiApp/Views/ProjectWorkflowTodayView.swift", "struct TodayWorkflowView"),
-            ("Sources/SuisuiApp/Views/ProjectWorkflowCatchUpView.swift", "struct CatchUpWorkflowView"),
+            ("Sources/SuisuiApp/Views/TodayDecisionDeckView.swift", "struct TodayDecisionDeckView"),
+            ("Sources/SuisuiApp/Views/TodayDayFlowView.swift", "struct TodayDayFlowView"),
             ("Sources/SuisuiApp/Views/ProjectWorkflowScheduleView.swift", "struct ScheduleWorkflowView"),
             ("Sources/SuisuiApp/Views/ProjectWorkflowDoneView.swift", "struct DoneWorkflowView"),
             ("Sources/SuisuiApp/Views/ProjectWorkflowInboxView.swift", "struct InboxWorkflowView"),
@@ -251,10 +252,14 @@ final class ArchitectureBoundaryTests: XCTestCase {
             XCTAssertTrue(source.contains(marker), "\(path) should own \(marker)")
         }
 
-        let sharedSource = try readPackageFile("Sources/SuisuiApp/Views/ProjectWorkflowSharedViews.swift")
-        XCTAssertTrue(sharedSource.contains("struct WorkflowTaskSurface"))
-        XCTAssertTrue(sharedSource.contains("struct WorkflowHeader"))
-        XCTAssertTrue(sharedSource.contains("struct WorkflowDoneToggle"))
+        // One task row, one entry field, and one page header serve every desk.
+        for (path, marker) in [
+            ("Sources/SuisuiApp/Views/ProjectBoardTaskRow.swift", "struct ProjectBoardTaskRow: View"),
+            ("Sources/SuisuiApp/Views/ProjectBoardComposer.swift", "struct SuisuiComposer: View"),
+            ("Sources/SuisuiApp/Views/SuisuiDesignSystem.swift", "struct SuisuiScreenHeader")
+        ] {
+            XCTAssertTrue(try readPackageFile(path).contains(marker), "\(path) should own \(marker)")
+        }
     }
 
     func testTodayFeaturePublishesOneAggregateStateWithoutObservingBoardAtTheViewRoot() throws {
@@ -289,12 +294,12 @@ final class ArchitectureBoundaryTests: XCTestCase {
 
         for ownershipMarker in [
             "@StateObject private var viewModel: ProjectBoardViewModel",
-            "NavigationSplitView",
             ".inspector(isPresented:",
             ".sheet("
         ] {
             XCTAssertTrue(boardRoot.contains(ownershipMarker), "ProjectBoardView must retain \(ownershipMarker)")
         }
+        XCTAssertFalse(boardRoot.contains("NavigationSplitView"), "three places in the toolbar replace the sidebar")
         for movedDeclaration in [
             "struct TaskInspectorView: View",
             "struct ProjectInspectorView: View"
@@ -313,7 +318,7 @@ final class ArchitectureBoundaryTests: XCTestCase {
 
         XCTAssertTrue(settingsRoot.contains("@StateObject private var settingsViewModel"))
         XCTAssertTrue(settingsRoot.contains("@State private var selectedTab: SettingsTab"))
-        XCTAssertTrue(settingsRoot.contains("TabView(selection: $selectedTab)"))
+        XCTAssertTrue(settingsRoot.contains("SuisuiChoiceBar(choices: categoryChoices, selection: $selectedTab)"))
         for leafType in [
             "struct SettingsOverviewFeatureView: View",
             "struct SettingsAppearanceFeatureView: View",

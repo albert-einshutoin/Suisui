@@ -1,9 +1,9 @@
 # MCP Inspector Evidence
 
-Generated: 2027-01-01T17:37:14Z
+Generated: 2027-01-02T04:48:09Z
 
-- Source commit: `cfd56fe6`
-- Source content: `3459110fc0620dd2add41d6aea63ff6f034dd38e`
+- Source commit: `62451916`
+- Source content: `b349aa9fbd9f23dcf728f1fb42ae41619045a01b`
 - Inspector identity: @modelcontextprotocol/inspector@2.2.0
 
 Scope: validate the release MCP stdio fixture with the official MCP Inspector CLI and Suisui's local JSON-RPC smoke checks.

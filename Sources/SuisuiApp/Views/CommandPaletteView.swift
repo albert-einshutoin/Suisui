@@ -41,7 +41,12 @@ struct CommandPaletteView: View {
     }
 
     private var items: [CommandPaletteItem] {
-        CommandPaletteComposer.items(query: query, projects: projects, smartLists: smartLists)
+        CommandPaletteComposer.items(
+            query: query,
+            projects: projects,
+            smartLists: smartLists,
+            localize: { localizedDisplay($0) }
+        )
     }
 
     var body: some View {
@@ -55,7 +60,8 @@ struct CommandPaletteView: View {
                 .accessibilityHidden(true)
 
             palettePanel
-                .padding(.top, 120)
+                .padding(.top, 72)
+                .padding([.horizontal, .bottom], SuisuiSpacing.lg)
         }
         .onAppear {
             isInputFocused = true
@@ -78,7 +84,7 @@ struct CommandPaletteView: View {
         return VStack(spacing: 0) {
             TextField("Type a command or task…", text: $capture.input)
                 .textFieldStyle(.plain)
-                .font(.title3)
+                .font(.title2)
                 .focused($isInputFocused)
                 .onSubmit {
                     executeSelection(in: visibleItems)
@@ -101,7 +107,7 @@ struct CommandPaletteView: View {
             QuickCaptureDatePreview(capture: $capture, accessibilityPrefix: "command-palette")
                 .padding(.horizontal, SuisuiSpacing.lg)
             searchStatus
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, SuisuiSpacing.lg)
             Divider()
@@ -118,7 +124,7 @@ struct CommandPaletteView: View {
 
                         if !contentItems.isEmpty {
                             Text("Content matches")
-                                .font(.caption.weight(.semibold))
+                                .font(.body.weight(.semibold))
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, SuisuiSpacing.md)
@@ -143,9 +149,9 @@ struct CommandPaletteView: View {
                     proxy.scrollTo(visibleItems[newIndex].id)
                 }
             }
-            .frame(maxHeight: 340)
+            .frame(maxHeight: 400)
         }
-        .frame(width: 560)
+        .frame(maxWidth: 560)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: SuisuiRadius.card, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: SuisuiRadius.card, style: .continuous)
@@ -166,14 +172,14 @@ struct CommandPaletteView: View {
             HStack(spacing: SuisuiSpacing.md) {
                 Image(systemName: item.systemImage)
                     .frame(width: 20)
-                    .foregroundStyle(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(isSelected ? AnyShapeStyle(SuisuiBrand.soloBlue) : AnyShapeStyle(.secondary))
 
                 VStack(alignment: .leading, spacing: 1) {
                     rowTitle(for: item)
                         .lineLimit(1)
                     if let subtitle = item.subtitle {
                         rowSubtitle(for: item, subtitle: subtitle)
-                            .font(.caption)
+                            .font(.body)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -187,7 +193,7 @@ struct CommandPaletteView: View {
             .contentShape(Rectangle())
             .background(
                 RoundedRectangle(cornerRadius: SuisuiRadius.control, style: .continuous)
-                    .fill(isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.18)) : AnyShapeStyle(.clear))
+                    .fill(isSelected ? AnyShapeStyle(SuisuiBrand.soloBlue.opacity(0.18)) : AnyShapeStyle(.clear))
             )
         }
         .buttonStyle(.plain)

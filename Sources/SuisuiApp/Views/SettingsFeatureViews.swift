@@ -17,67 +17,13 @@ enum SettingsFeatureLoadState<Value> {
 @MainActor
 struct SettingsOverviewFeatureView: View {
     let dependencies: SettingsOverviewDependencies
-    @State private var selectedRowID: String?
-    @Environment(\.cockpitAuthoritativeContentWidth) private var authoritativeContentWidth
-
-    private var selectedRow: SettingsReadinessRow? {
-        let rows = dependencies.groups.flatMap(\.rows)
-        if let selectedRowID {
-            return rows.first { $0.id == selectedRowID } ?? rows.first
-        }
-        return rows.first
-    }
 
     var body: some View {
-        GeometryReader { proxy in
-            let layoutWidth = CockpitSplitLayout.layoutWidth(measuredWidth: proxy.size.width, authoritativeContentWidth: authoritativeContentWidth)
-            let isWide = CockpitSplitLayout.presentsSplitRail(
-                measuredWidth: proxy.size.width,
-                authoritativeContentWidth: authoritativeContentWidth
-            )
-            let railWidth = CockpitSplitLayout.railWidth(for: .settings, contentWidth: layoutWidth)
-            Group {
-                if isWide {
-                    HStack(alignment: .top, spacing: CGFloat(CockpitLayoutPolicy.splitSpacing)) {
-                        overviewForm
-                            .cockpitSplitPrimaryColumn()
-                        overviewDetailRail
-                            .cockpitSplitSecondaryRail(width: railWidth)
-                    }
-                    .frame(width: layoutWidth, height: proxy.size.height, alignment: .topLeading)
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: CGFloat(CockpitLayoutPolicy.splitSpacing)) {
-                            overviewForm
-                            overviewDetailRail
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                }
-            }
-        }
-        .onAppear {
-            if selectedRowID == nil {
-                selectedRowID = dependencies.groups.flatMap(\.rows).first?.id
-            }
-        }
-        .onChange(of: dependencies.groups.map(\.group)) { _, _ in
-            let rows = dependencies.groups.flatMap(\.rows)
-            if let selectedRowID, rows.contains(where: { $0.id == selectedRowID }) {
-                return
-            }
-            self.selectedRowID = rows.first?.id
-        }
-    }
-
-    private var overviewForm: some View {
         Form {
             Section("Status Overview") {
                 SettingsStatusOverviewView(
                     groups: dependencies.groups,
-                    performAction: dependencies.performReadinessAction,
-                    selectedRowID: selectedRowID,
-                    onSelectRow: { selectedRowID = $0.id }
+                    performAction: dependencies.performReadinessAction
                 )
 
                 Button {
@@ -113,66 +59,12 @@ struct SettingsOverviewFeatureView: View {
                     .accessibilityHint("Reveals the MCP and Sync tabs and advanced AI options.")
 
                 Text("Reveals MCP, Sync, and managed billing controls.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
 
         }
         .formStyle(.grouped)
-    }
-
-    @ViewBuilder
-    private var overviewDetailRail: some View {
-        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
-            Label("Selected readiness", systemImage: "sidebar.right")
-                .font(SuisuiTypography.sectionTitle)
-
-            if let selectedRow {
-                Text(localizedSettingsDisplay(selectedRow.title))
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(localizedSettingsDisplay(selectedRow.detail))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if let action = selectedRow.action {
-                    Button(actionTitle(for: action)) {
-                        dependencies.performReadinessAction(action)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .accessibilityIdentifier("settings-overview-detail-action")
-                } else {
-                    Text("No action needed now.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                Text("Select a readiness row to review details.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card, style: .continuous))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings-overview-detail-rail")
-    }
-
-    private func actionTitle(for action: SettingsReadinessAction) -> String {
-        switch action {
-        case .openAI: localizedSettingsDisplay("Open AI")
-        case .openPrivacy: localizedSettingsDisplay("Open Privacy")
-        case .showAdvanced: localizedSettingsDisplay("Show Advanced")
-        case .openMCP: localizedSettingsDisplay("Open MCP")
-        case .openSync: localizedSettingsDisplay("Open Sync")
-        case .retry: localizedSettingsDisplay("Retry")
-        }
     }
 }
 
@@ -223,10 +115,10 @@ struct ProValueOverviewRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Pro unlocks sync and advanced MCP execution", systemImage: "sparkles")
-                .font(.subheadline.weight(.semibold))
+                .font(.body.weight(.semibold))
 
             Text("Local Project and Task CRUD stays free. Paid paths fail closed before upload or tools/call when entitlement, backend, policy, or approval is missing.")
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -296,23 +188,23 @@ struct ProValueOverviewItem: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.caption.weight(.semibold))
+                Text(localizedDisplay(title))
+                    .font(.body.weight(.semibold))
                     .lineLimit(1)
 
                 Text(localizedSettingsDisplay(statusLabel))
-                    .font(.caption2.weight(.semibold))
+                    .font(.callout.weight(.semibold))
                     .foregroundStyle(tone.color)
                     .lineLimit(1)
 
                 Text(localizedSettingsDisplay(valueLabel))
-                    .font(.caption2)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Label(localizedSettingsDisplay(boundaryLabel), systemImage: "lock.shield")
-                    .font(.caption2)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -345,6 +237,73 @@ struct LocalizedValueLabeledContent: View {
     }
 }
 
+/// Save state and the result of the last change, below every category. Edits are
+/// kept only after saving, so the one Save button stays in view until then.
+struct SettingsNoticeBar: View {
+    @ObservedObject var settingsViewModel: AppSettingsViewModel
+    @State private var successNotice: String?
+    @State private var successSequence = 0
+
+    var body: some View {
+        // A real container: modifiers on an empty Group never subscribe.
+        VStack(spacing: 0) {
+            if showsContent {
+                VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                    if let errorMessage = settingsViewModel.errorMessage {
+                        notice(errorMessage, tone: .danger)
+                    } else if let successNotice, !settingsViewModel.hasUnsavedChanges {
+                        notice(successNotice, tone: .ready)
+                    }
+                    if settingsViewModel.hasUnsavedChanges {
+                        HStack(spacing: SuisuiSpacing.md) {
+                            Text("Your changes aren't saved yet.")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Save Settings") {
+                                settingsViewModel.saveSettings()
+                            }
+                            .buttonStyle(.suisuiPrimary)
+                            .keyboardShortcut("s")
+                            .accessibilityIdentifier("settings-save-button")
+                            .accessibilityHint("Persists non-secret settings to local UserDefaults.")
+                        }
+                    }
+                }
+                .padding(.vertical, SuisuiSpacing.md)
+                .suisuiPageColumn()
+                .background(SuisuiSurface.canvas)
+            }
+        }
+        .onReceive(settingsViewModel.$successMessage.dropFirst()) { message in
+            successNotice = message
+            successSequence += 1
+            announce(message)
+        }
+        .onReceive(settingsViewModel.$errorMessage.dropFirst(), perform: announce)
+        .task(id: successSequence) {
+            // Errors stay until the next change; a confirmation needs no dismissal.
+            guard successNotice != nil, (try? await Task.sleep(for: .seconds(4))) != nil else { return }
+            successNotice = nil
+        }
+    }
+
+    private var showsContent: Bool {
+        settingsViewModel.hasUnsavedChanges || settingsViewModel.errorMessage != nil || successNotice != nil
+    }
+
+    private func announce(_ message: String?) {
+        guard let message else { return }
+        AccessibilityNotification.Announcement(localizedSettingsDisplay(message)).post()
+    }
+
+    private func notice(_ message: String, tone: SettingsStatusTone) -> some View {
+        Label(localizedSettingsDisplay(message), systemImage: tone.systemImage)
+            .font(.body)
+            .foregroundStyle(tone.color)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("settings-notice")
+    }
+}
+
 enum SettingsStatusTone {
     case ready
     case warning
@@ -354,13 +313,13 @@ enum SettingsStatusTone {
     var color: Color {
         switch self {
         case .ready:
-            .green
+            SuisuiTone.positive.color
         case .warning:
-            .orange
+            SuisuiTone.caution.color
         case .danger:
-            .red
+            SuisuiTone.danger.color
         case .neutral:
-            .secondary
+            SuisuiTone.neutral.color
         }
     }
 

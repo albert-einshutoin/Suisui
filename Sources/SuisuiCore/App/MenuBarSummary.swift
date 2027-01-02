@@ -1,30 +1,40 @@
 import Combine
 import Foundation
 
+public struct MenuBarRecentProject: Equatable, Sendable, Identifiable {
+    public let id: Int64
+    public let title: String
+
+    public init(id: Int64, title: String) {
+        self.id = id
+        self.title = title
+    }
+}
+
 public struct MenuBarSummary: Equatable, Sendable {
     public var todayTaskCount: Int
     public var overdueTaskCount: Int
     public var dueThisWeekCount: Int
-    public var recentProjectTitles: [String]
+    public var recentProjects: [MenuBarRecentProject]
 
     public init(
         todayTaskCount: Int = 0,
         overdueTaskCount: Int = 0,
         dueThisWeekCount: Int = 0,
-        recentProjectTitles: [String] = []
+        recentProjects: [MenuBarRecentProject] = []
     ) {
         self.todayTaskCount = todayTaskCount
         self.overdueTaskCount = overdueTaskCount
         self.dueThisWeekCount = dueThisWeekCount
-        self.recentProjectTitles = recentProjectTitles
+        self.recentProjects = recentProjects
     }
 
-    public init(deadlineSummary: DeadlineSummary, recentProjectTitles: [String] = []) {
+    public init(deadlineSummary: DeadlineSummary, recentProjects: [MenuBarRecentProject] = []) {
         self.init(
             todayTaskCount: deadlineSummary.today.count,
             overdueTaskCount: deadlineSummary.overdue.count,
             dueThisWeekCount: deadlineSummary.thisWeek.count,
-            recentProjectTitles: recentProjectTitles
+            recentProjects: recentProjects
         )
     }
 
@@ -72,7 +82,7 @@ public struct MenuBarSummaryViewModel: Equatable, Sendable {
     }
 
     public var hasRecentProjects: Bool {
-        !summary.recentProjectTitles.isEmpty
+        !summary.recentProjects.isEmpty
     }
 
     public var rows: [MenuBarSummaryRow] {
@@ -93,7 +103,7 @@ public struct MenuBarSummaryViewModel: Equatable, Sendable {
         guard summary.todayTaskCount == 0,
               summary.overdueTaskCount == 0,
               summary.dueThisWeekCount == 0,
-              summary.recentProjectTitles.isEmpty else {
+              summary.recentProjects.isEmpty else {
             return nil
         }
 
@@ -124,10 +134,10 @@ public final class SQLiteMenuBarSummaryProvider: MenuBarSummaryProviding, @unche
 
     public func loadMenuBarSummary() throws -> MenuBarSummary {
         let deadlineSummary = try DeadlineQueryService(projectStore: projectStore, taskStore: taskStore).summary()
-        let recentProjectTitles = try projectStore.list().prefix(3).map(\.title)
+        let recentProjects = try projectStore.list().prefix(3).map { MenuBarRecentProject(id: $0.id, title: $0.title) }
         return MenuBarSummary(
             deadlineSummary: deadlineSummary,
-            recentProjectTitles: Array(recentProjectTitles)
+            recentProjects: Array(recentProjects)
         )
     }
 }

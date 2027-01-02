@@ -8,7 +8,7 @@ final class CommandPaletteTests: XCTestCase {
         }
     }
 
-    func testEmptyQueryListsDestinationsWindowActionsThenProjects() {
+    func testEmptyQueryListsPlacesInSidebarOrderThenProjects() {
         let items = CommandPaletteComposer.items(
             query: "  ",
             projects: makeProjects([
@@ -21,13 +21,14 @@ final class CommandPaletteTests: XCTestCase {
         XCTAssertEqual(
             items.map(\.id),
             [
+                "window-voice-command",
                 "destination-today",
+                "destination-schedule",
+                "destination-projects",
                 "destination-inbox",
                 "destination-assistant-queue",
-                "destination-schedule",
                 "destination-done",
                 "destination-catch-up",
-                "window-voice-command",
                 "window-settings",
                 "project-1",
                 "project-2"
@@ -39,10 +40,10 @@ final class CommandPaletteTests: XCTestCase {
             }
             return false
         })
-        XCTAssertEqual(items[0].kind, .openDestination(.today))
-        XCTAssertEqual(items[6].kind, .openVoiceCommandWindow)
-        XCTAssertEqual(items[7].kind, .openSettingsWindow)
-        XCTAssertEqual(items[8].kind, .openProject(id: 1, title: "Release prep"))
+        XCTAssertEqual(items[1].kind, .openDestination(.today))
+        XCTAssertEqual(items[0].kind, .openVoiceCommandWindow)
+        XCTAssertEqual(items[8].kind, .openSettingsWindow)
+        XCTAssertEqual(items[9].kind, .openProject(id: 1, title: "Release prep"))
     }
 
     func testEmptyQueryCapsProjectsAtFiveNonArchived() {
@@ -50,7 +51,7 @@ final class CommandPaletteTests: XCTestCase {
         let items = CommandPaletteComposer.items(query: "", projects: projects)
 
         let projectItems = items.filter { $0.id.hasPrefix("project-") }
-        XCTAssertEqual(projectItems.count, 4, "cap of 12 leaves room for 4 of the 5 eligible projects")
+        XCTAssertEqual(projectItems.count, 3, "cap of 12 leaves room for 3 of the 5 eligible projects")
         XCTAssertEqual(items.count, CommandPaletteComposer.maxItemCount)
     }
 
@@ -67,6 +68,26 @@ final class CommandPaletteTests: XCTestCase {
         let boundaryScore = try XCTUnwrap(CommandPaletteComposer.fuzzyScore(query: "q", candidate: "Assistant Queue"))
         let interiorScore = try XCTUnwrap(CommandPaletteComposer.fuzzyScore(query: "s", candidate: "Assistant Queue"))
         XCTAssertGreaterThan(boundaryScore, interiorScore, "word boundaries outrank interior matches")
+    }
+
+    func testQueryFindsPlacesByTheirNameInTheAppLanguage() {
+        let names = ["Pending Actions": "確認待ち", "Today": "今日"]
+        let items = CommandPaletteComposer.items(query: "確認", projects: [], localize: { names[$0] ?? $0 })
+
+        XCTAssertEqual(items.map(\.id), ["create-inbox-task", "destination-assistant-queue"])
+        XCTAssertTrue(
+            CommandPaletteComposer.items(query: "pending", projects: [], localize: { names[$0] ?? $0 })
+                .contains { $0.id == "destination-assistant-queue" },
+            "the English name keeps working in every language"
+        )
+    }
+
+    func testTypingAFullPlaceNameGoesThereBeforeCapturing() {
+        let names = ["Today": "今日"]
+        for query in ["today", "今日"] {
+            let items = CommandPaletteComposer.items(query: query, projects: [], localize: { names[$0] ?? $0 })
+            XCTAssertEqual(items.prefix(2).map(\.id), ["destination-today", "create-inbox-task"], query)
+        }
     }
 
     func testQueryPutsCreateInboxTaskFirstThenFuzzyMatches() {
@@ -163,7 +184,7 @@ final class CommandPaletteTests: XCTestCase {
             ])
         )
 
-        let matchIDs = items.dropFirst().map(\.id)
+        let matchIDs = items.map(\.id).filter { $0.hasPrefix("project-") }
         XCTAssertEqual(matchIDs, ["project-2", "project-1"], "equal scores fall back to title ordering")
     }
 

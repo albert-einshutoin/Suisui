@@ -117,6 +117,19 @@ public final class VoiceCaptureViewModel: ObservableObject {
     @Published public private(set) var failureRecovery: VoiceCaptureFailureRecovery?
     @Published public private(set) var conversationWorkspaceScope =
         VoiceTaskConversationWorkspacePresentation.Scope()
+    /// The words last handed over, kept so an unsent draft can be told apart.
+    @Published private(set) var submittedDraftText: String?
+    /// Sent, and still waiting for its reply.
+    @Published public private(set) var pendingExchange: SecretaryExchange?
+    @Published public private(set) var exchanges: [SecretaryExchange] = []
+    @Published private var heldText = ""
+    private var startedAt: Date
+    private let now: () -> Date
+    /// Only a request that was spoken is answered out loud.
+    private var repliesAloud = false
+    /// A connected provider would have been able to take the last request.
+    private var lacksProvider = false
+    private var answeredByProvider = false
     @Published public private(set) var conversationWorkspaceTurns:
         [VoiceTaskConversationWorkspacePresentation.Turn] = []
     @Published public private(set) var conversationWorkspaceTurnListState:
@@ -228,8 +241,11 @@ public final class VoiceCaptureViewModel: ObservableObject {
         lowLatencySegmentOutputURLProvider: @escaping @Sendable () -> URL = {
             FileManager.default.temporaryDirectory
                 .appendingPathComponent("suisui-low-latency-\(UUID().uuidString).m4a")
-        }
+        },
+        now: @escaping () -> Date = { Date() }
     ) {
+        self.now = now
+        startedAt = now()
         let staleRecordingCleanupFailures =
             Self.removeStaleTemporaryVoiceRecordings(
                 in: FileManager.default.temporaryDirectory,
@@ -363,10 +379,95 @@ public final class VoiceCaptureViewModel: ObservableObject {
         self.temporaryRecordingRemover = temporaryRecordingRemover
     }
 
+    /// What the field shows. Words already sent belong to the conversation, and
+    /// words typed while waiting are held here so they cannot cancel the reply.
+    public var unsentText: String {
+        if !heldText.isEmpty { return heldText }
+        return submittedDraftText == draft.text ? "" : draft.text
+    }
+
+    public var isPreparingReply: Bool {
+        pendingExchange != nil && clarificationQuestion == nil
+    }
+
+    public func write(_ text: String) {
+        guard !isPreparingReply else {
+            heldText = text
+            return
+        }
+        heldText = ""
+        updateDraftText(text)
+        // The same words typed again are new words, not the ones already sent.
+        submittedDraftText = nil
+    }
+
+    public var canSendUnsentText: Bool {
+        canStartRequest && !unsentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public func sendUnsentText() async {
+        let text = unsentText
+        guard canSendUnsentText, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        await send(text)
+    }
+
+    /// Brings the words back into the field, after anything already there.
+    public func rewrite(_ exchange: SecretaryExchange) {
+        write(joiningUnsentText(with: exchange.request))
+    }
+
+    public func tryAgain(_ exchange: SecretaryExchange) async {
+        guard canStartRequest, exchange.canTryAgain else { return }
+        // Words waiting in the field are not part of this request.
+        let waiting = unsentText
+        updateDraftText(exchange.request)
+        heldText = waiting
+        await generatePlan()
+    }
+
+    func send(_ text: String) async {
+        heldText = ""
+        updateDraftText(text)
+        await generatePlan()
+    }
+
+    func joiningUnsentText(with text: String) -> String {
+        let unsent = unsentText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return unsent.isEmpty || unsent == text ? text : unsent + "\n" + text
+    }
+
+    /// An AI setup that did not pass its check at launch can only be put right
+    /// in Settings, whatever was asked.
+    public var currentRecovery: VoiceCaptureFailureRecovery? {
+        runtimeValidationMessage == nil ? failureRecovery : .openSettings
+    }
+
+    /// False while replacing this object would lose work in progress.
+    public var canBeRebuilt: Bool {
+        pendingExchange == nil && clarificationQuestion == nil && phase != .recording && phase != .transcribing
+    }
+
+    /// Carries the conversation over to a runtime built from new settings.
+    public func continueConversation(of previous: VoiceCaptureViewModel) {
+        exchanges = previous.exchanges
+        startedAt = previous.startedAt
+        write(previous.unsentText)
+    }
+
+    /// Requests from earlier runs. Their replies were never saved.
+    public var earlierRequests: [VoiceTaskConversationWorkspacePresentation.Turn] {
+        conversationWorkspaceTurns.filter { $0.createdAt < startedAt }
+    }
+
     public var canGeneratePlan: Bool {
+        canStartRequest && draft.canGeneratePlan
+    }
+
+    /// Whether new words could be sent now, whatever the field holds.
+    var canStartRequest: Bool {
         runtimeValidationMessage == nil
-            && draft.canGeneratePlan
             && clarificationSession == nil
+            && !isPreparingReply
             && conversationWorkspaceSessionState != .paused
             && conversationWorkspaceSessionState != .archived
             && phase != .generatingPlan
@@ -400,7 +501,7 @@ public final class VoiceCaptureViewModel: ObservableObject {
                 {
                     let expectedUpdatedAt = existing.updatedAt
                     let nextUpdateValue = max(
-                        Date().timeIntervalSinceReferenceDate,
+                        self.now().timeIntervalSinceReferenceDate,
                         expectedUpdatedAt.timeIntervalSinceReferenceDate.nextUp
                     )
                     let updatedAt = Date(
@@ -429,7 +530,8 @@ public final class VoiceCaptureViewModel: ObservableObject {
                     entryPoint: entryPoint,
                     activeProjectID: activeProjectID,
                     activeTaskID: activeTaskID,
-                    resumeSummary: scope.accessibilityValue
+                    resumeSummary: scope.accessibilityValue,
+                    createdAt: now()
                 )
                 try store.createSession(created)
                 session = created
@@ -593,7 +695,7 @@ public final class VoiceCaptureViewModel: ObservableObject {
         do {
             let now = Date(
                 timeIntervalSinceReferenceDate: max(
-                    Date().timeIntervalSinceReferenceDate,
+                    self.now().timeIntervalSinceReferenceDate,
                     expectedUpdatedAt.timeIntervalSinceReferenceDate.nextUp
                 )
             )
@@ -629,30 +731,14 @@ public final class VoiceCaptureViewModel: ObservableObject {
     private static func workspaceTurn(
         _ turn: VoiceTaskConversationTurn
     ) -> VoiceTaskConversationWorkspacePresentation.Turn? {
-        let author: VoiceTaskConversationWorkspacePresentation.Turn.Author
-        let text: String
-        switch turn.author {
-        case .user:
-            guard let displayText =
-                turn.userConfirmedText ?? turn.rawTranscript
-            else {
-                return nil
-            }
-            author = .user
-            text = displayText
-        case .assistant:
-            author = .assistant
-            text = String(localized: "Structured response recorded.")
-        case .system:
-            author = .system
-            text = String(localized: "Conversation state updated.")
+        // Replies and state changes are saved without their words, so only what
+        // the person said can be shown again.
+        guard turn.author == .user,
+              let text = turn.userConfirmedText ?? turn.rawTranscript
+        else {
+            return nil
         }
-        return .init(
-            id: turn.id,
-            author: author,
-            text: text,
-            createdAt: turn.createdAt
-        )
+        return .init(id: turn.id, text: text, createdAt: turn.createdAt)
     }
 
     public var canSaveDraftToInbox: Bool {
@@ -717,7 +803,9 @@ public final class VoiceCaptureViewModel: ObservableObject {
     public func restoreConversationIfNeeded() async {
         guard let conversationOrchestrator,
               orchestratedClarificationQuestion == nil,
-              clarificationSession == nil
+              clarificationSession == nil,
+              pendingExchange == nil,
+              exchanges.isEmpty
         else {
             return
         }
@@ -735,7 +823,16 @@ public final class VoiceCaptureViewModel: ObservableObject {
         if case .canceled = outcome {
             return
         }
+        guard activeConversationSourceTurnID == sourceTurnID else { return }
+        let request = if case .review(let plan) = outcome { plan.userInput } else { "" }
+        pendingExchange = SecretaryExchange(id: sourceTurnID, request: request)
         await applyConversationOutcome(outcome, sourceTurnID: sourceTurnID)
+        if case .proposal = settledReply {
+            recordReply(to: sourceTurnID)
+        } else if clarificationQuestion == nil, pendingExchange?.id == sourceTurnID {
+            // Nobody asked for anything yet, so there is nothing to reply to.
+            pendingExchange = nil
+        }
     }
 
     public func updateDraftText(_ text: String) {
@@ -750,6 +847,8 @@ public final class VoiceCaptureViewModel: ObservableObject {
         localTriageDecision = nil
         publicAlphaWorkReference = nil
         draftSource = .text
+        submittedDraftText = nil
+        pendingExchange = nil
         draft.text = text
         conversationWorkspaceLocalAnswerItems = []
         conversationWorkspaceResolvedTarget = nil
@@ -780,6 +879,9 @@ public final class VoiceCaptureViewModel: ObservableObject {
         publicAlphaWorkReference = nil
         localTriageDecision = nil
         draftSource = .text
+        submittedDraftText = nil
+        pendingExchange = nil
+        heldText = ""
         draft = TranscriptDraft()
         conversationWorkspaceLocalAnswerItems = []
         conversationWorkspaceResolvedTarget = nil
@@ -818,11 +920,12 @@ public final class VoiceCaptureViewModel: ObservableObject {
     }
 
     public func startLowLatencyVoiceAgentMode(
-        currentDate: Date = Date(),
+        currentDate: Date? = nil,
         timeZoneIdentifier: String = TimeZone.autoupdatingCurrent.identifier,
         availableTools: [ActionTool] = ActionTool.defaultPlanningTools,
         knowledgeFrameCandidates: [KnowledgeFrameCandidate] = []
     ) async {
+        let currentDate = currentDate ?? now()
         stopLowLatencyVoiceAgentMode()
         let settings = appSettingsProvider().normalizedForRuntime
         guard phase != .recording, phase != .transcribing, phase != .generatingPlan else {
@@ -1015,10 +1118,83 @@ public final class VoiceCaptureViewModel: ObservableObject {
 
     public func generatePlan(
         source: RequestSource? = nil,
-        currentDate: Date = Date(),
+        currentDate: Date? = nil,
         timeZoneIdentifier: String = TimeZone.autoupdatingCurrent.identifier,
         availableTools: [ActionTool] = ActionTool.defaultPlanningTools,
         knowledgeFrameCandidates: [KnowledgeFrameCandidate] = []
+    ) async {
+        let sourceTurnID = UUID()
+        await prepareReply(
+            sourceTurnID: sourceTurnID,
+            source: source,
+            currentDate: currentDate ?? now(),
+            timeZoneIdentifier: timeZoneIdentifier,
+            availableTools: availableTools,
+            knowledgeFrameCandidates: knowledgeFrameCandidates
+        )
+        if phase == .generatingPlan, pendingExchange?.id == sourceTurnID {
+            phase = .failed("Voice conversation could not continue safely. Please try again.")
+        }
+        recordReply(to: sourceTurnID)
+    }
+
+    /// Every way a request can end passes through here, so a new route cannot
+    /// forget to say something back.
+    private func recordReply(to sourceTurnID: UUID?) {
+        guard var exchange = pendingExchange, exchange.id == sourceTurnID,
+              let reply = settledReply else { return }
+        exchange.reply = reply
+        pendingExchange = nil
+        exchanges.append(exchange)
+    }
+
+    /// Nil while the request is still being worked on or needs an answer.
+    private var settledReply: SecretaryReply? {
+        guard clarificationQuestion == nil else { return nil }
+        switch phase {
+        case .recording, .transcribing, .generatingPlan:
+            return nil
+        case .needsClarification(let prompt):
+            // Without a question to answer, the prompt is the end of the road.
+            return .failed(message: prompt, recovery: nil)
+        case .failed(let message):
+            return .failed(message: message, recovery: currentRecovery)
+        case .reviewReady:
+            if dailyPlanningReviewRequest != nil { return .dayPlan }
+            if let inboxTriageRequest { return .inboxTriage(inboxTriageRequest.command.action) }
+            guard let assistantQueueItem else {
+                return .failed(message: "The proposal could not be prepared for Review.", recovery: nil)
+            }
+            return .proposal(
+                itemID: assistantQueueItem.id,
+                summary: assistantQueueItem.redactedSummary,
+                steps: planningResponse?.actionPlan?.actions.map(SecretaryReply.Step.init) ?? []
+            )
+        case .idle:
+            switch workspaceAnswer {
+            case .answered(let text, let contextCount):
+                return .answer(
+                    text: text,
+                    items: conversationWorkspaceLocalAnswerItems,
+                    basis: answeredByProvider
+                        ? .provider(id: llmProvider.providerID, contextCount: contextCount)
+                        : .thisMac
+                )
+            case .failed(let message):
+                return .failed(message: message, recovery: currentRecovery)
+            case .idle, .retrieving, .answering:
+                return .notUnderstood(needsProvider: lacksProvider)
+            }
+        }
+    }
+
+    private func prepareReply(
+        sourceTurnID: UUID,
+        source: RequestSource?,
+        currentDate: Date,
+        timeZoneIdentifier: String,
+        availableTools: [ActionTool],
+        knowledgeFrameCandidates: [KnowledgeFrameCandidate]
     ) async {
         failureRecovery = nil
         guard draft.canGeneratePlan else {
@@ -1026,19 +1202,25 @@ public final class VoiceCaptureViewModel: ObservableObject {
             return
         }
 
+        workspaceAnswer = .idle
+        answeredByProvider = false
+        lacksProvider = false
+        submittedDraftText = draft.text
+        let input = draft.normalizedText
+        pendingExchange = SecretaryExchange(id: sourceTurnID, request: input)
         if let runtimeValidationMessage {
             phase = .failed(runtimeValidationMessage)
             return
         }
-
-        workspaceAnswer = .idle
-        let input = draft.normalizedText
+        // Busy from the first moment: looking for a provider can take a while,
+        // and a second press must not send the same words twice.
+        phase = .generatingPlan
         let requestSource = source ?? draftSource
+        repliesAloud = requestSource == .voice
         let selectedTaskID = conversationWorkspaceSession?.activeTaskID
         let selectedProjectID = conversationWorkspaceSession?.activeProjectID
         if orchestratedClarificationQuestion != nil { cancelOrchestratedClarificationIfNeeded() }
         clarificationQuestionCount = 0
-        let sourceTurnID = UUID()
         activeConversationSourceTurnID = sourceTurnID
         await waitForPendingConversationCancellation()
         guard activeConversationSourceTurnID == sourceTurnID, draft.normalizedText == input else { return }
@@ -1104,6 +1286,7 @@ public final class VoiceCaptureViewModel: ObservableObject {
             guard activeConversationSourceTurnID == sourceTurnID, draft.normalizedText == input else { return }
             request = makeRequest(readiness: readiness.map { [$0] } ?? [])
             decision = LocalTriageRouter().evaluate(request)
+            lacksProvider = decision.missingFields.contains(.provider)
         }
         switch decision.operation {
         case .taskCreate: routedCommand.intent = .taskCreate
@@ -1127,13 +1310,27 @@ public final class VoiceCaptureViewModel: ObservableObject {
             )
             return
         }
+        if decision.operation == .unsupported, ComposerIntent.suggested(for: input) == .ask,
+           workspaceContextRetriever != nil, llmProvider is AnswerGeneratingLLMProvider {
+            let readiness = await planningReadinessProvider()
+            guard activeConversationSourceTurnID == sourceTurnID, draft.normalizedText == input else { return }
+            if let readiness, readiness.isReady, readiness.providerID == ProviderID(llmProvider.providerID) {
+                await askWorkspaceQuestion(currentDate: currentDate, timeZoneIdentifier: timeZoneIdentifier)
+                guard activeConversationSourceTurnID == sourceTurnID, draft.normalizedText == input else { return }
+                answeredByProvider = true
+                phase = .idle
+                return
+            }
+            lacksProvider = true
+        }
         if let conversationOrchestrator {
             do {
                 let prepared: VoiceTaskConversationPreparedBegin?
                 if decision.operation == .taskCreate {
                     prepared = .taskCreation(
                         transcript: input, triage: decision,
-                        selectedProjectID: selectedProjectID
+                        selectedProjectID: selectedProjectID,
+                        at: currentDate, timeZoneIdentifier: timeZoneIdentifier
                     )
                 } else {
                     prepared = try conversationCommandPreparer?.prepare(
@@ -1206,9 +1403,10 @@ public final class VoiceCaptureViewModel: ObservableObject {
     }
 
     public func saveDraftToInbox(
-        at date: Date = Date(),
+        at date: Date? = nil,
         createdAt: String? = nil
     ) {
+        let date = date ?? now()
         guard let inboxCaptureSaver else {
             auditErrorMessage = "Voice Inbox capture is unavailable because local voice stores could not be opened."
             return
@@ -1259,7 +1457,7 @@ public final class VoiceCaptureViewModel: ObservableObject {
     public func submitClarificationAnswer(
         _ answer: String,
         inputMode: ClarificationInputMode = .typed,
-        currentDate: Date = Date(),
+        currentDate: Date? = nil,
         timeZoneIdentifier: String = TimeZone.autoupdatingCurrent.identifier,
         availableTools: [ActionTool] = ActionTool.defaultPlanningTools,
         knowledgeFrameCandidates: [KnowledgeFrameCandidate] = []
@@ -1270,7 +1468,7 @@ public final class VoiceCaptureViewModel: ObservableObject {
         await submitClarificationAnswer(
             answer,
             inputMode: inputMode,
-            currentDate: currentDate,
+            currentDate: currentDate ?? now(),
             timeZoneIdentifier: timeZoneIdentifier,
             availableTools: availableTools,
             knowledgeFrameCandidates: knowledgeFrameCandidates,
@@ -1281,17 +1479,24 @@ public final class VoiceCaptureViewModel: ObservableObject {
     private func submitClarificationAnswer(
         _ answer: String,
         inputMode: ClarificationInputMode = .typed,
-        currentDate: Date = Date(),
+        currentDate: Date? = nil,
         timeZoneIdentifier: String = TimeZone.autoupdatingCurrent.identifier,
         availableTools: [ActionTool] = ActionTool.defaultPlanningTools,
         knowledgeFrameCandidates: [KnowledgeFrameCandidate] = [],
         expectedRecordingOperationID: UUID? = nil
     ) async {
+        let currentDate = currentDate ?? now()
         if let expectedRecordingOperationID,
            recordingOperationID != expectedRecordingOperationID
         {
             return
         }
+        repliesAloud = inputMode == .voice
+        let exchangeID = pendingExchange?.id
+        if let prompt = clarificationQuestion?.prompt {
+            pendingExchange?.followUp(prompt, answer: answer)
+        }
+        defer { recordReply(to: exchangeID) }
         if let conversationOrchestrator,
            orchestratedClarificationQuestion != nil
         {
@@ -1371,9 +1576,10 @@ public final class VoiceCaptureViewModel: ObservableObject {
     /// context, ask the configured provider for a short speakable answer,
     /// then hand the redacted answer to the readout closure for TTS.
     public func askWorkspaceQuestion(
-        currentDate: Date = Date(),
+        currentDate: Date? = nil,
         timeZoneIdentifier: String = TimeZone.autoupdatingCurrent.identifier
     ) async {
+        let currentDate = currentDate ?? now()
         let question = draft.normalizedText
         guard !question.isEmpty else {
             workspaceAnswer = .failed("Type or dictate a question first.")
@@ -1415,6 +1621,11 @@ public final class VoiceCaptureViewModel: ObservableObject {
         )
         do {
             let answer = try await answeringProvider.generateAnswer(for: request)
+            // An answer to words that have since been edited is not an answer.
+            guard draft.normalizedText == question else {
+                workspaceAnswer = .idle
+                return
+            }
             // Defensive redaction: the provider was already given redacted
             // context, but the model could still echo secrets or paths from
             // the question itself.
@@ -1423,6 +1634,11 @@ public final class VoiceCaptureViewModel: ObservableObject {
             workspaceAnswer = .answered(text: redactedAnswer, contextCount: snippets.count)
             workspaceAnswerReadout?(redactedAnswer)
         } catch {
+            guard draft.normalizedText == question else {
+                workspaceAnswer = .idle
+                return
+            }
+            failureRecovery = Self.failureRecovery(for: error)
             workspaceAnswer = .failed(userMessage(for: error))
         }
     }
@@ -1443,6 +1659,9 @@ public final class VoiceCaptureViewModel: ObservableObject {
     }
 
     public func cancelClarification() {
+        // The request goes back into the field instead of disappearing.
+        submittedDraftText = nil
+        pendingExchange = nil
         cancelCurrentVoiceInput()
         stopConversationReadout()
         clarificationSession = nil
@@ -1611,7 +1830,7 @@ public final class VoiceCaptureViewModel: ObservableObject {
                     plan: plan,
                     sourceTurnID: sourceTurnID,
                     queueItem: queueItem,
-                    at: Date()
+                    at: now()
                 )
                 guard activeConversationSourceTurnID == sourceTurnID else { return }
                 assistantQueueItem = persisted
@@ -1649,6 +1868,7 @@ public final class VoiceCaptureViewModel: ObservableObject {
             phase = .idle
             readConversationAloud(answer.text)
         case .canceled:
+            pendingExchange = nil
             conversationWorkspaceLocalAnswerItems = []
             orchestratedClarificationQuestion = nil
             phase = .idle
@@ -1684,7 +1904,7 @@ public final class VoiceCaptureViewModel: ObservableObject {
     }
 
     private func readConversationAloud(_ text: String) {
-        guard let conversationReadout else { return }
+        guard repliesAloud, let conversationReadout else { return }
         stopConversationReadout()
         let readoutID = UUID()
         let task = conversationReadout(text)
@@ -2421,7 +2641,7 @@ public final class VoiceCaptureViewModel: ObservableObject {
                         plan: plan,
                         sourceTurnID: sourceTurnID,
                         queueItem: queueItem,
-                        at: Date()
+                        at: now()
                     )
                     guard activeConversationSourceTurnID == sourceTurnID else { return }
                     assistantQueueItem = persisted

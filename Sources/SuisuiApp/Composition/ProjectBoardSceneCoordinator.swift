@@ -4,6 +4,11 @@ import SuisuiCore
 
 enum ProjectBoardShortcutAction {
     case commandPalette
+    case createTask
+    case createProject
+    case toggleConversation
+    case toggleInspector
+    case toggleTerminal
     case route(BoardRoute)
 }
 
@@ -89,6 +94,13 @@ final class ProjectBoardSceneCoordinator: ObservableObject {
             object: ProjectBoardShortcutRequest(sceneID: activeSceneID, action: action)
         )
         return true
+    }
+
+    /// Without a board there is nothing to toggle or search, so the shortcut
+    /// brings the board back instead of being ignored.
+    func requestShortcutOrOpenWindow(_ action: ProjectBoardShortcutAction, openWindow: () -> Void) {
+        guard !requestShortcut(action) else { return }
+        openWindow()
     }
 
     func openInActiveSceneOrRequestNew(route: BoardRoute, openWindow: () -> Void) {

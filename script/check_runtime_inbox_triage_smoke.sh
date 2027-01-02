@@ -268,12 +268,6 @@ pressButtonUntilSQLiteValue() {
   local actual=""
 
   while true; do
-    # Scheduling lives in the real selected-item context menu. Open that
-    # visible menu before each retry so this gate never relies on a hidden
-    # surrogate control or a shortcut whose dispatch can vary by focus.
-    if [[ "$fragment" == "inbox-action-schedule-today" ]]; then
-      pressButtonContaining "inbox-selected-item-more"
-    fi
     pressButtonContaining "$fragment"
 
     local postcondition_deadline=$((SECONDS + 3))
@@ -452,7 +446,7 @@ SELECT id, name, body FROM knowledge_frames WHERE name='AX Local Knowledge';
 COMMIT;
 SQL
 knowledge_id="$(query_single_value "SELECT id FROM knowledge_frames WHERE name='AX Local Knowledge';")"
-pressButtonContaining "sidebar-open-search"
+pressButtonContaining "project-board-search"
 setTextFieldContaining "command-palette-input" "architecturepreviewmarker"
 wait_for_identifier "command-palette-fts-knowledge-$knowledge_id"
 pressButtonContaining "command-palette-fts-knowledge-$knowledge_id"
@@ -462,7 +456,7 @@ pressButtonContaining "knowledge-preview-close"
 # Temporarily remove only the knowledge lookup table to exercise failure and
 # recovery through Retry. Keep the board's task/project tables intact.
 "$SQLITE3" "$database_path" "ALTER TABLE knowledge_frames RENAME TO smoke_unavailable_knowledge_frames;"
-pressButtonContaining "sidebar-open-search"
+pressButtonContaining "project-board-search"
 setTextFieldContaining "command-palette-input" "axsearchabsentfixture"
 wait_for_identifier "command-palette-search-error"
 "$SQLITE3" "$database_path" "ALTER TABLE smoke_unavailable_knowledge_frames RENAME TO knowledge_frames;"

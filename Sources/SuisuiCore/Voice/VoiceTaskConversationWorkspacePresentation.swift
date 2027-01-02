@@ -37,34 +37,6 @@ public struct VoiceTaskConversationWorkspacePresentation: Equatable, Sendable {
                 String(localized: "Blocked")
             }
         }
-
-        public var systemImage: String {
-            switch self {
-            case .ready:
-                "checkmark.circle"
-            case .recording:
-                "record.circle"
-            case .transcribing:
-                "waveform"
-            case .waitingForClarification:
-                "questionmark.circle"
-            case .preparingReview:
-                "sparkles"
-            case .waitingForReview:
-                "checkmark.shield"
-            case .paused:
-                "pause.circle"
-            case .archived:
-                "archivebox"
-            case .blocked:
-                "exclamationmark.triangle"
-            }
-        }
-
-        public var blockedMessage: String? {
-            guard case .blocked(let message) = self else { return nil }
-            return message
-        }
     }
 
     public struct Scope: Equatable, Sendable {
@@ -83,6 +55,12 @@ public struct VoiceTaskConversationWorkspacePresentation: Equatable, Sendable {
                 ?? String(localized: "Voice conversation")
         }
 
+        /// No Project or Task is attached, so the surface is the Secretary itself
+        /// and carries its name.
+        public var isGeneral: Bool {
+            projectName == nil && taskName == nil
+        }
+
         public var accessibilityValue: String {
             [projectName, taskName, sessionTitle]
                 .compactMap { $0 }
@@ -96,37 +74,20 @@ public struct VoiceTaskConversationWorkspacePresentation: Equatable, Sendable {
         }
     }
 
+    /// Something the person said in an earlier run.
     public struct Turn: Identifiable, Equatable, Sendable {
-        public enum Author: Equatable, Sendable {
-            case user
-            case assistant
-            case system
-
-            public var label: String {
-                switch self {
-                case .user: String(localized: "You")
-                case .assistant: "Suisui"
-                case .system: String(localized: "System")
-                }
-            }
-        }
-
         public let id: UUID
-        public let author: Author
         public let createdAt: Date
-        /// Only explicitly confirmed text or concise structured summaries may
-        /// enter a Turn. This avoids accidentally rendering raw STT/provider
+        /// Only explicitly confirmed text may enter a Turn. This avoids accidentally rendering raw STT/provider
         /// payloads in a conversation history surface.
         public let text: String
 
         public init(
             id: UUID = UUID(),
-            author: Author,
             text: String,
             createdAt: Date = Date()
         ) {
             self.id = id
-            self.author = author
             self.text = VoiceTaskConversationWorkspacePresentation.redactedPreview(text)
             self.createdAt = createdAt
         }
@@ -157,20 +118,6 @@ public struct VoiceTaskConversationWorkspacePresentation: Equatable, Sendable {
         }
     }
 
-    public struct Proposal: Equatable, Sendable {
-        public let summary: String
-        public let actionTitles: [String]
-        public let requiresApproval: Bool
-
-        public init(summary: String, actionTitles: [String], requiresApproval: Bool) {
-            self.summary = VoiceTaskConversationWorkspacePresentation.redactedPreview(summary)
-            self.actionTitles = actionTitles.map {
-                VoiceTaskConversationWorkspacePresentation.redactedPreview($0)
-            }
-            self.requiresApproval = requiresApproval
-        }
-    }
-
     public struct FactCandidate: Identifiable, Equatable, Sendable {
         public let id: UUID
         public let preview: String
@@ -187,18 +134,6 @@ public struct VoiceTaskConversationWorkspacePresentation: Equatable, Sendable {
             self.preview = VoiceTaskConversationWorkspacePresentation.redactedPreview(preview)
             self.stateLabel = VoiceTaskConversationWorkspacePresentation.redactedPreview(stateLabel)
             self.sourceLabel = VoiceTaskConversationWorkspacePresentation.redactedPreview(sourceLabel)
-        }
-    }
-
-    public struct QueueHandoff: Equatable, Sendable {
-        public let itemID: String
-        public let stateLabel: String
-        public let summary: String
-
-        public init(itemID: String, stateLabel: String, summary: String) {
-            self.itemID = itemID
-            self.stateLabel = VoiceTaskConversationWorkspacePresentation.redactedPreview(stateLabel)
-            self.summary = VoiceTaskConversationWorkspacePresentation.redactedPreview(summary)
         }
     }
 
@@ -219,90 +154,56 @@ public struct VoiceTaskConversationWorkspacePresentation: Equatable, Sendable {
             self.pendingCount = max(0, pendingCount)
             self.unresolvedCount = max(0, unresolvedCount)
         }
+
+        public var isEmpty: Bool {
+            self == Closeout()
+        }
     }
 
     public let scope: Scope
     public let sessionState: SessionState
-    public let turns: [Turn]
-    public let turnListState: TurnListState
     public let clarification: Clarification?
     public let resolvedTarget: ResolvedTarget?
-    public let proposal: Proposal?
     public let factCandidates: [FactCandidate]
-    public let queueHandoff: QueueHandoff?
     public let closeout: Closeout
 
     public init(
         scope: Scope = Scope(),
         sessionState: SessionState = .ready,
-        turns: [Turn] = [],
-        turnListState: TurnListState? = nil,
         clarification: Clarification? = nil,
         resolvedTarget: ResolvedTarget? = nil,
-        proposal: Proposal? = nil,
         factCandidates: [FactCandidate] = [],
-        queueHandoff: QueueHandoff? = nil,
         closeout: Closeout = Closeout()
     ) {
         self.scope = scope
         self.sessionState = sessionState
-        self.turns = turns
-        self.turnListState = turnListState ?? (turns.isEmpty ? .empty : .loaded(hasMore: false))
         self.clarification = clarification
         self.resolvedTarget = resolvedTarget
-        self.proposal = proposal
         self.factCandidates = factCandidates
-        self.queueHandoff = queueHandoff
         self.closeout = closeout
     }
 
-    public static func make(
+    public init(
         phase: VoiceCapturePhase,
-        scope: Scope = Scope(),
-        confirmedTranscript: String = "",
-        clarificationQuestion: ClarificationQuestion? = nil,
-        planningResponse: PlanningResponse? = nil,
-        assistantQueueItem: AssistantQueueItem? = nil,
-        resolvedTarget: ResolvedTarget? = nil,
-        factCandidates: [FactCandidate] = [],
-        closeout: Closeout = Closeout()
-    ) -> Self {
-        let state = sessionState(for: phase)
-        let userTurns = confirmedTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? []
-            : [Turn(author: .user, text: confirmedTranscript)]
-        let assistantTurns = planningResponse?.actionPlan.map {
-            [Turn(author: .assistant, text: $0.summary)]
-        } ?? []
-        let proposal = planningResponse?.actionPlan.map { plan in
-            Proposal(
-                summary: plan.summary,
-                actionTitles: plan.actions.indices.map {
-                    String(
-                        localized: "Proposed change \($0 + 1)"
-                    )
-                },
-                requiresApproval: plan.requiresApproval
-            )
-        }
-        let queueHandoff = assistantQueueItem.map {
-            QueueHandoff(
-                itemID: $0.id,
-                stateLabel: queueStateLabel($0.state),
-                summary: $0.redactedSummary
-            )
-        }
-        return Self(
+        scope: Scope,
+        clarificationQuestion: ClarificationQuestion?,
+        resolvedTarget: ResolvedTarget?,
+        factCandidates: [FactCandidate],
+        closeout: Closeout
+    ) {
+        self.init(
             scope: scope,
-            sessionState: state,
-            turns: userTurns + assistantTurns,
+            sessionState: Self.sessionState(for: phase),
             clarification: clarificationQuestion.map { Clarification(prompt: $0.prompt) },
             resolvedTarget: resolvedTarget,
-            proposal: proposal,
             factCandidates: factCandidates,
-            queueHandoff: queueHandoff,
             closeout: closeout
         )
+    }
+
+    /// Whether there is anything to say about how the request was understood.
+    public var hasUnderstanding: Bool {
+        resolvedTarget != nil || !factCandidates.isEmpty
     }
 
     private static func sessionState(for phase: VoiceCapturePhase) -> SessionState {
@@ -314,22 +215,6 @@ public struct VoiceTaskConversationWorkspacePresentation: Equatable, Sendable {
         case .generatingPlan: .preparingReview
         case .reviewReady: .waitingForReview
         case .failed(let message): .blocked(message: redactedPreview(message))
-        }
-    }
-
-    private static func queueStateLabel(_ state: AssistantQueueState) -> String {
-        switch state {
-        case .captured: String(localized: "Captured")
-        case .interpreted: String(localized: "Interpreted")
-        case .drafted: String(localized: "Drafted")
-        case .waitingReview: String(localized: "Waiting for review")
-        case .approved: String(localized: "Approved")
-        case .running: String(localized: "Running")
-        case .blocked: String(localized: "Blocked")
-        case .done: String(localized: "Done")
-        case .failed: String(localized: "Failed")
-        case .rejected: String(localized: "Rejected")
-        case .deferred: String(localized: "Deferred")
         }
     }
 

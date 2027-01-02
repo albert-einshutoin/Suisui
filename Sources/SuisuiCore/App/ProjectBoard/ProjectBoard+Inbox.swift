@@ -101,8 +101,8 @@ extension ProjectBoardViewModel {
         }
     }
 
-    public func inboxReferenceCount(for filter: InboxReferenceFilter) -> Int {
-        inboxReferenceTasks(for: filter).count
+    public func inboxReferenceCount(for filter: InboxReferenceFilter, unprocessedOnly: Bool = false) -> Int {
+        inboxReferenceTasks(for: filter, unprocessedOnly: unprocessedOnly).count
     }
 
     private static let inboxNotificationKeywords = [
@@ -218,6 +218,55 @@ extension ProjectBoardViewModel {
         )
     }
 
+    /// Answers one Inbox item from wherever it is being asked about.
+    ///
+    /// Triage acts on the selection, which is right inside the Inbox but wrong
+    /// for Today: answering a card must not open or replace whatever the person
+    /// is reading beside it.
+    public func answerInboxTask(
+        id taskID: Int64,
+        with answer: InboxAnswer,
+        referenceDate: Date = Date()
+    ) {
+        guard let task = snapshot.projects.flatMap(\.tasks).first(where: { $0.id == taskID }) else {
+            recordOperationFailure("Task is no longer available.")
+            return
+        }
+        preservingSelection {
+            selectedProjectID = task.projectID
+            selectedTaskID = task.id
+            switch answer {
+            case .today:
+                scheduleSelectedTaskForToday(referenceDate: referenceDate)
+            case .later:
+                deferSelectedTaskForLater(referenceDate: referenceDate)
+            case .keepAsTask:
+                markSelectedTaskAsTask()
+            case .move(let projectID):
+                moveSelectedInboxTask(toProjectID: projectID)
+            }
+        }
+    }
+
+    /// Takes back the last Inbox answer without moving the selection.
+    public func undoInboxAnswer() {
+        preservingSelection { undoLastInboxClassification() }
+    }
+
+    /// Runs a mutation that selects what it touched, then puts the selection back.
+    func preservingSelection<Result>(_ mutation: () -> Result) -> Result {
+        let projectID = selectedProjectID
+        let taskID = selectedTaskID
+        let result = mutation()
+        selectedProjectID = projectID.flatMap { id in
+            snapshot.projects.contains { $0.id == id } ? id : nil
+        }
+        selectedTaskID = taskID.flatMap { id in
+            snapshot.projects.contains { $0.tasks.contains { $0.id == id } } ? id : nil
+        }
+        return result
+    }
+
     public func convertSelectedTaskToProject() {
         guard let selectedTask else {
             return
@@ -228,6 +277,30 @@ extension ProjectBoardViewModel {
             feedback: InboxClassificationFeedback(
                 message: String(format: String(localized: "Created project \"%@\"."), selectedTask.title),
                 systemImage: "folder.badge.plus",
+                canUndo: true
+            )
+        )
+    }
+
+    /// Files the selected Inbox item under a project that already exists.
+    public func moveSelectedInboxTask(toProjectID projectID: Int64) {
+        guard let selectedTask else {
+            return
+        }
+        guard let project = snapshot.projects.first(where: { $0.id == projectID }) else {
+            recordOperationFailure("Could not move task: project is no longer available.")
+            return
+        }
+
+        performSelectedInboxTriage(
+            action: .moveToProject(id: projectID),
+            feedback: InboxClassificationFeedback(
+                message: String(
+                    format: String(localized: "Moved \"%1$@\" to \"%2$@\"."),
+                    selectedTask.title,
+                    project.title
+                ),
+                systemImage: "folder",
                 canUndo: true
             )
         )
@@ -271,6 +344,8 @@ extension ProjectBoardViewModel {
         referenceDate: Date = Date()
     ) -> Bool {
         switch command.action {
+        case .open:
+            return true
         case .selectNext:
             return selectNextInboxTaskFromVoiceTriage()
         case .undo:

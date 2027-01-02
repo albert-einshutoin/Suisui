@@ -8,13 +8,36 @@ import UniformTypeIdentifiers
 import AppKit
 #endif
 
-enum SettingsTab: String {
+enum SettingsTab: String, CaseIterable {
     case overview = "Overview"
     case appearance = "Appearance"
     case ai = "AI"
     case mcp = "MCP"
     case sync = "Sync"
     case privacy = "Privacy"
+
+    /// Everyday categories first; the optional ones follow.
+    static let displayOrder: [SettingsTab] = [.overview, .appearance, .ai, .privacy, .sync, .mcp]
+
+    /// The raw value is a launch argument; people see this name instead.
+    var title: String {
+        switch self {
+        case .overview: "Overview"
+        case .appearance: "Display and Language"
+        case .ai: "AI and Voice"
+        case .privacy: "Notifications and Data"
+        case .sync: "Calendar and Sync"
+        case .mcp: "External Tools"
+        }
+    }
+
+    var isAdvanced: Bool {
+        self == .mcp || self == .sync
+    }
+
+    var identifierSuffix: String {
+        rawValue.lowercased()
+    }
 }
 
 enum SettingsPresentationStyle: Equatable {
@@ -245,8 +268,7 @@ struct SettingsView: View {
             shortcutSettingsViewModel: shortcutSettingsViewModel,
             makeTextToSpeechPreviewer: { [settingsViewModel, textToSpeechPreviewerFactory] in
                 textToSpeechPreviewerFactory(settingsViewModel.settings)
-            },
-            readinessGroups: settingsOverviewDependencies.groups
+            }
         )
     }
 
@@ -372,50 +394,31 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            SettingsOverviewFeatureView(
-                dependencies: settingsOverviewDependencies
-            )
-                .tabItem { Label("Overview", systemImage: "gauge.with.dots.needle.bottom.50percent") }
-                .tag(SettingsTab.overview)
+        GeometryReader { proxy in
+            VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
+                VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
+                    SuisuiScreenHeader("Settings")
+                    SuisuiChoiceBar(choices: categoryChoices, selection: $selectedTab)
+                }
+                .padding(.top, SuisuiSpacing.lg)
+                .suisuiPageColumn()
 
-SettingsAppearanceFeatureView(context: settingsAppearanceDependencies)
-                .tabItem { Label("Appearance", systemImage: "circle.lefthalf.filled") }
-                .tag(SettingsTab.appearance)
-
-SettingsAIFeatureView(
-                settingsViewModel: settingsViewModel,
-                context: settingsAIDependencies
-            )
-                .tabItem { Label("AI", systemImage: "brain.head.profile") }
-                .tag(SettingsTab.ai)
-
-            if showsAdvancedSettingsTabs {
-SettingsMCPFeatureView(
-                    settingsViewModel: settingsViewModel,
-                    context: settingsMCPDependencies
-                )
-                    .tabItem { Label("MCP", systemImage: "externaldrive.connected.to.line.below") }
-                    .tag(SettingsTab.mcp)
-
-SettingsSyncFeatureView(
-                    settingsViewModel: settingsViewModel,
-                    context: settingsSyncDependencies
-                )
-                    .tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
-                    .tag(SettingsTab.sync)
+                // The form spans the window so the wheel scrolls it from
+                // anywhere; only its content stays in the page column.
+                selectedCategory
+                    .contentMargins(.horizontal, formMargin(in: proxy.size.width), for: .scrollContent)
+                    .scrollContentBackground(.hidden)
             }
-
-SettingsPrivacyFeatureView(
-                settingsViewModel: settingsViewModel,
-                context: settingsPrivacyDependencies
-            )
-                .tabItem { Label("Privacy", systemImage: "lock.shield") }
-                .tag(SettingsTab.privacy)
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
         }
-        .frame(width: presentation == .window ? 680 : nil, height: presentation == .window ? 584 : nil)
-        .frame(maxWidth: presentation == .board ? .infinity : nil, maxHeight: presentation == .board ? .infinity : nil, alignment: .topLeading)
-        .scenePadding()
+        .frame(
+            width: presentation == .window ? 680 : nil,
+            height: presentation == .window ? 584 : nil
+        )
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            SettingsNoticeBar(settingsViewModel: settingsViewModel)
+        }
+        .suisuiContentDefaults()
         .onAppear {
             launchAtLoginViewModel.refresh()
             requestRuntimeDependencies(for: selectedTab)
@@ -453,6 +456,37 @@ settingsSyncDependencies.disconnectGoogleCalendarOAuthAuthorization()
         } message: {
             Text("This removes local Google Calendar OAuth tokens from Keychain. Tasks and saved calendar ID stay unchanged.")
         }
+    }
+
+    private var categoryChoices: [SuisuiChoiceBar<SettingsTab>.Choice] {
+        SettingsTab.displayOrder
+            .filter { showsAdvancedSettingsTabs || !$0.isAdvanced }
+            .map { .init(value: $0, title: localizedDisplay($0.title), identifier: "settings-category-\($0.identifierSuffix)") }
+    }
+
+    @ViewBuilder private var selectedCategory: some View {
+        switch selectedTab {
+        case .overview:
+            SettingsOverviewFeatureView(dependencies: settingsOverviewDependencies)
+        case .appearance:
+            SettingsAppearanceFeatureView(context: settingsAppearanceDependencies)
+        case .ai:
+            SettingsAIFeatureView(settingsViewModel: settingsViewModel, context: settingsAIDependencies)
+        case .mcp:
+            SettingsMCPFeatureView(settingsViewModel: settingsViewModel, context: settingsMCPDependencies)
+        case .sync:
+            SettingsSyncFeatureView(settingsViewModel: settingsViewModel, context: settingsSyncDependencies)
+        case .privacy:
+            SettingsPrivacyFeatureView(settingsViewModel: settingsViewModel, context: settingsPrivacyDependencies)
+        }
+    }
+
+    private func formMargin(in width: CGFloat) -> CGFloat {
+        let column = CGFloat(CockpitLayoutPolicy.pageColumnWidth(spansRail: false))
+        // A grouped form insets its sections by this much on its own; taking it
+        // back lines the sections up with the screen title.
+        let groupedFormInset: CGFloat = 20
+        return max(0, max(SuisuiSpacing.xl, (width - column) / 2) - groupedFormInset)
     }
 
     private func requestRuntimeDependencies(for tab: SettingsTab) {
@@ -520,7 +554,7 @@ struct SettingsOverviewProjectionBuilder {
                 detail: localizedDisplay(
                     "%@: %@",
                     settingsViewModel.settings.aiProvider.displayName,
-                    activeAIProviderStatusLabel
+                    localizedSettingsDisplay(activeAIProviderStatusLabel)
                 ),
                 statusLabel: activeAIProviderStatusLabel,
                 readiness: activeAIProviderReadinessRow.readiness
@@ -994,8 +1028,8 @@ struct SettingsSyncProjectionBuilder {
 
 
     func settingsLazyLoadUnavailableHint(message: String) -> some View {
-        Label(message, systemImage: "clock")
-            .font(.caption)
+        Label(localizedDisplay(message), systemImage: "clock")
+            .font(.body)
             .foregroundStyle(.secondary)
             .lineLimit(2)
             .accessibilityIdentifier("settings-tab-lazy-load-hint")
@@ -1442,16 +1476,6 @@ struct SettingsPrivacyProjectionBuilder {
         }
     }
 
-
-    var settingsSaveButton: some View {
-        Button {
-            settingsViewModel.saveSettings()
-        } label: {
-            Label("Save Settings", systemImage: "square.and.arrow.down")
-        }
-        .accessibilityIdentifier("settings-save-button")
-        .accessibilityHint("Persists non-secret settings to local UserDefaults.")
-    }
 
     func quietHoursMinuteOfDayBinding(
         get minuteOfDay: @escaping () -> Int,

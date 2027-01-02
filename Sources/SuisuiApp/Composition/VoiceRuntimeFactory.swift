@@ -137,7 +137,8 @@ extension AppRuntimeFactory {
             conversationReadout: { text in
                 makeConversationReadoutTask(text)
             },
-            maximumClarificationTurns: 4
+            maximumClarificationTurns: 4,
+            now: { VisualEvidenceRuntimeContext.referenceDate() }
         )
         if let conversationStore {
             viewModel.configureConversationWorkspace(

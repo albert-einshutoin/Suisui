@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SuisuiCore
 import SwiftUI
@@ -146,21 +147,21 @@ struct VoiceCaptureView: View {
     @StateObject private var viewModel: VoiceCaptureViewModel
     @State private var clarificationAnswer = ""
     @State private var hasRestoredConversation = false
-    @Binding private var firstCapture: String?
+    @Binding private var handoff: SecretaryHandoff?
 
-    init(viewModel: VoiceCaptureViewModel, firstCapture: Binding<String?>) {
+    init(viewModel: VoiceCaptureViewModel, handoff: Binding<SecretaryHandoff?>) {
         _viewModel = StateObject(wrappedValue: viewModel)
-        _firstCapture = firstCapture
+        _handoff = handoff
     }
 
-    /// Prefills the onboarding first capture once, after restore so a restored
-    /// conversation cannot overwrite it. Sending it for review stays a user action.
-    private func prefillFirstCaptureIfNeeded() {
-        guard hasRestoredConversation, let capture = firstCapture else {
+    /// Takes the words over once, after restore so a restored conversation
+    /// cannot overwrite them.
+    private func takeHandoffIfNeeded() {
+        guard hasRestoredConversation, let taken = handoff else {
             return
         }
-        firstCapture = nil
-        viewModel.updateDraftText(capture)
+        handoff = nil
+        Task { await viewModel.receive(taken) }
     }
 
     private var presentsListeningEvidenceDesk: Bool {
@@ -231,11 +232,7 @@ struct VoiceCaptureView: View {
             } else {
                 VoiceTaskConversationWorkspaceView(
                     viewModel: viewModel,
-                    onOpenAssistantQueue: {
-                        postAssistantQueueOpenRequest(
-                            itemID: viewModel.assistantQueueItem?.id
-                        )
-                    },
+                    onOpenAssistantQueue: { postAssistantQueueOpenRequest(itemID: $0) },
                     onPauseSession: viewModel.pauseConversationWorkspace,
                     onResumeSession: viewModel.resumeConversationWorkspace,
                     onArchiveSession: viewModel.archiveConversationWorkspace
@@ -245,13 +242,14 @@ struct VoiceCaptureView: View {
         .task {
             await viewModel.restoreConversationIfNeeded()
             hasRestoredConversation = true
-            prefillFirstCaptureIfNeeded()
+            takeHandoffIfNeeded()
         }
-        .onChange(of: firstCapture) { _, _ in
-            prefillFirstCaptureIfNeeded()
+        .onChange(of: handoff) { _, _ in
+            takeHandoffIfNeeded()
         }
         .onDisappear {
             viewModel.releaseTemporaryRecordingResources()
+            viewModel.stopConversationReadout()
         }
         .onChange(of: viewModel.dailyPlanningReviewRequest) { _, request in
             guard let request else { return }
@@ -283,14 +281,14 @@ struct VoiceCaptureView: View {
                 measuredWidth: proxy.size.width,
                 authoritativeContentWidth: authoritativeContentWidth
             )
-            let railWidth = CockpitSplitLayout.railWidth(for: .voiceQuickCommand, contentWidth: layoutWidth)
+            let railWidth = CGFloat(CockpitLayoutPolicy.railWidth)
             VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
                 HStack {
                     // Structural identifiers stay on leaf headings. SwiftUI
                     // propagates container identifiers into descendants, which
                     // would hide action and mode-control identifiers from AX.
                     Label("Voice Quick Capture", systemImage: "mic")
-                        .font(.headline)
+                        .font(.title3.weight(.semibold))
                         .accessibilityIdentifier("voice-command-root")
                     Spacer()
                     Button {
@@ -466,7 +464,7 @@ struct VoiceCaptureView: View {
             .accessibilityIdentifier("voice-command-record")
 
             Label("Record once", systemImage: "waveform.badge.mic")
-                .font(.subheadline.weight(.semibold))
+                .font(.body.weight(.semibold))
                 .accessibilityIdentifier("voice-command-capture-zone")
 
             StatusRow(phase: viewModel.phase)
@@ -489,9 +487,9 @@ struct VoiceCaptureView: View {
                     meter: viewModel.inputLevelMeter
                 )
                 Text("Listening")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.body.weight(.semibold))
                 Text(VoiceListeningDeskSeed.listeningTimerLabel)
-                    .font(.title3.monospacedDigit().weight(.semibold))
+                    .font(.title2.monospacedDigit().weight(.semibold))
                     .accessibilityIdentifier("voice-command-listening-timer")
                 VoiceInputLevelMeter(meter: viewModel.inputLevelMeter)
             }
@@ -504,15 +502,15 @@ struct VoiceCaptureView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("Current utterance")
-                        .font(.caption.weight(.semibold))
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 8)
                     Text("Pause")
-                        .font(.caption.weight(.semibold))
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(SuisuiBrand.soloBlue)
                 }
                 Text(VoiceListeningDeskSeed.currentUtterance)
-                    .font(.callout)
+                    .font(.body)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("voice-command-listening-transcript")
             }
@@ -521,7 +519,7 @@ struct VoiceCaptureView: View {
             .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card, style: .continuous))
 
             Text("Listening evidence is a frozen review desk. Plans still wait in Review before any Calendar or task writes.")
-                .font(.caption2)
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -538,8 +536,8 @@ struct VoiceCaptureView: View {
             heroCaptureControl
             failureRecoveryRow
             if let message = viewModel.auditErrorMessage {
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                Label(localizedSettingsDisplay(message), systemImage: "exclamationmark.triangle")
+                    .font(.body)
                     .foregroundStyle(SuisuiTone.attention.color)
             }
 
@@ -558,7 +556,7 @@ struct VoiceCaptureView: View {
                 axis: .vertical
             )
             .textFieldStyle(.plain)
-            .font(.body)
+            .font(.title3)
             .lineLimit(5...8)
             .padding(8)
             // A finite ceiling keeps the editor comfortable without feeding
@@ -620,7 +618,7 @@ struct VoiceCaptureView: View {
                 } label: {
                     Label("Generate Plan", systemImage: "wand.and.stars")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.suisuiPrimary)
                 .disabled(!viewModel.canGeneratePlan || viewModel.phase == .generatingPlan || viewModel.phase == .recording || viewModel.phase == .transcribing || viewModel.isLowLatencyVoiceAgentListening)
                 .help(localizedSettingsDisplay(actionReadinessMessage))
                 .accessibilityIdentifier("voice-command-generate-plan")
@@ -629,7 +627,7 @@ struct VoiceCaptureView: View {
 
             if viewModel.isMicrophoneSilenceHintVisible {
                 Label("No microphone input detected. Check your input device in System Settings.", systemImage: "mic.slash")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(SuisuiTone.attention.color)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("voice-silence-hint")
@@ -721,7 +719,7 @@ struct VoiceCaptureView: View {
                 ProgressView()
                     .controlSize(.small)
                 Text("Searching your workspace")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
             .accessibilityIdentifier("voice-answer-retrieving")
@@ -730,7 +728,7 @@ struct VoiceCaptureView: View {
                 ProgressView()
                     .controlSize(.small)
                 Text("Composing answer")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
             }
             .accessibilityIdentifier("voice-answer-answering")
@@ -741,7 +739,7 @@ struct VoiceCaptureView: View {
         case .failed(let message):
             VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
                 Label(localizedSettingsDisplay(message), systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(SuisuiTone.attention.color)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("voice-answer-failed")
@@ -765,7 +763,7 @@ struct VoiceCaptureView: View {
     private var reviewZone: some View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
             Label("Review", systemImage: "checklist")
-                .font(.caption.weight(.semibold))
+                .font(.body.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("voice-command-review-header")
 
@@ -897,7 +895,7 @@ private struct PlanGenerationLivePreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
             Label("Preparing structured proposal", systemImage: "sparkles")
-                .font(.caption.weight(.semibold))
+                .font(.body.weight(.semibold))
                 .foregroundStyle(.secondary)
             ProgressView()
                 .controlSize(.small)
@@ -918,17 +916,17 @@ private struct WorkspaceAnswerPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
             Label("Answer", systemImage: "text.bubble")
-                .font(.caption.weight(.semibold))
+                .font(.body.weight(.semibold))
                 .foregroundStyle(.secondary)
 
             Text(verbatim: answer)
-                .font(.body)
+                .font(.title3)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(localizedDisplay("Based on %d workspace items", contextCount))
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
 
             Button {
@@ -964,12 +962,12 @@ private struct LowLatencyVoiceAgentPanel: View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
             HStack(alignment: .firstTextBaseline, spacing: SuisuiSpacing.sm) {
                 Label("Hands-free mode", systemImage: "waveform")
-                    .font(.caption.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("voice-agent-panel")
 
                 Label(stateLabel, systemImage: stateSystemImage)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(stateTone)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -983,7 +981,6 @@ private struct LowLatencyVoiceAgentPanel: View {
                     } label: {
                         Label("Stop", systemImage: "stop.circle")
                     }
-                    .controlSize(.small)
                     .accessibilityLabel("Stop Hands-free mode")
                     .accessibilityIdentifier("voice-agent-stop")
                 } else {
@@ -994,7 +991,6 @@ private struct LowLatencyVoiceAgentPanel: View {
                     } label: {
                         Label("Start", systemImage: "play.circle")
                     }
-                    .controlSize(.small)
                     .disabled(isBusyOutsideVoiceAgent)
                     .help("Starts continuous hands-free recognition, separate from push-to-record.")
                     .accessibilityLabel("Start Hands-free mode")
@@ -1003,18 +999,18 @@ private struct LowLatencyVoiceAgentPanel: View {
             }
 
             Text(localizedDisplay("Speech provider: %@", viewModel.handsFreeModeProviderName))
-            .font(.caption2)
+            .font(.callout)
             .foregroundStyle(.secondary)
 
             Text("Audio is processed by the selected speech-to-text provider only while Hands-free mode is listening.")
-                .font(.caption2)
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("voice-hands-free-provider-privacy")
 
             if !viewModel.liveTranscript.isEmpty {
                 liveTranscriptText
-                    .font(.caption)
+                    .font(.body)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("voice-agent-live-transcript")
@@ -1022,7 +1018,7 @@ private struct LowLatencyVoiceAgentPanel: View {
 
             if let preview = viewModel.liveIntentPreview {
                 Label(preview.interpretationSummary, systemImage: "sparkles")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1106,7 +1102,7 @@ struct VoiceInputLevelMeter: View {
         Group {
             if reduceMotion {
                 Text("Recording")
-                    .font(.caption.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(.tint)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -1153,7 +1149,7 @@ private struct VoiceListeningOrb: View {
         ZStack {
             if isListening {
                 Circle()
-                    .stroke(Color.accentColor.opacity(0.28), lineWidth: 2)
+                    .stroke(SuisuiBrand.soloBlue.opacity(0.28), lineWidth: 2)
                     .frame(width: orbSize + 18, height: orbSize + 18)
                     .scaleEffect(ringScale)
                     .animation(
@@ -1203,33 +1199,33 @@ private struct VoiceUnderstoodActionsRail: View {
                 }
             } else if let routingResult {
                 Text(localizedSettingsDisplay(routingResult.intent.displayName))
-                    .font(.subheadline.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 Text(localizedSettingsDisplay(routingResult.interpretationSummary))
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(Array(routingResult.matchedSignals.prefix(3).enumerated()), id: \.offset) { _, signal in
                     Label(signal, systemImage: "sparkle")
-                        .font(.caption2)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             } else {
                 Text("Speak or type a command to see what Suisui understood.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             if evidenceActions.isEmpty, !planActionTitles.isEmpty {
                 Text("Planned actions")
-                    .font(.caption.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.top, 4)
                 ForEach(Array(planActionTitles.enumerated()), id: \.offset) { _, title in
                     Label(title, systemImage: "arrow.right.circle")
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
@@ -1253,17 +1249,17 @@ private struct VoiceUnderstoodActionCardView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(action.title)
-                    .font(.caption.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .lineLimit(2)
                 Text(action.detail)
-                    .font(.caption2)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
             Spacer(minLength: 0)
             if let timeLabel = action.timeLabel {
                 Text(timeLabel)
-                    .font(.caption2.monospacedDigit())
+                    .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
@@ -1290,7 +1286,7 @@ private struct VoiceQuickCommandContextRail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
-            Label("Context", systemImage: "sidebar.right")
+            Label("Context", systemImage: "list.bullet.rectangle")
                 .font(SuisuiTypography.sectionTitle)
 
             contextChip(title: destinationTitle, systemImage: "mappin.and.ellipse")
@@ -1307,21 +1303,21 @@ private struct VoiceQuickCommandContextRail: View {
             if !conversationTurns.isEmpty {
                 VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
                     Text("Current conversation")
-                        .font(.caption.weight(.semibold))
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .padding(.top, 4)
                     ForEach(conversationTurns) { turn in
                         VStack(alignment: .leading, spacing: 2) {
                             HStack {
                                 Text(turn.speaker)
-                                    .font(.caption2.weight(.semibold))
+                                    .font(.callout.weight(.semibold))
                                 Spacer(minLength: 4)
                                 Text(turn.timeLabel)
-                                    .font(.caption2.monospacedDigit())
+                                    .font(.callout.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
                             Text(turn.text)
-                                .font(.caption2)
+                                .font(.callout)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -1340,15 +1336,15 @@ private struct VoiceQuickCommandContextRail: View {
             if !confirmationOptions.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Confirmation needed")
-                        .font(.caption.weight(.semibold))
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .padding(.top, 4)
                     Text("Preparation task due date")
-                        .font(.caption2)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                     ForEach(Array(confirmationOptions.enumerated()), id: \.offset) { index, option in
                         Text(option)
-                            .font(.caption2.weight(index == 0 ? .semibold : .regular))
+                            .font(.callout.weight(index == 0 ? .semibold : .regular))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 6)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1377,7 +1373,7 @@ private struct VoiceQuickCommandContextRail: View {
 
     private func contextChip(title: String, systemImage: String) -> some View {
         Label(localizedSettingsDisplay(title), systemImage: systemImage)
-            .font(.caption)
+            .font(.body)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
@@ -1398,14 +1394,13 @@ private struct VoiceCommandInputPrompt: View {
             // commands moved out of this passive overlay into the tappable
             // VoiceCommandExampleChips row above the input.
             Text("Type a command, or tap the microphone above to dictate one.")
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            // "Pending Actions" is the place the user can find: the sidebar
-            // has Today / Inbox / Projects / Review, and the queue lives two
-            // levels inside Review. Name the canonical destination directly.
-            Text("Inbox captures stay local. Plans wait in Review › Pending Actions before execution.")
-                .font(.caption2)
+            // "Pending Actions" is what the More menu calls this list, so the
+            // sentence names something the person can find.
+            Text("Inbox captures stay local. Plans wait in Pending Actions before execution.")
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -1424,7 +1419,7 @@ private struct VoiceCommandExampleChips: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
             Text("Try one of these commands")
-                .font(.caption.weight(.medium))
+                .font(.body.weight(.medium))
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("voice-command-example-chips")
             HStack(spacing: SuisuiSpacing.sm) {
@@ -1447,10 +1442,10 @@ private struct VoiceCommandExampleChips: View {
             onInsert(text)
         } label: {
             Label(text, systemImage: systemImage)
-                .font(.caption)
+                .font(.body)
                 .lineLimit(1)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.suisuiSecondary)
         .help("Inserts the example into the command field without running it.")
         .accessibilityIdentifier("voice-example-\(index)")
     }
@@ -1461,7 +1456,7 @@ private struct VoiceCommandActionReadinessRow: View {
 
     var body: some View {
         Label(localizedSettingsDisplay(message), systemImage: "info.circle")
-            .font(.caption)
+            .font(.body)
             .foregroundStyle(.secondary)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
@@ -1476,17 +1471,17 @@ private struct VoiceInboxCaptureSavedPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(localizedSettingsDisplay("Saved to Inbox"), systemImage: "tray.full")
-                .font(.subheadline)
+                .font(.body)
 
             Label(result.task.title, systemImage: "checkmark.circle")
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
 
             if let summary = result.capture.interpretationSummary {
                 Label(summary, systemImage: "sparkles")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1512,16 +1507,16 @@ private struct VoiceDailyPlanningReviewRequestPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(localizedSettingsDisplay("Daily Planning Review"), systemImage: "sun.max")
-                .font(.subheadline)
+                .font(.body)
 
             Text(localizedSettingsDisplay("Opening a local Today review. No provider, Calendar, Reminder, connector, or file write is run."))
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             if let requestedActionDraftKind = request.requestedActionDraftKind {
                 Label(localizedSettingsDisplay(actionDraftLabel(for: requestedActionDraftKind)), systemImage: "checklist")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1529,7 +1524,7 @@ private struct VoiceDailyPlanningReviewRequestPanel: View {
 
             if !request.sourceTranscript.isEmpty {
                 Label(request.sourceTranscript, systemImage: "quote.bubble")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1567,22 +1562,22 @@ private struct VoiceInboxTriageRequestPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(localizedSettingsDisplay("Inbox Voice Triage"), systemImage: "tray.and.arrow.down")
-                .font(.subheadline)
+                .font(.body)
 
             Text(localizedSettingsDisplay("Applying a local Inbox command. No provider, Calendar, Reminder, connector, or file write is run."))
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             Label(localizedSettingsDisplay(request.command.action.accessibilityLabel), systemImage: "waveform")
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
 
             if !request.sourceTranscript.isEmpty {
                 Label(request.sourceTranscript, systemImage: "quote.bubble")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1614,14 +1609,14 @@ private struct AssistantQueuePanel: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     Label(localizedSettingsDisplay("Pending Actions"), systemImage: "tray.full")
-                        .font(.subheadline)
+                        .font(.body)
                     queueStateLabel
                     Spacer(minLength: 8)
                     riskLabel
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Label(localizedSettingsDisplay("Pending Actions"), systemImage: "tray.full")
-                        .font(.subheadline)
+                        .font(.body)
                     HStack(spacing: 8) {
                         queueStateLabel
                         riskLabel
@@ -1631,17 +1626,17 @@ private struct AssistantQueuePanel: View {
 
             Text(localizedSettingsDisplay(item.redactedSummary))
                 .accessibilityIdentifier("voice-assistant-queue-panel")
-                .font(.body)
+                .font(.title3)
                 .fixedSize(horizontal: false, vertical: true)
 
             Text(localizedSettingsDisplay(item.reviewReason))
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             if let source = item.sourceTranscript, !source.isEmpty {
                 Label(source, systemImage: "quote.bubble")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1649,7 +1644,7 @@ private struct AssistantQueuePanel: View {
 
             if !item.requiredCapabilities.isEmpty {
                 Text(item.requiredCapabilities.map(capabilityLabel).joined(separator: ", "))
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1658,7 +1653,7 @@ private struct AssistantQueuePanel: View {
 
             if let blockingReason = item.blockingReason {
                 Label(localizedSettingsDisplay(blockingReason), systemImage: "exclamationmark.octagon")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(SuisuiTone.danger.color)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1695,7 +1690,7 @@ private struct AssistantQueuePanel: View {
                 } label: {
                     Label(localizedSettingsDisplay("Open Pending Actions"), systemImage: "arrow.forward.circle")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.suisuiPrimary)
                 .accessibilityIdentifier("voice-assistant-queue-open-board")
                 .accessibilityHint(localizedSettingsDisplay("Opens Pending Actions without running the item."))
             }
@@ -1717,7 +1712,7 @@ private struct AssistantQueuePanel: View {
 
     private var riskLabel: some View {
         Text(String(format: localizedSettingsDisplay("Risk: %@"), localizedRiskLevel(item.riskLevel)))
-            .font(.caption)
+            .font(.body)
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .accessibilityIdentifier("voice-assistant-queue-risk")
@@ -1816,14 +1811,14 @@ private struct ClarificationPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(localizedSettingsDisplay("Clarification"), systemImage: "questionmark.bubble")
-                .font(.subheadline)
+                .font(.body)
 
             Text(localizedSettingsDisplay(question.prompt))
-                .font(.body)
+                .font(.title3)
                 .fixedSize(horizontal: false, vertical: true)
 
             Text(localizedSettingsDisplay("One clarification is allowed. Edit the capture or save it to Inbox."))
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("voice-command-clarification-limit")
@@ -1832,7 +1827,7 @@ private struct ClarificationPanel: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(turns.enumerated()), id: \.offset) { _, turn in
                         Text(String(format: localizedSettingsDisplay("Answered: %@"), turn.response))
-                            .font(.caption)
+                            .font(.body)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1875,7 +1870,7 @@ private struct StatusRow: View {
 
     var body: some View {
         Label(localizedSettingsDisplay(label), systemImage: systemImage)
-            .font(.caption)
+            .font(.body)
             .foregroundStyle(isError ? SuisuiTone.danger.color : .secondary)
             .accessibilityIdentifier("voice-command-status")
     }
@@ -1944,14 +1939,14 @@ private struct VoiceIntentPreview: View {
             }
 
             Text(localizedSettingsDisplay(result.interpretationSummary))
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
 
             if let reason = result.clarificationReason {
                 Label(localizedSettingsDisplay(reason), systemImage: "questionmark.circle")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(SuisuiTone.attention.color)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1963,7 +1958,7 @@ private struct VoiceIntentPreview: View {
 
     private var intentLabel: some View {
         Label(localizedSettingsDisplay(result.intent.displayName), systemImage: iconName)
-            .font(.subheadline)
+            .font(.body)
             .lineLimit(1)
             .help(localizedSettingsDisplay(result.intent.displayName))
     }
@@ -1974,7 +1969,7 @@ private struct VoiceIntentPreview: View {
     /// whether this reading needs a second look.
     private var confidenceLabel: some View {
         Text(localizedSettingsDisplay(confidenceBandTitle))
-            .font(.caption)
+            .font(.body)
             .foregroundStyle(result.needsClarification ? SuisuiTone.attention.color : .secondary)
             .lineLimit(1)
             .accessibilityLabel(localizedSettingsDisplay("Voice command confidence"))
@@ -1990,7 +1985,7 @@ private struct VoiceIntentPreview: View {
 
     private var reviewLabel: some View {
         Text(localizedSettingsDisplay("Review-only"))
-            .font(.caption)
+            .font(.body)
             .foregroundStyle(.secondary)
             .lineLimit(1)
     }
@@ -2027,10 +2022,10 @@ private struct ActionPlanPreview: View {
             if let plan = response.actionPlan {
                 HStack {
                     Text(plan.summary)
-                        .font(.headline)
+                        .font(.title3.weight(.semibold))
                     Spacer()
                     Text(localizedRiskLevel(plan.riskLevel))
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(plan.riskLevel >= .write ? SuisuiTone.attention.color : .secondary)
                 }
 
@@ -2040,9 +2035,9 @@ private struct ActionPlanPreview: View {
                             .frame(width: 18)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(localizedActionTool(action.tool))
-                                .font(.subheadline)
+                                .font(.body)
                             planActionSummary(action)
-                                .font(.caption)
+                                .font(.body)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
                                 .accessibilityLabel(fullArgumentText(action))
@@ -2054,7 +2049,7 @@ private struct ActionPlanPreview: View {
             if !response.validationResult.issues.isEmpty {
                 ForEach(response.validationResult.issues, id: \.message) { issue in
                     Label(issue.message, systemImage: issue.severity == .blocking ? "xmark.octagon" : "exclamationmark.triangle")
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(issue.severity == .blocking ? SuisuiTone.danger.color : SuisuiTone.attention.color)
                 }
             }
@@ -2128,17 +2123,23 @@ enum SuisuiInAppVoiceNavigation {
 }
 
 struct VoiceCaptureWorkspaceHost: View {
-    @Binding var firstCapture: String?
-    @State private var viewModel: VoiceCaptureViewModel?
+    /// Owned by whoever shows the conversation, so closing the panel neither
+    /// drops a reply that is still being prepared nor the ones already given.
+    @Binding var viewModel: VoiceCaptureViewModel?
+    @Binding var handoff: SecretaryHandoff?
 
     var body: some View {
         Group {
             if let viewModel {
-                VoiceCaptureView(viewModel: viewModel, firstCapture: $firstCapture)
+                VoiceCaptureView(viewModel: viewModel, handoff: $handoff)
+                    .id(ObjectIdentifier(viewModel))
             } else {
                 ProgressView("Opening Voice Quick Capture")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityIdentifier("voice-capture-loading")
+                    .overlay(alignment: .topTrailing) {
+                        ConversationCloseButton().padding(SuisuiSpacing.lg)
+                    }
             }
         }
         .task {
@@ -2149,6 +2150,13 @@ struct VoiceCaptureWorkspaceHost: View {
             // logging, and local stores. Defer it until this workspace is
             // opened so primary Project Board launch is not blocked.
             viewModel = AppRuntimeFactory.makeVoiceCaptureViewModel()
+        }
+        .onReceive(viewModel?.$conversationWorkspaceSessionState.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { state in
+            // A put-away conversation cannot take new words, so the next one
+            // starts right away.
+            if state == .archived {
+                viewModel = AppRuntimeFactory.makeVoiceCaptureViewModel()
+            }
         }
     }
 }

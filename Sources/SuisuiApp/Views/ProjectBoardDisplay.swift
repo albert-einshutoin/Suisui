@@ -4,6 +4,7 @@ import SwiftUI
 enum ProjectBoardDisplayMode: String, CaseIterable, Identifiable {
     case overview
     case board
+    case flow
     case list
 
     var id: String { rawValue }
@@ -14,6 +15,8 @@ enum ProjectBoardDisplayMode: String, CaseIterable, Identifiable {
             "Overview"
         case .board:
             "Board"
+        case .flow:
+            "Flow"
         case .list:
             "List"
         }
@@ -25,6 +28,8 @@ enum ProjectBoardDisplayMode: String, CaseIterable, Identifiable {
             "rectangle.grid.2x2"
         case .board:
             "rectangle.3.group"
+        case .flow:
+            "text.line.first.and.arrowtriangle.forward"
         case .list:
             "list.bullet"
         }
@@ -34,12 +39,10 @@ enum ProjectBoardDisplayMode: String, CaseIterable, Identifiable {
 extension ProjectTaskPriority {
     var color: Color {
         switch self {
-        case .low:
-            .secondary
-        case .medium:
-            .orange
+        case .low, .medium:
+            SuisuiTone.neutral.color
         case .high:
-            .red
+            SuisuiTone.caution.color
         }
     }
 }
@@ -47,16 +50,14 @@ extension ProjectTaskPriority {
 extension ProjectTaskStatus {
     var tint: Color {
         switch self {
-        case .backlog:
-            .secondary
-        case .planned:
-            .blue
+        case .backlog, .planned:
+            SuisuiTone.neutral.color
         case .inProgress:
-            .purple
+            SuisuiBrand.soloBlue
         case .blocked:
-            .orange
+            SuisuiTone.caution.color
         case .done:
-            .green
+            SuisuiTone.positive.color
         }
     }
 
@@ -98,13 +99,11 @@ extension ProjectPortfolioHealth {
     var tint: Color {
         switch self {
         case .onTrack:
-            .green
-        case .attention:
-            .orange
-        case .atRisk:
-            .red
+            SuisuiBrand.soloBlue
+        case .attention, .atRisk:
+            SuisuiTone.caution.color
         case .completed:
-            .blue
+            SuisuiTone.positive.color
         }
     }
 
@@ -148,11 +147,11 @@ extension ArtifactCreatedState {
     var tint: Color {
         switch self {
         case .expected:
-            .blue
+            SuisuiTone.neutral.color
         case .created:
-            .green
+            SuisuiTone.positive.color
         case .missing:
-            .orange
+            SuisuiTone.caution.color
         }
     }
 }

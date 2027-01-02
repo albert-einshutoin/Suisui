@@ -8,54 +8,18 @@ import AppKit
 #endif
 
 enum ProjectBoardWindowMetrics {
-    // The primary window must keep one stable content contract across sidebar
-    // destinations; otherwise SwiftUI can re-fit the window when Inbox/Today
-    // switch between compact and rail-heavy workflow surfaces. Widths come from
-    // CockpitLayoutPolicy so launch / minimum / visual 1024 stay one ladder.
+    // Widths come from CockpitLayoutPolicy so launch, minimum and page shapes
+    // stay on one ladder.
     static let defaultWidth = CGFloat(CockpitLayoutPolicy.defaultLaunchWindowWidth)
     static let defaultHeight: CGFloat = 760
     static let minWidth = CGFloat(CockpitLayoutPolicy.minimumWindowWidth)
-    static let minHeight: CGFloat = 572
+    static let minHeight: CGFloat = 520
 }
 
 enum ProjectBoardLayoutMetrics {
-    // Project Board keeps these metrics local because the split-view header,
-    // Kanban columns, inspector, and inline composer are tuned as one surface.
-    // Keeping the numbers named makes UI review catch accidental magic values
-    // without forcing a premature app-wide design system abstraction.
-    // Sidebar bounds keep every fixed destination label ("Assistant Queue" is
-    // the widest at ~105pt for 15 characters of 13pt SF Pro, plus ~24pt icon
-    // column, 8pt gap, and a ~16pt count badge ≈ 185pt with row insets)
-    // readable without truncation at the 1024pt canonical window width. The
-    // Native NavigationSplitView otherwise expands the ideal width to roughly
-    // 294pt on a 1448pt window. Capping it at the 240pt reference width keeps
-    // the Today rail visible without making destination labels truncate.
-    static let sidebarColumnMinWidth: CGFloat = 220
-    static let sidebarColumnIdealWidth: CGFloat = 240
-    static let sidebarColumnMaxWidth: CGFloat = 240
-    // NavigationSplitView otherwise gives the detail column a large implicit
-    // minimum. With the compact inspector open, that floor prevents the product
-    // from reaching its supported 1024pt compact window width.
-    static let detailColumnMinWidth: CGFloat = 440
-    // Prefer the 1024pt detail remainder (≈784) so cockpit split rails and the
-    // Today continuous rail stay beside primary content instead of clipping.
-    static let detailColumnIdealWidth: CGFloat = 784
     static let terminalPanelMinHeight: CGFloat = 220
     static let terminalPanelIdealHeight: CGFloat = 280
     static let terminalPanelMaxHeight: CGFloat = 360
-    static let portfolioCardMinHeight: CGFloat = 230
-    static let overviewPanelMinHeight: CGFloat = 170
-    static let displayModePickerWidth: CGFloat = 252
-    // 204pt columns keep two full Kanban columns reachable beside the compact
-    // inspector at the 1024pt canonical window width: 2 x (204 + 20 padding)
-    // + 12 spacing = 460pt fits the ~466pt board viewport there.
-    static let boardColumnWidth: CGFloat = 204
-    static let emptyColumnMinHeight: CGFloat = 82
-    static let inlinePriorityPickerWidth: CGFloat = 112
-    static let taskStatusRailWidth: CGFloat = 4
-    static let taskStatusRailHeight: CGFloat = 44
-    static let taskMetadataChipMinWidth: CGFloat = 64
-    static let taskMetadataChipMinHeight: CGFloat = 24
 }
 
 private struct DevelopmentAutomationReviewSheet: Identifiable {
@@ -105,17 +69,17 @@ struct ProjectBoardView: View {
     @AppStorage(AppLanguagePreference.storageKey) private var languagePreference: AppLanguagePreference = .system
     @SceneStorage(ProjectBoardScenePersistence.routeStorageKey) private var currentSceneRouteRawValue = ""
     @SceneStorage("projectBoard.userRequestedInspector") private var userRequestedInspector = false
-    @SceneStorage("projectBoard.sidebarHidden") private var storedSidebarHidden = false
     @AppStorage("projectBoard.primary.userRequestedInspector") private var primaryUserRequestedInspector = false
-    @AppStorage("projectBoard.primary.sidebarHidden") private var primarySidebarHidden = false
     @State private var displayMode: ProjectBoardDisplayMode = .board
     @State private var selectedDestination: ProjectBoardSidebarDestination? = .today
     @State private var projectBoardWindowWidth: CGFloat = 0
     @State private var allowsCompactInspectorPresentation = false
     @State private var isCompactInspectorSheetPresented = false
     @State private var projectInspectorDevelopmentContext = ProjectInspectorDevelopmentContext()
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @State private var toolbarLayoutRefreshToken = 0
+    /// The conversation is a companion to whatever is on screen, never a place
+    /// of its own, so opening it leaves the route untouched.
+    @State private var isConversationPresented = false
+    @State private var trail = ProjectBoardTrail()
     @State private var isTerminalPanelPresented = false
     @State private var isExportingTaskInterop = false
     @State private var isImportingTaskInterop = false
@@ -132,8 +96,12 @@ struct ProjectBoardView: View {
     @State private var isPresentingSmartListEditor = false
     @State private var transientBoardRoute: BoardRoute?
     /// Onboarding first capture claimed by this window's applied open request.
-    @State private var secretaryFirstCapture: String?
-    @State private var requestsInboxQuickAddFocus = false
+    @State private var secretaryHandoff: SecretaryHandoff?
+    /// Kept while the panel is closed, so the conversation is still there.
+    @State private var conversation: VoiceCaptureViewModel?
+    @StateObject private var composer = SuisuiComposerModel()
+    /// Real detail width, needed only while the wide inspector shares the window.
+    @State private var measuredDetailWidth: CGFloat = 0
     @State private var catchUpFocusRevision = 0
     @State private var consumedCatchUpFocusRevision = 0
     @State private var activeBoardRouteFocus: BoardRouteFocus?
@@ -173,96 +141,30 @@ struct ProjectBoardView: View {
         projectBoardOverlayChrome
     }
 
-    @ViewBuilder
     private var projectBoardNavigationShell: some View {
-        let sidebarMetrics = viewModel.derivedReadModels.sidebarMetrics
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            ProjectBoardSidebarView(
-                route: boardRouteBinding,
-                counts: ProjectBoardSidebarCounts(
-                    today: sidebarMetrics.todayCount,
-                    inbox: sidebarMetrics.inboxCount,
-                    projects: sidebarMetrics.projectsCount,
-                    schedule: sidebarMetrics.scheduleCount,
-                    completed: sidebarMetrics.doneCount
-                ),
-                profileDisplayName: appSettings().normalizedForRuntime.profileDisplayName ?? "",
-                planLabel: nil,
-                onOpenSearch: { isCommandPaletteVisible = true },
-                onAddTask: beginInboxQuickAddFromSidebar,
-                onAddByVoice: openVoiceCommandFromBoardContext,
-                onBlockTime: prepareScheduleDraftFromSidebar,
-                onImportTasks: { isImportingTaskInterop = true }
-            )
-            .id(toolbarLayoutRefreshToken)
-            .projectBoardSynchronizedColumnBounds()
-            .navigationSplitViewColumnWidth(
-                min: ProjectBoardLayoutMetrics.sidebarColumnMinWidth,
-                ideal: ProjectBoardLayoutMetrics.sidebarColumnIdealWidth,
-                max: ProjectBoardLayoutMetrics.sidebarColumnMaxWidth
-            )
-        } detail: {
-            VStack(spacing: 0) {
-                Group {
-                    if case .fatal(let message, let canRetry) = viewModel.errorPresentation {
-                        VStack(spacing: 12) {
-                            ContentUnavailableView(
-                                "Project Board Unavailable",
-                                systemImage: "exclamationmark.triangle",
-                                description: Text(message)
-                            )
-                            if canRetry {
-                                Button("Retry") {
-                                    viewModel.retryCurrentFailure()
-                                }
-                                .accessibilityIdentifier("project-board-load-retry")
-                            }
-                        }
-                    } else {
-                        routedProjectBoardContent
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        GeometryReader { proxy in
+            let panelWidth = conversationPanelWidth(in: proxy.size.width)
+            ZStack(alignment: .topTrailing) {
+                projectBoardCanvas
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.trailing, conversationCoversCanvas ? 0 : panelWidth)
+                    // Only the panel slides. Animating the width of the work
+                    // beside it would lay the whole board out on every frame.
+                    .transaction(value: isConversationPresented) { $0.animation = nil }
+                    // Covered work stays alive with its scroll position and
+                    // half-typed text, but nothing can reach it.
+                    .opacity(conversationCoversCanvas ? 0 : 1)
+                    .allowsHitTesting(!conversationCoversCanvas)
+                    .accessibilityHidden(conversationCoversCanvas)
 
-                if case .inline(let message, _) = viewModel.rootErrorPresentation {
-                    Divider()
-                    HStack(spacing: 10) {
-                        Label(message, systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(SuisuiTone.danger.color)
-                            .accessibilityIdentifier("project-board-inline-error")
-                        Spacer(minLength: 8)
-                        if let actionLabel = viewModel.failureActionLabel {
-                            Button(actionLabel, systemImage: "arrow.clockwise") {
-                                viewModel.retryCurrentFailure()
-                            }
-                            .controlSize(.small)
-                            .accessibilityIdentifier("project-board-inline-error-retry")
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                }
-
-                if isTerminalPanelPresented && projectBoardToolbarContext.showsDeveloperTerminal {
-                    Divider()
-                    EmbeddedTerminalPanel(
-                        workingDirectory: terminalWorkingDirectory,
-                        isPresented: $isTerminalPanelPresented
-                    )
-                    .frame(
-                        minHeight: ProjectBoardLayoutMetrics.terminalPanelMinHeight,
-                        idealHeight: ProjectBoardLayoutMetrics.terminalPanelIdealHeight,
-                        maxHeight: ProjectBoardLayoutMetrics.terminalPanelMaxHeight
-                    )
+                if isConversationPresented {
+                    conversationPanel
+                        .frame(width: panelWidth)
+                        .frame(maxHeight: .infinity)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
-            .id(toolbarLayoutRefreshToken)
-            .projectBoardSynchronizedColumnBounds()
-            .navigationSplitViewColumnWidth(
-                min: ProjectBoardLayoutMetrics.detailColumnMinWidth,
-                ideal: ProjectBoardLayoutMetrics.detailColumnIdealWidth
-            )
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isConversationPresented)
         }
         .frame(
             minHeight: ProjectBoardWindowMetrics.minHeight,
@@ -271,15 +173,120 @@ struct ProjectBoardView: View {
         .environment(\.cockpitAuthoritativeContentWidth, cockpitAuthoritativeContentWidth)
         .inspector(isPresented: wideInspectorBinding) {
             inspectorContent
-                .inspectorColumnWidth(min: 240, ideal: 280, max: 420)
+                .inspectorColumnWidth(min: 240, ideal: Self.inspectorIdealWidth, max: 420)
         }
     }
 
     @MainActor
+    /// The screen for the current route and the field that is always under it.
+    private var projectBoardCanvas: some View {
+        VStack(spacing: 0) {
+            Group {
+                if case .fatal(let message, let canRetry) = viewModel.errorPresentation {
+                    VStack(spacing: 12) {
+                        ContentUnavailableView(
+                            "Project Board Unavailable",
+                            systemImage: "exclamationmark.triangle",
+                            description: Text(localizedSettingsDisplay(message))
+                        )
+                        if canRetry {
+                            Button("Retry") {
+                                viewModel.retryCurrentFailure()
+                            }
+                            .accessibilityIdentifier("project-board-load-retry")
+                        }
+                    }
+                } else {
+                    routedProjectBoardContent
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if case .inline(let message, _) = viewModel.rootErrorPresentation {
+                Divider()
+                HStack(spacing: 10) {
+                    Label(localizedSettingsDisplay(message), systemImage: "exclamationmark.triangle")
+                        .font(.body)
+                        .foregroundStyle(SuisuiTone.danger.color)
+                        .accessibilityIdentifier("project-board-inline-error")
+                    Spacer(minLength: 8)
+                    if let actionLabel = viewModel.failureActionLabel {
+                        Button(actionLabel, systemImage: "arrow.clockwise") {
+                            viewModel.retryCurrentFailure()
+                        }
+                        .accessibilityIdentifier("project-board-inline-error-retry")
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+            }
+
+            if let composerPlace {
+                SuisuiComposer(
+                    place: composerPlace,
+                    model: composer,
+                    viewModel: viewModel,
+                    onOpenInbox: { navigateWithinScene(to: .primary(.inbox)) },
+                    onTalk: openVoiceCommandFromBoardContext,
+                    onAsk: askInConversation,
+                    spansRail: composerSpansRail
+                )
+            }
+
+            if isTerminalPanelPresented && projectBoardToolbarContext.showsDeveloperTerminal {
+                Divider()
+                EmbeddedTerminalPanel(
+                    workingDirectory: terminalWorkingDirectory,
+                    isPresented: $isTerminalPanelPresented
+                )
+                .frame(
+                    minHeight: ProjectBoardLayoutMetrics.terminalPanelMinHeight,
+                    idealHeight: ProjectBoardLayoutMetrics.terminalPanelIdealHeight,
+                    maxHeight: ProjectBoardLayoutMetrics.terminalPanelMaxHeight
+                )
+            }
+        }
+        .suisuiContentDefaults()
+        .environment(\.suisuiComposeTask) { composer.compose($0) }
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { measuredDetailWidth = $0 }
+        .onChange(of: currentBoardRoute) { previous, _ in
+            if previous == .settings { refreshConversationAfterSettings() }
+        }
+    }
+
+    private var conversationPanel: some View {
+        HStack(spacing: 0) {
+            if !conversationCoversCanvas {
+                Divider()
+            }
+            VoiceCaptureWorkspaceHost(viewModel: $conversation, handoff: $secretaryHandoff)
+                .suisuiContentDefaults()
+                .environment(\.suisuiCloseConversation, closeConversation)
+                .environment(\.secretaryReplyActions, secretaryReplyActions)
+                .environment(\.cockpitAuthoritativeContentWidth, conversationContentWidth)
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("conversation-panel")
+    }
+
+    private var conversationCoversCanvas: Bool {
+        isConversationPresented
+            && !CockpitLayoutPolicy.showsConversationBesideCanvas(windowWidth: Double(projectBoardWindowWidth))
+    }
+
+    private func conversationPanelWidth(in available: CGFloat) -> CGFloat {
+        guard isConversationPresented else { return 0 }
+        return conversationCoversCanvas ? available : CGFloat(CockpitLayoutPolicy.conversationWidth)
+    }
+
+    private var conversationContentWidth: Double {
+        conversationCoversCanvas ? Double(projectBoardWindowWidth) : CockpitLayoutPolicy.conversationWidth
+    }
+
     private func bootstrapProjectBoard() async {
         sceneCoordinator.register(sceneID: sceneID)
         restorePrimaryPresentationStateIfNeeded()
-        columnVisibility = storedSidebarHidden ? .detailOnly : .all
         LaunchPerformanceSignposts.measureFirstBoardLoadOnce {
             viewModel.load()
         }
@@ -434,11 +441,26 @@ struct ProjectBoardView: View {
                 switch request.action {
                 case .commandPalette:
                     isCommandPaletteVisible = true
+                case .createTask:
+                    composeTaskFromMenu()
+                case .createProject:
+                    createAndOpenProject()
+                case .toggleConversation:
+                    isConversationPresented ? closeConversation() : openVoiceCommandFromBoardContext()
+                // The menu can lag behind the board, so availability is decided here.
+                case .toggleInspector:
+                    if projectBoardToolbarContext.showsInspectorToggle {
+                        toggleInspectorPresentation()
+                    }
+                case .toggleTerminal:
+                    if projectBoardToolbarContext.showsDeveloperTerminal {
+                        isTerminalPanelPresented.toggle()
+                    }
                 case let .route(route):
                     if route == .voiceCommand {
                         openVoiceCommandFromBoardContext()
                     } else {
-                        boardRouteBinding.wrappedValue = route
+                        navigateWithinScene(to: route)
                     }
                 }
             }
@@ -451,13 +473,15 @@ struct ProjectBoardView: View {
             .onReceive(NotificationCenter.default.publisher(for: .suisuiAssistantQueueRequested)) { notification in
                 handleAssistantQueueOpenRequest(notification)
             }
+            .onChange(of: currentBoardRoute) { previousRoute, route in
+                trail.move(from: previousRoute, to: route)
+            }
             .onChange(of: sceneCoordinator.deliveryRevision) { _, _ in
                 consumePendingSceneOpenRequests()
             }
             .onChange(of: restoresPrimaryPresentationState) { _, restoresPrimary in
                 if restoresPrimary {
                     restorePrimaryPresentationStateIfNeeded()
-                    columnVisibility = storedSidebarHidden ? .detailOnly : .all
                 }
             }
             .onChange(of: selectedDestination) { previousDestination, destination in
@@ -532,51 +556,37 @@ struct ProjectBoardView: View {
             // window through this focused scene value; text-field undo keeps the
             // standard responder-chain Undo item.
             .focusedSceneValue(\.projectBoardUndo, ProjectBoardUndoCommandAction(viewModel: viewModel))
+            .focusedSceneValue(\.projectBoardWindow, projectBoardWindowCommandActions)
             .toolbar {
                 ProjectBoardToolbarContent(
                     context: projectBoardToolbarContext,
-                    sidebarToggleHelp: sidebarToggleHelp,
+                    route: currentBoardRoute,
+                    backTitle: trail.destination(from: currentBoardRoute).map(title(of:)),
+                    showsNames: projectBoardWindowWidth >= Self.toolbarNamesMinimumWidth,
+                    inboxCount: viewModel.derivedReadModels.sidebarMetrics.inboxCount,
+                    needsAttentionCount: viewModel.assistantQueueSnapshot.needsAttentionCount,
                     undoFeedback: viewModel.boardUndoFeedback,
                     isInspectorPresented: isInspectorEffectivelyPresented,
                     canSyncGoogleCalendar: viewModel.canSyncGoogleCalendar,
                     googleCalendarSyncHelp: viewModel.googleCalendarSyncHelp,
-                    onToggleSidebar: toggleSidebarVisibility,
+                    onBack: goBack,
+                    onOpen: { navigateWithinScene(to: $0) },
+                    onOpenSearch: { isCommandPaletteVisible = true },
                     onToggleInspector: toggleInspectorPresentation,
                     onExportTasks: beginTaskInteropExport,
                     onImportTasks: { isImportingTaskInterop = true },
                     onRequestGoogleCalendarSync: { isGoogleCalendarSyncApprovalPresented = true },
-                    onReviewTaskAutomation: {
-                        // Preparing the deterministic review decision does not
-                        // consume LLM budget; reveal the selected task inspector
-                        // so the toolbar action always lands on reviewable output.
-                        let decision = viewModel.prepareTaskAutomationReview(settings: taskAutomationSettings())
-                        if decision.status == .readyForReview,
-                           let taskID = decision.selectedTasks.first?.id {
-                            openTaskInspector(taskID)
-                        }
-                    },
+                    onReviewTaskAutomation: reviewTaskAutomation,
                     onToggleTerminal: { isTerminalPanelPresented.toggle() }
                 )
             }
-            .toolbar(removing: .sidebarToggle)
-            // The Inbox reference surface owns its sort/filter controls in the
-            // content header; hiding the global command toolbar keeps that review
-            // surface aligned with the compact reference composition.
-            .toolbar(
-                selectedDestination == .inbox ? .hidden : .automatic,
-                for: .windowToolbar
-            )
             .background(
-                ProjectBoardToolbarLayoutBridge(
-                    columnVisibility: columnVisibility,
-                    onToolbarLayoutChanged: refreshProjectBoardColumnsAfterToolbarDisplayModeChange,
-                    onWindowWidthChanged: updateProjectBoardWindowWidth
-                )
+                ProjectBoardWindowBridge(onWindowWidthChanged: updateProjectBoardWindowWidth)
             )
     }
 
     private var commandPaletteProjects: [(id: Int64, title: String, isArchived: Bool)] {
-        sidebarProjects.map { project in
+        userProjects.map { project in
             (id: project.id, title: project.title, isArchived: project.isArchived)
         }
     }
@@ -633,11 +643,34 @@ struct ProjectBoardView: View {
         currentBoardRouteResolution.route
     }
 
-    private var boardRouteBinding: Binding<BoardRoute> {
-        Binding(
-            get: { currentBoardRoute },
-            set: { navigateWithinScene(to: $0) }
-        )
+    /// Below this the toolbar keeps its symbols and the three places, and drops
+    /// the words around them.
+    private static let toolbarNamesMinimumWidth: CGFloat = 860
+
+    private func goBack() {
+        guard let destination = trail.destination(from: currentBoardRoute) else { return }
+        navigateWithinScene(to: destination)
+    }
+
+    private func title(of route: BoardRoute) -> String {
+        if let place = ProjectBoardPlace.allCases.first(where: { $0.route == route }) {
+            return localizedDisplay(place.title)
+        }
+        if let screen = ProjectBoardDeepScreen.allCases.first(where: { $0.route == route }) {
+            return localizedDisplay(screen.title)
+        }
+        switch route {
+        case .project(let projectID):
+            return viewModel.snapshot.projects.first { $0.id == projectID }?.title
+                ?? localizedDisplay(ProjectBoardPlace.projects.title)
+        case .smartList(let smartListID):
+            return commandPaletteSmartLists.first { $0.id == smartListID }?.name
+                ?? localizedDisplay(ProjectBoardPlace.projects.title)
+        case .settings:
+            return localizedDisplay("Settings")
+        case .primary, .review, .voiceCommand:
+            return localizedDisplay(ProjectBoardPlace.today.title)
+        }
     }
 
     private func navigateWithinScene(
@@ -645,10 +678,11 @@ struct ProjectBoardView: View {
         focus: BoardRouteFocus? = nil,
         updateInitialRoute: Bool = true
     ) {
-        let route = validatedRoute(route)
         if route == .voiceCommand {
-            storeVoiceConversationScopeFromBoardContext()
+            openVoiceCommandFromBoardContext()
+            return
         }
+        let route = validatedRoute(route)
         if ProjectBoardSelectionPersistence.environmentOverrideRawValue == nil {
             persistRoute(route, updateInitialRoute: updateInitialRoute)
         } else {
@@ -663,12 +697,7 @@ struct ProjectBoardView: View {
             cancelRouteFocus()
         }
         applyRouteToLegacyUI(route)
-        if route == .voiceCommand {
-            NotificationCenter.default.post(
-                name: .suisuiVoiceConversationScopeRequested,
-                object: nil
-            )
-        }
+        closeConversationIfItCoversTheCanvas()
     }
 
     @ViewBuilder
@@ -677,33 +706,14 @@ struct ProjectBoardView: View {
         switch currentBoardRoute {
         case .review(.schedule):
             ScheduleWorkflowView(viewModel: viewModel)
-        case .primary(.today), .primary(.inbox), .primary(.projects), .primary(.review),
-             .project, .smartList, .review(.completed), .review(.assistantQueue),
-             .review(.automationActivity):
-            ProjectBoardWorkHubView(
-                route: boardRouteBinding,
-                smartLists: allSmartLists,
-                assistantQueueCount: viewModel.assistantQueueSnapshot.needsAttentionCount,
-                onCreateSmartList: { isPresentingSmartListEditor = true },
-                onDeleteSmartList: requestSmartListDeletion
-            ) {
-                workHubContent(todaySettings: todaySettings)
-            }
         case .settings:
             embeddedSettingsWorkspace
-        case .voiceCommand:
-            embeddedVoiceWorkspace
-        }
-    }
-
-    @ViewBuilder
-    private func workHubContent(todaySettings: AppSettings) -> some View {
-        switch currentBoardRoute {
-        case .primary(.today):
+        case .primary(.today), .voiceCommand:
             TodayWorkflowView(
                 viewModel: viewModel,
                 selectTodayTask: selectTodayTask,
                 openInspectorForTodayRailTask: openInspectorForTodayRailTask,
+                openSchedule: { navigateWithinScene(to: .review(.schedule)) },
                 playDailyPlanningReadout: playDailyPlanningReadoutFromSettings,
                 dashboardDisplayName: todaySettings.profileDisplayName ?? "",
                 dashboardDailyCapacityMinutes: todaySettings.dailyWorkCapacityMinutes,
@@ -720,42 +730,22 @@ struct ProjectBoardView: View {
                     consumedCatchUpFocusRevision = revision
                     activeBoardRouteFocus = nil
                     return true
-                },
-                prefersContinuousRail: todayPrefersContinuousRail
+                }
             )
         case .primary(.inbox):
             InboxWorkflowView(
                 viewModel: viewModel,
-                selectInboxTask: selectInboxTask,
-                requestsQuickAddFocus: requestsInboxQuickAddFocus,
-                onQuickAddFocusConsumed: {
-                    requestsInboxQuickAddFocus = false
-                }
+                selectInboxTask: selectInboxTask
             )
         case .primary(.projects), .project:
-            ProjectBoardProjectsHubView(
-                route: boardRouteBinding,
-                projects: sidebarProjects,
-                smartLists: allSmartLists,
-                showsArchivedProjects: viewModel.showsArchivedProjects,
-                onCreateProject: createAndOpenProject,
-                onCreateSmartList: { isPresentingSmartListEditor = true },
-                onDeleteSmartList: requestSmartListDeletion,
-                onToggleArchivedProjects: {
-                    viewModel.setShowsArchivedProjects(!viewModel.showsArchivedProjects)
-                },
-                onMoveDroppedTasks: { rawIDs, projectID in
-                    viewModel.moveDroppedTasks(ids: rawIDs, toProjectID: projectID)
-                }
-            ) {
-                projectsHubContent
-            }
+            projectsHubContent
         case .smartList(let smartListID):
             if let smartList = allSmartLists.first(where: { $0.id == smartListID }) {
                 SmartListWorkflowView(
                     smartList: smartList,
                     viewModel: viewModel,
-                    timeZoneIdentifier: appSettings().timeZoneIdentifier
+                    timeZoneIdentifier: appSettings().timeZoneIdentifier,
+                    onOpenTaskInspector: openTaskInspector
                 )
             } else {
                 ContentUnavailableView("Smart List Not Found", systemImage: "line.3.horizontal.decrease.circle")
@@ -765,9 +755,9 @@ struct ProjectBoardView: View {
         case .review(.automationActivity):
             ProjectWorkflowAutomationActivityView(viewModel: viewModel, appSettings: appSettings())
         case .review(.assistantQueue), .primary(.review):
-            AssistantQueueWorkflowView(viewModel: viewModel)
-        case .review(.schedule), .settings, .voiceCommand:
-            EmptyView()
+            AssistantQueueWorkflowView(viewModel: viewModel, onOpenAutomationActivity: {
+                navigateWithinScene(to: .review(.automationActivity))
+            })
         }
     }
 
@@ -775,11 +765,20 @@ struct ProjectBoardView: View {
     private var projectsHubContent: some View {
         switch currentBoardRoute {
         case .primary(.projects):
-            ProjectsPortfolioOverview(viewModel: viewModel) { projectID in
-                if viewModel.openProjectFromPortfolioCard(projectID: projectID) {
-                    navigateWithinScene(to: .project(projectID))
-                }
-            }
+            ProjectsPortfolioOverview(
+                viewModel: viewModel,
+                smartLists: allSmartLists,
+                onOpenProject: { projectID in
+                    if viewModel.openProjectFromPortfolioCard(projectID: projectID) {
+                        navigateWithinScene(to: .project(projectID))
+                    }
+                },
+                onOpenArchivedProject: { navigateWithinScene(to: .project($0)) },
+                onCreateProject: createAndOpenProject,
+                onOpenSmartList: selectSmartList,
+                onCreateSmartList: { isPresentingSmartListEditor = true },
+                onDeleteSmartList: requestSmartListDeletion
+            )
         case .project(let projectID):
             if let project = viewModel.snapshot.projects.first(where: { $0.id == projectID }) {
                 ProjectBoardDetail(
@@ -794,17 +793,7 @@ struct ProjectBoardView: View {
             } else {
                 ContentUnavailableView("Project Not Found", systemImage: "folder.badge.questionmark")
             }
-        case .smartList(let smartListID):
-            if let smartList = allSmartLists.first(where: { $0.id == smartListID }) {
-                SmartListWorkflowView(
-                    smartList: smartList,
-                    viewModel: viewModel,
-                    timeZoneIdentifier: appSettings().timeZoneIdentifier
-                )
-            } else {
-                ContentUnavailableView("Smart List Not Found", systemImage: "line.3.horizontal.decrease.circle")
-            }
-        case .primary, .review, .settings, .voiceCommand:
+        case .primary, .smartList, .review, .settings, .voiceCommand:
             EmptyView()
         }
     }
@@ -818,17 +807,75 @@ struct ProjectBoardView: View {
         )
     }
 
-    private var embeddedVoiceWorkspace: some View {
-        VoiceCaptureWorkspaceHost(firstCapture: $secretaryFirstCapture)
+    /// The conversation knows what is selected, so "move this to Friday" works
+    /// without naming the task.
+    private func openVoiceCommandFromBoardContext() {
+        storeVoiceConversationScopeFromBoardContext()
+        // One companion at a time: details and conversation never share the window.
+        if isInspectorEffectivelyPresented {
+            dismissInspector()
+        }
+        isConversationPresented = true
+        NotificationCenter.default.post(
+            name: .suisuiVoiceConversationScopeRequested,
+            object: nil
+        )
     }
 
-    private func openVoiceCommandFromBoardContext() {
-        navigateWithinScene(to: .voiceCommand)
+    private func askInConversation(_ request: String) {
+        secretaryHandoff = SecretaryHandoff(text: request, sendsImmediately: true)
+        openVoiceCommandFromBoardContext()
+    }
+
+    private var secretaryReplyActions: SecretaryReplyActions {
+        SecretaryReplyActions(
+            openToday: { navigateWithinScene(to: .primary(.today)) },
+            openInbox: { navigateWithinScene(to: .primary(.inbox)) },
+            openSettings: { navigateWithinScene(to: .settings) },
+            addToInbox: addToInboxKeepingSelection,
+            task: { id in
+                viewModel.snapshot.projects.lazy.flatMap(\.tasks).first { $0.id == id }
+            },
+            openTask: openInspectorForTodayRailTask
+        )
+    }
+
+    /// A note made from the conversation must not swap the work open beside it.
+    private func addToInboxKeepingSelection(_ text: String) -> Bool {
+        let projectID = viewModel.selectedProjectID
+        let taskID = viewModel.selectedTaskID
+        guard viewModel.createInboxTask(InboxTaskDraft(title: text)) != nil else { return false }
+        viewModel.selectedProjectID = projectID
+        viewModel.selectedTaskID = taskID
+        return true
+    }
+
+    /// A conversation is tied to the AI it started with. Settings may have
+    /// changed that, so leaving them rebuilds it around the same exchanges,
+    /// unless it is in the middle of something.
+    private func refreshConversationAfterSettings() {
+        guard let previous = conversation, previous.canBeRebuilt else { return }
+        let next = AppRuntimeFactory.makeVoiceCaptureViewModel()
+        next.continueConversation(of: previous)
+        conversation = next
+    }
+
+    private func closeConversation() {
+        isConversationPresented = false
+    }
+
+    private func closeConversationIfItCoversTheCanvas() {
+        if conversationCoversCanvas {
+            closeConversation()
+        }
     }
 
     private func storeVoiceConversationScopeFromBoardContext() {
         let task = viewModel.selectedTask
-        let projectID = task?.projectID ?? viewModel.selectedProject?.id
+        // The board always has some project selected behind the scenes. It is
+        // what the person is talking about only while its page is open.
+        let openProjectID: Int64? = if case .project(let id) = currentBoardRoute { id } else { nil }
+        let projectID = task?.projectID ?? openProjectID
         let project = viewModel.snapshot.projects.first { $0.id == projectID }
         SuisuiVoiceConversationScopeBridge.store(
             .init(
@@ -840,14 +887,47 @@ struct ProjectBoardView: View {
         )
     }
 
-    private func beginInboxQuickAddFromSidebar() {
-        requestsInboxQuickAddFocus = true
-        navigateWithinScene(to: .primary(.inbox))
+    /// The conversation has its own field and Settings has nothing to add, so
+    /// the shared field stays away from both.
+    private var composerPlace: SuisuiComposer.Place? {
+        if case .fatal = viewModel.errorPresentation { return nil }
+        if isConversationPresented { return nil }
+        switch currentBoardRoute {
+        case .settings, .voiceCommand:
+            return nil
+        case .primary(.today):
+            return .today
+        case .primary(.inbox):
+            return .inbox
+        case .project(let projectID):
+            guard let project = viewModel.snapshot.projects.first(where: { $0.id == projectID }),
+                  !project.isArchived else {
+                return .other
+            }
+            return .project(id: project.id, title: project.title)
+        case .primary, .smartList, .review:
+            return .other
+        }
     }
 
-    private func prepareScheduleDraftFromSidebar() {
-        navigateWithinScene(to: .review(.schedule))
-        _ = viewModel.prepareScheduleDraft(on: VisualEvidenceRuntimeContext.referenceDate())
+    /// Smart lists and the review queue are one column at every width; the
+    /// completed page has a supporting column.
+    private var composerSpansRail: Bool {
+        switch currentBoardRoute {
+        case .review(.completed), .review(.schedule), .review(.automationActivity): true
+        case .smartList, .review: false
+        case .primary, .project, .settings, .voiceCommand: true
+        }
+    }
+
+    /// ⌘N always ends with the cursor in the shared field. Screens without the
+    /// field hand over to the Inbox, where an unsorted task belongs anyway.
+    private func composeTaskFromMenu() {
+        closeConversation()
+        if composerPlace == nil {
+            navigateWithinScene(to: .primary(.inbox))
+        }
+        composer.compose()
     }
 
     private func createAndOpenProject() {
@@ -929,6 +1009,7 @@ struct ProjectBoardView: View {
         } else {
             transientBoardRoute = .smartList(smartList.id)
         }
+        closeConversationIfItCoversTheCanvas()
     }
 
     private func reloadSavedSmartLists() {
@@ -976,32 +1057,26 @@ struct ProjectBoardView: View {
         projectBoardWindowWidth < InspectorPresentationPolicy.wideMinimumWidth
     }
 
-    /// AppKit window width is authoritative for every cockpit desk; GeometryReader
-    /// can under-report NavigationSplitView detail width and incorrectly stack
-    /// secondary rails below the fold at 1024×676. Visual evidence always pins
-    /// that contract, so publish the standard content width instead of a still-zero
-    /// or mid-resize window width.
+    /// The window width is authoritative for every desk; a desk measured during
+    /// its first layout pass can report less than it gets. The side panels take
+    /// their share out of the same window.
     private var cockpitAuthoritativeContentWidth: Double? {
-        if VisualEvidenceRuntimeContext() != nil {
-            return CockpitLayoutPolicy.standardContentWidth
-        }
         guard projectBoardWindowWidth > 0 else {
             return nil
         }
-        if columnVisibility == .detailOnly {
-            return Double(projectBoardWindowWidth)
+        let windowWidth = Double(projectBoardWindowWidth)
+        if isConversationPresented, !conversationCoversCanvas {
+            return windowWidth - CockpitLayoutPolicy.conversationWidth
         }
-        return CockpitLayoutPolicy.contentWidth(
-            forWindowWidth: Double(projectBoardWindowWidth)
-        )
+        guard isInspectorEffectivelyPresented, !usesCompactInspectorPresentation else {
+            return windowWidth
+        }
+        let besideInspector = windowWidth - Self.inspectorIdealWidth
+        // Nothing is measured during the first layout pass.
+        return measuredDetailWidth > 0 ? min(besideInspector, Double(measuredDetailWidth)) : besideInspector
     }
 
-    private var todayPrefersContinuousRail: Bool? {
-        guard let contentWidth = cockpitAuthoritativeContentWidth else {
-            return nil
-        }
-        return CockpitLayoutPolicy.presentsSplitRail(contentWidth: contentWidth)
-    }
+    private static let inspectorIdealWidth = 280.0
 
     private var wideInspectorBinding: Binding<Bool> {
         Binding(
@@ -1056,6 +1131,7 @@ struct ProjectBoardView: View {
     }
 
     private func requestInspectorPresentation() {
+        closeConversation()
         userRequestedInspector = true
         persistPrimaryPresentationStateIfNeeded()
         allowsCompactInspectorPresentation = true
@@ -1112,26 +1188,11 @@ struct ProjectBoardView: View {
         allowsCompactInspectorPresentation = false
     }
 
-    private var sidebarToggleHelp: String {
-        columnVisibility == .detailOnly ? "Show Sidebar" : "Hide Sidebar"
-    }
-
     private func presentDevelopmentAutomationReview(_ plan: ActionPlan) {
         developmentAutomationReviewSheet = DevelopmentAutomationReviewSheet(
             id: plan.id,
             viewModel: developmentAutomationReviewSession(plan)
         )
-    }
-
-    private func toggleSidebarVisibility() {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
-            storedSidebarHidden = columnVisibility == .detailOnly
-            persistPrimaryPresentationStateIfNeeded()
-            refreshProjectBoardColumnsAfterToolbarDisplayModeChange()
-        }
     }
 
     private func restorePrimaryPresentationStateIfNeeded() {
@@ -1141,26 +1202,20 @@ struct ProjectBoardView: View {
         // restoration is deliberately disabled, so a primary-only copy carries
         // safe presentation preferences across a completely fresh launch.
         userRequestedInspector = primaryUserRequestedInspector
-        storedSidebarHidden = primarySidebarHidden
     }
 
     private func persistPrimaryPresentationStateIfNeeded() {
         guard restoresPrimaryPresentationState,
               !isPresentationPersistenceDisabled else { return }
         primaryUserRequestedInspector = userRequestedInspector
-        primarySidebarHidden = storedSidebarHidden
     }
 
     private var isPresentationPersistenceDisabled: Bool {
         // Evidence launches must not inherit or overwrite the developer's
-        // real sidebar/inspector preference through AppStorage.
+        // real inspector preference through AppStorage.
         ProcessInfo.processInfo.environment[
             "SUISUI_DISABLE_PROJECT_BOARD_PRESENTATION_PERSISTENCE"
         ] == "1"
-    }
-
-    private func refreshProjectBoardColumnsAfterToolbarDisplayModeChange() {
-        toolbarLayoutRefreshToken += 1
     }
 
     private var selectedProjectForInspector: ProjectBoardProject? {
@@ -1170,7 +1225,7 @@ struct ProjectBoardView: View {
         return viewModel.snapshot.projects.first { $0.id == projectID }
     }
 
-    private var sidebarProjects: [ProjectBoardProject] {
+    private var userProjects: [ProjectBoardProject] {
         viewModel.snapshot.projects.filter { $0.id != viewModel.inboxProject?.id }
     }
 
@@ -1203,7 +1258,33 @@ struct ProjectBoardView: View {
         case .settings:
             .settings
         case .voiceCommand:
-            .voiceCommand
+            .today
+        }
+    }
+
+    private var projectBoardWindowCommandActions: ProjectBoardWindowCommandActions {
+        ProjectBoardWindowCommandActions(
+            viewModelID: ObjectIdentifier(viewModel),
+            context: projectBoardToolbarContext,
+            isConversationPresented: isConversationPresented,
+            isInspectorPresented: isInspectorEffectivelyPresented,
+            isTerminalPresented: isTerminalPanelPresented,
+            canSyncGoogleCalendar: viewModel.canSyncGoogleCalendar,
+            importTasks: { isImportingTaskInterop = true },
+            exportTasks: beginTaskInteropExport,
+            requestGoogleCalendarSync: { isGoogleCalendarSyncApprovalPresented = true },
+            reviewTaskAutomation: reviewTaskAutomation
+        )
+    }
+
+    private func reviewTaskAutomation() {
+        // Preparing the deterministic review decision does not
+        // consume LLM budget; reveal the selected task inspector
+        // so the action always lands on reviewable output.
+        let decision = viewModel.prepareTaskAutomationReview(settings: taskAutomationSettings())
+        if decision.status == .readyForReview,
+           let taskID = decision.selectedTasks.first?.id {
+            openTaskInspector(taskID)
         }
     }
 
@@ -1231,7 +1312,10 @@ struct ProjectBoardView: View {
             return
         }
         if VoiceEvidenceLaunch.shouldOpenOnLaunch {
-            let route = BoardRoute.voiceCommand
+            if transientBoardRoute == nil {
+                isConversationPresented = true
+            }
+            let route = validatedRoute(transientBoardRoute ?? .voiceCommand)
             transientBoardRoute = route
             applyRouteToLegacyUI(route)
             applySelectedTaskOverrideIfNeeded()
@@ -1262,6 +1346,9 @@ struct ProjectBoardView: View {
                 from: override,
                 availableProjectIDs: availableProjectIDs
             )
+            if resolution.route == .voiceCommand {
+                isConversationPresented = true
+            }
             let route = validatedRoute(resolution.route)
             transientBoardRoute = route
             applyRouteFocus(resolution.focus)
@@ -1274,6 +1361,10 @@ struct ProjectBoardView: View {
                 initialRawValue: initialRouteRawValue,
                 availableProjectIDs: availableProjectIDs
             )
+        }
+        if resolution.route == .voiceCommand {
+            // Older windows could be saved with the conversation as their screen.
+            isConversationPresented = true
         }
         let validatedRoute = validatedRoute(resolution.route)
         applyRouteFocus(resolution.focus)
@@ -1314,7 +1405,7 @@ struct ProjectBoardView: View {
         }
         let rawValue = ProjectBoardRouteCodec.rawValue(for: route)
         currentSceneRouteRawValue = rawValue
-        if updateInitialRoute {
+        if updateInitialRoute, ProjectBoardScenePersistence.seedsNewWindows(route) {
             // This preference seeds only future windows. Existing windows never
             // restore from it once their own SceneStorage route is present.
             initialRouteRawValue = rawValue
@@ -1352,7 +1443,10 @@ struct ProjectBoardView: View {
             return allSmartLists.contains(where: { $0.id == smartListID })
                 ? route
                 : .primary(.today)
-        case .primary, .review, .settings, .voiceCommand:
+        case .voiceCommand:
+            // The conversation opens beside a screen; it is not one.
+            return .primary(.today)
+        case .primary, .review, .settings:
             return route
         }
     }
@@ -1425,6 +1519,12 @@ struct ProjectBoardView: View {
     }
 
     private func applySceneOpenRequest(_ request: ProjectBoardOpenRequest) {
+        if request.route == .voiceCommand {
+            openVoiceCommandFromBoardContext()
+            consumeSecretaryFirstCaptureIfNeeded(id: request.id)
+            sceneCoordinator.acknowledgeApplied(requestID: request.id)
+            return
+        }
         let route = validatedRoute(request.route)
         let previousDestination = selectedDestination
         let review = TaskReviewNavigation.pending.consume(id: request.id)
@@ -1437,6 +1537,7 @@ struct ProjectBoardView: View {
             transientBoardRoute = route
         }
         applyRouteToLegacyUI(route)
+        closeConversationIfItCoversTheCanvas()
 
         // Payload bridges retain only feature-specific data. Navigation and ID
         // ownership are consumed once here by the shared scene coordinator.
@@ -1448,8 +1549,6 @@ struct ProjectBoardView: View {
         case .review(.assistantQueue):
             consumePendingVoiceDailyPlanningReviewRequestIfNeeded(id: request.id)
             consumePendingAssistantQueueRequestIfNeeded(id: request.id)
-        case .voiceCommand:
-            consumeSecretaryFirstCaptureIfNeeded(id: request.id)
         case .project(let projectID):
             if let review, review.projectID == projectID,
                viewModel.snapshot.projects.first(where: { $0.id == projectID })?.tasks.contains(where: { $0.id == review.taskID }) == true {
@@ -1457,7 +1556,7 @@ struct ProjectBoardView: View {
                 if previousDestination == selectedDestination { openTaskInspector(review.taskID) }
                 else { pendingReviewTarget = review }
             }
-        case .primary, .smartList, .review, .settings:
+        case .primary, .smartList, .review, .settings, .voiceCommand:
             break
         }
         // Acknowledge only after route state and any feature payload are
@@ -1504,7 +1603,7 @@ struct ProjectBoardView: View {
         guard let capture = SecretaryConversationSeed.shared.take(requestID: id) else {
             return
         }
-        secretaryFirstCapture = capture
+        secretaryHandoff = SecretaryHandoff(text: capture, sendsImmediately: false)
     }
 
     private func consumePendingAssistantQueueRequestIfNeeded(id: UUID) {
@@ -1633,9 +1732,7 @@ struct ProjectBoardView: View {
     }
 
     private func selectTodayTask(_ task: ProjectBoardTask) {
-        // Today row selection feeds the persistent assistant rail first. The
-        // inspector still opens explicitly from the rail Edit action.
-        viewModel.selectedTaskID = task.id
+        openInspectorForTodayRailTask(task.id)
     }
 
     private func selectInboxTask(_ task: ProjectBoardTask) {

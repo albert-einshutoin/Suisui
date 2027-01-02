@@ -14,7 +14,7 @@ struct SettingsPrivacyFeatureView: View {
 
     var body: some View {
         Form {
-            Section("Privacy") {
+            Section("Notifications") {
                 Toggle(
                     "Notifications",
                     isOn: Binding(
@@ -32,28 +32,28 @@ struct SettingsPrivacyFeatureView: View {
                 }
                 .accessibilityIdentifier("settings-notification-quiet-hours-toggle")
                 .accessibilityHint("Defers notifications inside the quiet window until the window ends.")
-                DatePicker(
-                    "Quiet hours start",
-                    selection: quietHoursMinuteOfDayBinding(
-                        get: { settingsViewModel.settings.notificationPreferences.quietHours.startMinuteOfDay },
-                        set: { settingsViewModel.setNotificationQuietHoursStartMinuteOfDay($0) }
-                    ),
-                    displayedComponents: .hourAndMinute
-                )
-                .disabled(!settingsViewModel.settings.notificationPreferences.quietHours.enabled)
-                .accessibilityIdentifier("settings-notification-quiet-hours-start")
-                .accessibilityHint("Sets the local time when the notification quiet window begins.")
-                DatePicker(
-                    "Quiet hours end",
-                    selection: quietHoursMinuteOfDayBinding(
-                        get: { settingsViewModel.settings.notificationPreferences.quietHours.endMinuteOfDay },
-                        set: { settingsViewModel.setNotificationQuietHoursEndMinuteOfDay($0) }
-                    ),
-                    displayedComponents: .hourAndMinute
-                )
-                .disabled(!settingsViewModel.settings.notificationPreferences.quietHours.enabled)
-                .accessibilityIdentifier("settings-notification-quiet-hours-end")
-                .accessibilityHint("Sets the local time when deferred notifications are delivered.")
+                if settingsViewModel.settings.notificationPreferences.quietHours.enabled {
+                    DatePicker(
+                        "Quiet hours start",
+                        selection: quietHoursMinuteOfDayBinding(
+                            get: { settingsViewModel.settings.notificationPreferences.quietHours.startMinuteOfDay },
+                            set: { settingsViewModel.setNotificationQuietHoursStartMinuteOfDay($0) }
+                        ),
+                        displayedComponents: .hourAndMinute
+                    )
+                    .accessibilityIdentifier("settings-notification-quiet-hours-start")
+                    .accessibilityHint("Sets the local time when the notification quiet window begins.")
+                    DatePicker(
+                        "Quiet hours end",
+                        selection: quietHoursMinuteOfDayBinding(
+                            get: { settingsViewModel.settings.notificationPreferences.quietHours.endMinuteOfDay },
+                            set: { settingsViewModel.setNotificationQuietHoursEndMinuteOfDay($0) }
+                        ),
+                        displayedComponents: .hourAndMinute
+                    )
+                    .accessibilityIdentifier("settings-notification-quiet-hours-end")
+                    .accessibilityHint("Sets the local time when deferred notifications are delivered.")
+                }
                 Picker(
                     "Remind me",
                     selection: Binding(
@@ -69,55 +69,12 @@ struct SettingsPrivacyFeatureView: View {
                 .accessibilityIdentifier("settings-notification-lead-time")
                 .accessibilityHint("Moves deadline task reminders earlier than the due time. Digest and weekly summaries are not affected.")
                 Text("Deadline reminders fire ahead of the due time by the selected lead. Notifications that land inside quiet hours are deferred to the end of the window, never dropped.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("settings-notification-quiet-hours-caption")
-                Toggle(
-                    isOn: Binding(
-                        get: { settingsViewModel.settings.notificationPreferences.avoidsWeekends },
-                        set: { settingsViewModel.setRescheduleAvoidsWeekends($0) }
-                    )
-                ) {
-                    Label("Avoid weekends when rescheduling", systemImage: "calendar.badge.exclamationmark")
-                }
-                .accessibilityIdentifier("settings-reschedule-avoid-weekends")
-                .accessibilityHint("Moves missed-task reschedule suggestions that land on Saturday or Sunday to the following Monday.")
-                Toggle(
-                    isOn: Binding(
-                        get: { settingsViewModel.settings.isDeveloperModeEnabled },
-                        set: { settingsViewModel.setDeveloperModeEnabled($0) }
-                    )
-                ) {
-                    Label("Developer Mode", systemImage: "hammer")
-                }
-                .accessibilityIdentifier("settings-developer-mode-toggle")
-                Label(
-                    "Developer Mode exposes local shell and repository automation controls after explicit approval.",
-                    systemImage: "terminal"
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("settings-developer-mode-boundary")
-                Toggle(
-                    isOn: Binding(
-                        get: { context.launchAtLoginEnabled },
-                        set: { context.setLaunchAtLoginEnabled($0) }
-                    )
-                ) {
-                    Label("Launch at Login", systemImage: "power")
-                }
-                .disabled(!context.canToggleLaunchAtLogin)
-                LocalizedValueLabeledContent("Login Item", value: context.launchAtLoginStatusLabel)
-                if let statusDetail = context.launchAtLoginStatusDetail {
-                    Label(statusDetail, systemImage: "info.circle")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if let errorMessage = context.launchAtLoginErrorMessage {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
+            }
+
+            Section("Your Day") {
                 TextField(
                     "Display Name",
                     text: Binding(
@@ -149,6 +106,16 @@ struct SettingsPrivacyFeatureView: View {
                 }
                 .accessibilityIdentifier("settings-daily-work-capacity")
                 .accessibilityHint("Sets Today workload capacity in 30-minute steps. Save Settings to persist it locally.")
+                Toggle(
+                    isOn: Binding(
+                        get: { settingsViewModel.settings.notificationPreferences.avoidsWeekends },
+                        set: { settingsViewModel.setRescheduleAvoidsWeekends($0) }
+                    )
+                ) {
+                    Label("Avoid weekends when rescheduling", systemImage: "calendar.badge.exclamationmark")
+                }
+                .accessibilityIdentifier("settings-reschedule-avoid-weekends")
+                .accessibilityHint("Moves missed-task reschedule suggestions that land on Saturday or Sunday to the following Monday.")
                 Picker("Weather location", selection: weatherLocationModeBinding) {
                     Text("Not configured").tag("unset")
                     Text("Current location").tag("current")
@@ -176,12 +143,15 @@ struct SettingsPrivacyFeatureView: View {
                             .accessibilityIdentifier("settings-weather-longitude")
                     }
                     Text("The city name is a label. Coordinates determine where weather is loaded.")
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                 }
                 Text("Weather uses the selected source for Today and does not keep a location history.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
+            }
+
+            Section("Data and Backup") {
                 LocalPathSelectionField(
                     title: "Workspace",
                     text: Binding(
@@ -192,7 +162,7 @@ struct SettingsPrivacyFeatureView: View {
                     accessibilityIdentifier: "settings-default-workspace-path",
                     canCreateDirectories: true
                 )
-                LabeledContent("Data Location", value: context.dataLocationOverviewStatusLabel)
+                LocalizedValueLabeledContent("Data Location", value: context.dataLocationOverviewStatusLabel)
                 Button {
                     context.presentBackupExportPanel()
                 } label: {
@@ -213,17 +183,43 @@ struct SettingsPrivacyFeatureView: View {
                 .accessibilityIdentifier("settings-backup-restore")
                 .accessibilityHint("Opens a backup file and asks for confirmation before adding its items.")
                 if let backupStatusMessage = context.backupStatusMessage {
-                    Label(backupStatusMessage, systemImage: "checkmark.circle")
-                        .font(.caption)
-                        .foregroundStyle(.green)
+                    Label(localizedSettingsDisplay(backupStatusMessage), systemImage: "checkmark.circle")
+                        .font(.body)
+                        .foregroundStyle(SuisuiTone.positive.color)
                         .accessibilityIdentifier("settings-backup-status")
                 }
                 if let backupErrorMessage = context.backupErrorMessage {
-                    Label(backupErrorMessage, systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.red)
+                    Label(localizedSettingsDisplay(backupErrorMessage), systemImage: "exclamationmark.triangle")
+                        .font(.body)
+                        .foregroundStyle(SuisuiTone.danger.color)
                         .accessibilityIdentifier("settings-backup-error")
                 }
+            }
+
+            Section("This Mac") {
+                Toggle(
+                    isOn: Binding(
+                        get: { context.launchAtLoginEnabled },
+                        set: { context.setLaunchAtLoginEnabled($0) }
+                    )
+                ) {
+                    Label("Launch at Login", systemImage: "power")
+                }
+                .disabled(!context.canToggleLaunchAtLogin)
+                LocalizedValueLabeledContent("Login Item", value: context.launchAtLoginStatusLabel)
+                if let statusDetail = context.launchAtLoginStatusDetail {
+                    Label(localizedSettingsDisplay(statusDetail), systemImage: "info.circle")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                }
+                if let errorMessage = context.launchAtLoginErrorMessage {
+                    Label(localizedSettingsDisplay(errorMessage), systemImage: "exclamationmark.triangle")
+                        .font(.body)
+                        .foregroundStyle(SuisuiTone.danger.color)
+                }
+            }
+
+            Section("Diagnostics") {
                 Button {
                     context.presentDiagnosticsExportPanel()
                 } label: {
@@ -233,25 +229,14 @@ struct SettingsPrivacyFeatureView: View {
                 .accessibilityIdentifier("settings-export-diagnostics")
                 .accessibilityHint("Writes a diagnostics text file with configuration metadata and counts only. No keys or content leave this Mac.")
                 Text("The diagnostics file includes app and macOS versions, the selected AI provider kind, notification settings, task and project counts, and watcher check times. It never includes API keys, task, knowledge, or plan content, voice transcripts, or audit log entries.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("settings-export-diagnostics-caption")
                 if let diagnosticsExportErrorMessage = context.diagnosticsExportErrorMessage {
-                    Label(diagnosticsExportErrorMessage, systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.red)
+                    Label(localizedSettingsDisplay(diagnosticsExportErrorMessage), systemImage: "exclamationmark.triangle")
+                        .font(.body)
+                        .foregroundStyle(SuisuiTone.danger.color)
                         .accessibilityIdentifier("settings-export-diagnostics-error")
-                }
-                settingsSaveButton
-                if let errorMessage = settingsViewModel.errorMessage {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-                if let successMessage = settingsViewModel.successMessage {
-                    Label(successMessage, systemImage: "checkmark.circle")
-                        .font(.caption)
-                        .foregroundStyle(.green)
                 }
             }
 
@@ -263,7 +248,7 @@ struct SettingsPrivacyFeatureView: View {
                     .disabled(!measurementEnabled)
                     .accessibilityIdentifier("settings-task-review-timing")
                 Text("Records opaque work references and event counts on this Mac. No transcript or task content is included. Missing measurements remain unknown.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                 DatePicker("Measurement week", selection: $measurementWeek, displayedComponents: .date)
                     .accessibilityIdentifier("settings-alpha-measurement-week")
@@ -284,15 +269,34 @@ struct SettingsPrivacyFeatureView: View {
                 }
             }
 
+            Section("Developer") {
+                Toggle(
+                    isOn: Binding(
+                        get: { settingsViewModel.settings.isDeveloperModeEnabled },
+                        set: { settingsViewModel.setDeveloperModeEnabled($0) }
+                    )
+                ) {
+                    Label("Developer Mode", systemImage: "hammer")
+                }
+                .accessibilityIdentifier("settings-developer-mode-toggle")
+                Label(
+                    "Developer Mode exposes local shell and repository automation controls after explicit approval.",
+                    systemImage: "terminal"
+                )
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("settings-developer-mode-boundary")
+            }
+
             Section("Watcher") {
                 if case .loaded(let diagnosticsSnapshot) = context.diagnosticsLoadState {
                     LabeledContent("Last Check", value: diagnosticDateLabel(diagnosticsSnapshot.lastCheckAt))
                     LabeledContent("Next Check", value: diagnosticDateLabel(diagnosticsSnapshot.nextCheckAt))
                     LocalizedValueLabeledContent("Notifications", value: permissionLabel(diagnosticsSnapshot.notificationPermissionStatus))
                     if let errorMessage = diagnosticsSnapshot.errorMessage {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(.red)
+                        Label(localizedSettingsDisplay(errorMessage), systemImage: "exclamationmark.triangle")
+                            .font(.body)
+                            .foregroundStyle(SuisuiTone.danger.color)
                     }
                 } else if context.diagnosticsLoadState.isLoading {
                     HStack {
@@ -442,16 +446,6 @@ struct SettingsPrivacyDependencies {
 }
 
 private extension SettingsPrivacyFeatureView {
-    var settingsSaveButton: some View {
-        Button {
-            settingsViewModel.saveSettings()
-        } label: {
-            Label("Save Settings", systemImage: "square.and.arrow.down")
-        }
-        .accessibilityIdentifier("settings-save-button")
-        .accessibilityHint("Persists non-secret settings to local UserDefaults.")
-    }
-
     func quietHoursMinuteOfDayBinding(
         get minuteOfDay: @escaping () -> Int,
         set: @escaping (Int) -> Void

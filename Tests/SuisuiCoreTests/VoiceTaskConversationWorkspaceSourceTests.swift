@@ -9,6 +9,7 @@ final class VoiceTaskConversationWorkspaceSourceTests: XCTestCase {
         XCTAssertTrue(workspace.contains("VoiceTaskConversationWorkspaceHeader"))
         XCTAssertTrue(workspace.contains("VoiceTaskConversationComposer"))
         let understanding = try source("Sources/SuisuiApp/Views/VoiceTaskConversationUnderstandingView.swift")
+        let reply = try source("Sources/SuisuiApp/Views/SecretaryExchangeView.swift")
         for identifier in [
             "voice-conversation-scope",
             "voice-conversation-turn-list",
@@ -19,10 +20,11 @@ final class VoiceTaskConversationWorkspaceSourceTests: XCTestCase {
             "voice-conversation-queue-handoff",
             "voice-conversation-composer"
         ] {
-            XCTAssertTrue(workspace.contains(identifier) || understanding.contains(identifier))
+            XCTAssertTrue([workspace, understanding, reply].contains { $0.contains(identifier) }, identifier)
         }
         XCTAssertFalse(workspace.contains("rawContent"))
         XCTAssertFalse(understanding.contains("rawContent"))
+        XCTAssertFalse(reply.contains("rawContent"))
     }
 
     func testGivenRecordingStateWhenRenderThenAnnouncesStopAction() throws {
@@ -90,7 +92,7 @@ final class VoiceTaskConversationWorkspaceSourceTests: XCTestCase {
         let understanding = try source("Sources/SuisuiApp/Views/VoiceTaskConversationUnderstandingView.swift")
         XCTAssertTrue(understanding.contains("voice-conversation-resolved-target"))
         XCTAssertTrue(understanding.contains("presentation.resolvedTarget"))
-        XCTAssertTrue(understanding.contains("presentation.resolutionReason"))
+        XCTAssertTrue(understanding.contains("target.reason"))
         XCTAssertTrue(workspace.contains("resolvedTarget:"))
         XCTAssertTrue(
             workspace.contains("viewModel.conversationWorkspaceResolvedTarget")
@@ -114,34 +116,22 @@ final class VoiceTaskConversationWorkspaceSourceTests: XCTestCase {
     func testGivenWaitingReviewWhenRenderThenShowsQueueHandoffNotRun() throws {
         let workspace = try source("Sources/SuisuiApp/Views/VoiceTaskConversationWorkspaceView.swift")
         let understanding = try source("Sources/SuisuiApp/Views/VoiceTaskConversationUnderstandingView.swift")
-        XCTAssertTrue(understanding.contains("voice-conversation-queue-handoff"))
-        XCTAssertTrue(understanding.contains("Open Assistant Queue"))
-        XCTAssertFalse(workspace.contains("Run Assistant Queue"))
-        XCTAssertFalse(understanding.contains("Run Assistant Queue"))
-        XCTAssertFalse(workspace.contains("executeAssistantQueue"))
-        XCTAssertFalse(understanding.contains("executeAssistantQueue"))
+        let reply = try source("Sources/SuisuiApp/Views/SecretaryExchangeView.swift")
+        XCTAssertTrue(reply.contains("voice-conversation-queue-handoff"))
+        XCTAssertTrue(reply.contains("voice-conversation-open-assistant-queue"))
+        XCTAssertTrue(reply.contains("Nothing runs yet."))
+        for view in [workspace, understanding, reply] {
+            XCTAssertFalse(view.contains("Run Assistant Queue"))
+            XCTAssertFalse(view.contains("executeAssistantQueue"))
+        }
     }
 
     func testGivenDeterministicTaskListWhenRenderThenShowsStructuredItems() throws {
-        let workspace = try source(
-            "Sources/SuisuiApp/Views/VoiceTaskConversationWorkspaceView.swift"
-        )
-        let viewModel = try source(
-            "Sources/SuisuiCore/Voice/VoiceCaptureViewModel.swift"
-        )
+        let reply = try source("Sources/SuisuiApp/Views/SecretaryExchangeView.swift")
 
-        XCTAssertTrue(
-            workspace.contains("voice-conversation-task-list-answer")
-        )
-        XCTAssertTrue(
-            workspace.contains("conversationWorkspaceLocalAnswerItems")
-        )
-        XCTAssertTrue(
-            viewModel.contains("conversationWorkspaceLocalAnswerItems")
-        )
-        XCTAssertTrue(
-            viewModel.contains("answer.source == .localDeterministic")
-        )
+        XCTAssertTrue(reply.contains("voice-conversation-task-list-answer"))
+        XCTAssertTrue(reply.contains("case .answer(let text, let items, let basis)"))
+        XCTAssertTrue(reply.contains("voice-conversation-answer-basis"), "an answer always says where it came from")
     }
 
     func testGivenStoreFailureWhenComposeRuntimeThenShowsBlockedState() throws {
@@ -154,15 +144,16 @@ final class VoiceTaskConversationWorkspaceSourceTests: XCTestCase {
     func testGivenCompactWidthWhenRenderThenKeepsComposerAndProposalReachable() throws {
         let workspace = try source("Sources/SuisuiApp/Views/VoiceTaskConversationWorkspaceView.swift")
         let understanding = try source("Sources/SuisuiApp/Views/VoiceTaskConversationUnderstandingView.swift")
-        XCTAssertTrue(workspace.contains("GeometryReader"))
-        XCTAssertTrue(workspace.contains("VoiceTaskConversationWorkspaceLayout"))
+        let reply = try source("Sources/SuisuiApp/Views/SecretaryExchangeView.swift")
+        XCTAssertTrue(workspace.contains(".suisuiPageColumn()"))
+        XCTAssertTrue(reply.contains("ViewThatFits(in: .horizontal)"), "buttons stack instead of clipping")
         XCTAssertTrue(understanding.contains("DisclosureGroup"))
         XCTAssertTrue(
             understanding.contains(
                 "voice-conversation-understanding-disclosure"
             )
         )
-        XCTAssertTrue(understanding.contains("voice-conversation-proposal"))
+        XCTAssertTrue(reply.contains("voice-conversation-proposal"))
     }
 
     private func source(_ relativePath: String) throws -> String {

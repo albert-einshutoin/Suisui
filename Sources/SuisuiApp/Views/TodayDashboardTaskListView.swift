@@ -1,188 +1,75 @@
 import SuisuiCore
 import SwiftUI
 
+/// Today's remaining tasks: the ones with no set time that nothing above is
+/// already asking about, so no task appears twice on the screen.
 struct TodayDashboardTaskListView: View {
     let tasks: [ProjectBoardTask]
-    let rows: [TodayTaskRowSnapshot]
     let selectedTaskID: Int64?
-    let isWide: Bool
+    let showsCompletedTasks: Bool
+    let projectTitle: (ProjectBoardTask) -> String
+    let setShowsCompletedTasks: (Bool) -> Void
     let toggleCompletion: (Int64) -> Void
     let selectTask: (ProjectBoardTask) -> Void
-    let addTask: () -> Void
-
-    init(
-        tasks: [ProjectBoardTask],
-        rows: [TodayTaskRowSnapshot],
-        selectedTaskID: Int64?,
-        isWide: Bool = false,
-        toggleCompletion: @escaping (Int64) -> Void,
-        selectTask: @escaping (ProjectBoardTask) -> Void,
-        addTask: @escaping () -> Void = {}
-    ) {
-        self.tasks = tasks
-        self.rows = rows
-        self.selectedTaskID = selectedTaskID
-        self.isWide = isWide
-        self.toggleCompletion = toggleCompletion
-        self.selectTask = selectTask
-        self.addTask = addTask
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
             HStack(spacing: SuisuiSpacing.sm) {
-                Label("Today", systemImage: "checklist")
+                Text("Anytime Today")
                     .font(SuisuiTypography.sectionTitle)
-                taskCountBadge
-                Spacer(minLength: 0)
-                Button(action: addTask) {
-                    Image(systemName: "plus")
+                    .accessibilityAddTraits(.isHeader)
+                if !tasks.isEmpty {
+                    Text("\(tasks.count)")
+                        .font(SuisuiTypography.body.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(localizedTaskCount(tasks.count))
                 }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Add Task")
+                Spacer(minLength: 0)
+                Toggle(
+                    "Show Done",
+                    isOn: Binding(get: { showsCompletedTasks }, set: setShowsCompletedTasks)
+                )
+                .toggleStyle(.checkbox)
+                .accessibilityIdentifier("workflow-show-completed-toggle")
             }
-            Divider()
             if tasks.isEmpty {
-                ContentUnavailableView("No tasks due today", systemImage: "tray")
-            } else if isWide {
-                wideTaskTable
+                Text("Nothing else for today")
+                    .font(SuisuiTypography.body)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, SuisuiSpacing.sm)
             } else {
-                compactTaskRows
+                taskRows
             }
-            Divider()
-            Button(action: addTask) {
-                Label("Add Task", systemImage: "plus")
-            }
-            .buttonStyle(.borderless)
-            .font(.caption.weight(.semibold))
-            .accessibilityIdentifier("today-task-list-add")
         }
-        .todayDashboardCard()
+        .soloCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today-task-list")
     }
 
-    private var taskCountBadge: some View {
-        Text("\(tasks.count)")
-            .font(.caption.weight(.semibold))
-            .monospacedDigit()
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(.quaternary.opacity(0.65), in: Capsule())
-            .accessibilityLabel(localizedTaskCount(tasks.count))
-    }
-
-    private var compactTaskRows: some View {
-        ForEach(Array(zip(tasks, rows)), id: \.0.id) { task, row in
-            HStack(alignment: .top, spacing: SuisuiSpacing.sm) {
-                completionButton(for: task)
-                Button { selectTask(task) } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(row.title).font(.body.weight(.medium))
-                        Text([row.projectTitle, row.priorityLabel, row.timeLabel].compactMap { $0 }.joined(separator: " • "))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-                .accessibilityValue(selectedTaskID == task.id ? "Selected" : "")
-                statusImage(for: task)
-            }
-            .padding(.vertical, SuisuiSpacing.sm)
-            .padding(.horizontal, SuisuiSpacing.md)
-            .background(selectedTaskID == task.id ? SuisuiBrand.soloBlue.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
-        }
-    }
-
-    private var wideTaskTable: some View {
-        Grid(alignment: .leading, horizontalSpacing: SuisuiSpacing.md, verticalSpacing: SuisuiSpacing.xs) {
-            GridRow {
-                Color.clear.frame(width: 22)
-                Text("Task")
-                    .frame(width: 280, alignment: .leading)
-                    .gridColumnAlignment(.leading)
-                Text("Project")
-                    .frame(width: 120, alignment: .leading)
-                    .gridColumnAlignment(.leading)
-                Text("Priority")
-                    .frame(width: 64, alignment: .leading)
-                    .gridColumnAlignment(.leading)
-                Text("Time")
-                    .frame(width: 64, alignment: .leading)
-                    .gridColumnAlignment(.leading)
-                Color.clear.frame(width: 18)
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            Divider()
-                .gridCellColumns(6)
-            ForEach(Array(zip(tasks, rows)), id: \.0.id) { task, row in
-                GridRow(alignment: .firstTextBaseline) {
-                    completionButton(for: task)
-                    Button { selectTask(task) } label: {
-                        Text(row.title)
-                            .font(.body.weight(.medium))
-                            .lineLimit(2)
-                            .frame(width: 280, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityValue(selectedTaskID == task.id ? "Selected" : "")
-                    Text(row.projectTitle.isEmpty ? "—" : row.projectTitle)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(.quaternary.opacity(0.55), in: Capsule())
-                        .frame(width: 120, alignment: .leading)
-                        .lineLimit(1)
-                    Text(row.priorityLabel)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(priorityColor(for: task))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(priorityColor(for: task).opacity(0.12), in: Capsule())
-                        .frame(width: 64, alignment: .leading)
-                        .lineLimit(1)
-                    Text(row.timeLabel ?? "—")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 64, alignment: .leading)
-                        .lineLimit(1)
-                    statusImage(for: task)
-                }
-                .padding(.vertical, SuisuiSpacing.xs)
-                .padding(.horizontal, SuisuiSpacing.sm)
-                .background(selectedTaskID == task.id ? SuisuiBrand.soloBlue.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
-                Divider()
-                    .gridCellColumns(6)
+    private var taskRows: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(tasks) { task in
+                ProjectBoardTaskRow(
+                    task: task,
+                    note: note(for: task),
+                    isSelected: selectedTaskID == task.id,
+                    completionIdentifierPrefix: "workflow-task-completion",
+                    openIdentifier: "today-task-open-\(task.id)",
+                    onToggleCompletion: { toggleCompletion(task.id) },
+                    onOpen: { selectTask(task) }
+                )
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func priorityColor(for task: ProjectBoardTask) -> Color {
-        switch task.priority {
-        case .high: Color(nsColor: .systemRed)
-        case .medium: Color(nsColor: .systemOrange)
-        case .low: Color(nsColor: .systemGreen)
+    /// The project, plus the status only when it differs from plain "to do".
+    private func note(for task: ProjectBoardTask) -> String? {
+        var parts = [projectTitle(task)]
+        switch task.status {
+        case .backlog, .planned, .done: break
+        case .inProgress, .blocked: parts.append(localizedDisplay(task.status.title))
         }
-    }
-
-    private func completionButton(for task: ProjectBoardTask) -> some View {
-        Button { toggleCompletion(task.id) } label: {
-            Image(systemName: task.status == .done ? "checkmark.circle.fill" : "circle")
-        }
-        .buttonStyle(.borderless)
-        .accessibilityLabel(task.status == .done ? "Mark incomplete" : "Mark complete")
-        .accessibilityIdentifier("workflow-task-completion-\(task.id)")
-    }
-
-    private func statusImage(for task: ProjectBoardTask) -> some View {
-        Image(systemName: task.status.systemImage)
-            .foregroundStyle(task.status.tint)
-            .accessibilityHidden(true)
+        let note = parts.filter { !$0.isEmpty }.joined(separator: " · ")
+        return note.isEmpty ? nil : note
     }
 }

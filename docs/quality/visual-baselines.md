@@ -23,7 +23,7 @@ it does not accept an arbitrary baseline path.
 
 | Screen | Required Themes | Viewport | Evidence |
 | --- | --- | --- | --- |
-| Project Board | Light / Dark / System | 1024x676 | sidebar, task cards, project header, inspector |
+| Project Board | Light / Dark / System | 1024x676 | toolbar, task cards, project header, inspector |
 | Inbox | Light / Dark / System | 1024x676 | inbox list and selected intake context |
 | Today | Light / Dark / System | 1024x676 | due work, schedule blocks, recommended next step |
 | Inbox Voice | Light / Dark | 1024x676 | voice capture metadata, transcript context, interpretation state |
@@ -134,3 +134,32 @@ contains the `ui-visual-en-US-34136033593-1` and
 baseline, current image, diff, and metrics; `current/` holds the captures and
 their source-bound AX receipts. This approval updates only the hosted profile;
 local-display reference pixels are not replaced with virtual-display captures.
+
+### Access redesign hosted baseline approval
+
+The English and Japanese `apple-virtual-display` baselines now register product
+source `210e2aa298d2d90e49f8379b3a38005fcc29155f`. The intended differences are the
+single Work destination menu, the Work badge count, the shorter Quick Actions list,
+the added Flow project view, and the Inbox header no longer overlapping the
+navigation divider. No receipt timestamps, image-health requirements, or raster
+thresholds were changed.
+
+[CI run 52941180901](https://github.com/albert-einshutoin/Suisui/actions/runs/52941180901)
+contains the `ui-visual-en-US-52941180901-1` and
+`ui-visual-ja-JP-52941180901-1` artifacts. All 47 committed PNGs per locale are
+byte-identical to those captures.
+
+- English was imported with `--update-baselines --allow-update` while its original
+  runtime AX receipt was fresh.
+- Japanese was imported outside the normal update command, with owner approval. On
+  the importing Mac (macOS 27), Japanese text recognition read `project` as
+  `prolect` and rejected `project-board` light; the previously approved baseline
+  was misread the same way. A temporary, uncommitted copy of the checker also
+  accepted English recognition for required text. Its other checks were unchanged
+  and passed while the receipt was fresh. The repository checker is unmodified.
+
+These stored images show the product before the Today / Schedule / Projects layout.
+They also show Projects overview, Schedule week, and AI settings clipped at the
+right edge, which the current source no longer does. CI validates the stored files
+only, so a passing inventory says nothing about the current screens. Replace the
+images through the update flow above when release evidence is next captured.

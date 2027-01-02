@@ -4,10 +4,10 @@ import XCTest
 final class AccessibilityFocusPathAuditTests: XCTestCase {
     func testPseudoVoiceOverAuditAcceptsCompleteTaskCreateEditDeleteAndExecutionPath() {
         let nodes = [
-            node("project-board-sidebar", role: .outline, label: "Project navigation"),
+            node("project-board-places", role: .outline, label: "Project navigation"),
             node("project-board-detail", role: .group, label: "Project board detail"),
             node("project-task-list", role: .group, label: "Project task list"),
-            node("project-header-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
+            node("project-board-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
             node("inline-task-title", role: .textField, label: "Task title"),
             node("inline-task-detail", role: .textArea, label: "Task detail"),
             node("inline-task-create", role: .button, label: "Create Task", help: "Creates the task in the local Suisui database."),
@@ -41,10 +41,10 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditReportsMissingExecutionReviewAndConfirmation() {
         let nodes = [
-            node("project-board-sidebar", role: .outline, label: "Project navigation"),
+            node("project-board-places", role: .outline, label: "Project navigation"),
             node("project-board-detail", role: .group, label: "Project board detail"),
             node("project-task-list", role: .group, label: "Project task list"),
-            node("project-header-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
+            node("project-board-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
             node("inline-task-title", role: .textField, label: "Task title"),
             node("inline-task-create", role: .button, label: "Create Task", help: "Creates the task in the local Suisui database."),
             node("task-card-open-details", role: .button, label: "Open task details", help: "Opens the task inspector."),
@@ -66,10 +66,10 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditRequiresDeleteConfirmationCancelPath() {
         let nodes = [
-            node("project-board-sidebar", role: .outline, label: "Project navigation"),
+            node("project-board-places", role: .outline, label: "Project navigation"),
             node("project-board-detail", role: .group, label: "Project board detail"),
             node("project-task-list", role: .group, label: "Project task list"),
-            node("project-header-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
+            node("project-board-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
             node("inline-task-title", role: .textField, label: "Task title"),
             node("inline-task-detail", role: .textArea, label: "Task detail"),
             node("inline-task-create", role: .button, label: "Create Task", help: "Creates the task in the local Suisui database."),
@@ -97,9 +97,9 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditRequiresProjectCompletionAndCascadeDeletePath() {
         let nodes = [
-            node("project-board-sidebar", role: .outline, label: "Project navigation"),
+            node("project-board-places", role: .outline, label: "Project navigation"),
             node("project-board-detail", role: .group, label: "Project board detail"),
-            node("project-header-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
+            node("project-board-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
             node("inline-task-title", role: .textField, label: "Task title"),
             node("inline-task-detail", role: .textArea, label: "Task detail"),
             node("inline-task-create", role: .button, label: "Create Task", help: "Creates the task in the local Suisui database."),
@@ -131,9 +131,9 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditRequiresConcreteStatusMoveButtonNotOnlyStatusGroup() {
         let nodes = [
-            node("project-board-sidebar", role: .outline, label: "Project navigation"),
+            node("project-board-places", role: .outline, label: "Project navigation"),
             node("project-board-detail", role: .group, label: "Project board detail"),
-            node("project-header-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
+            node("project-board-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
             node("inline-task-title", role: .textField, label: "Task title"),
             node("inline-task-detail", role: .textArea, label: "Task detail"),
             node("inline-task-create", role: .button, label: "Create Task", help: "Creates the task in the local Suisui database."),
@@ -165,10 +165,10 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditAcceptsRuntimeStatusMoveIdentifierWithTaskIDSuffix() {
         let nodes = [
-            node("project-board-sidebar", role: .outline, label: "Project navigation"),
+            node("project-board-places", role: .outline, label: "Project navigation"),
             node("project-board-detail", role: .group, label: "Project board detail"),
             node("project-task-list", role: .group, label: "Project task list"),
-            node("project-header-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
+            node("project-board-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
             node("inline-task-title", role: .textField, label: "Task title"),
             node("inline-task-detail", role: .textArea, label: "Task detail"),
             node("inline-task-create", role: .button, label: "Create Task", help: "Creates the task in the local Suisui database."),
@@ -202,18 +202,16 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditAcceptsCompleteTodayCockpitPath() {
         let nodes = [
-            node("work-destination-today", role: .button, label: "Today, 3 open due or overdue tasks", help: "Opens Today cockpit."),
+            node("place-today", role: .button, label: "Today, 3 open due or overdue tasks", help: "Opens Today cockpit."),
             node("today-workflow", role: .group, label: "Today"),
             node("today-briefing-panel", role: .group, label: "Today briefing"),
+            node("today-plan-summary", role: .group, label: "Today plan"),
             node("today-focus-recommendation", role: .group, label: "Ship release"),
-            node("today-primary-action", role: .button, label: "Start Focus", help: "Starts local focus without changing task status."),
-            node("today-command-capture-field", role: .textField, label: "Today command title"),
-            node("today-secondary-actions-menu", role: .button, label: "More Today actions", help: "Open secondary actions."),
-            node("today-flow-strip", role: .group, label: "Today flow"),
-            node("today-assistant-rail", role: .group, label: "Today assistant rail"),
-            node("today-rail-next-action", role: .group, label: "Start recommended task"),
             node("today-rail-task-detail", role: .group, label: "Task detail"),
-            node("today-rail-actions-menu", role: .button, label: "Task actions", help: "Opens contextual task actions.")
+            node("today-primary-action", role: .button, label: "Start Focus", help: "Starts local focus without changing task status."),
+            node("today-rail-actions-menu", role: .button, label: "Task actions", help: "Opens contextual task actions."),
+            node("today-command-capture-field", role: .textField, label: "Today command title"),
+            node("today-secondary-actions-menu", role: .button, label: "More Today actions", help: "Open secondary actions.")
         ]
 
         let result = AccessibilityFocusPathAudit().audit(
@@ -227,16 +225,14 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditRequiresTodayRailActionsNotOnlyScreenshotMarkers() {
         let nodes = [
-            node("work-destination-today", role: .button, label: "Today", help: "Opens Today cockpit."),
+            node("place-today", role: .button, label: "Today", help: "Opens Today cockpit."),
             node("today-workflow", role: .group, label: "Today"),
             node("today-briefing-panel", role: .group, label: "Today briefing"),
+            node("today-plan-summary", role: .group, label: "Today plan"),
             node("today-focus-recommendation", role: .group, label: "Ship release"),
             node("today-primary-action", role: .button, label: "Start Focus", help: "Starts local focus."),
             node("today-command-capture-field", role: .textField, label: "Today command title"),
             node("today-secondary-actions-menu", role: .button, label: "More Today actions", help: "Open secondary actions."),
-            node("today-flow-strip", role: .group, label: "Today flow"),
-            node("today-assistant-rail", role: .group, label: "Today assistant rail"),
-            node("today-rail-next-action", role: .group, label: "Start recommended task"),
             node("today-rail-task-detail", role: .group, label: "Task detail")
         ]
 
@@ -250,17 +246,14 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
 
     func testPseudoVoiceOverAuditAcceptsEmptyTodayCockpitWithoutRailActions() {
         let nodes = [
-            node("work-destination-today", role: .button, label: "Today, 0 open due or overdue tasks", help: "Opens Today cockpit."),
+            node("place-today", role: .button, label: "Today, 0 open due or overdue tasks", help: "Opens Today cockpit."),
             node("today-workflow", role: .group, label: "Today"),
             node("today-briefing-panel", role: .group, label: "Today briefing"),
+            node("today-plan-summary", role: .group, label: "Today plan"),
             node("today-focus-recommendation", role: .group, label: "No focus task"),
             node("today-primary-action", role: .button, label: "Add a task for today", help: "Prepare a new local Inbox task."),
             node("today-command-capture-field", role: .textField, label: "Today command title"),
-            node("today-secondary-actions-menu", role: .button, label: "More Today actions", help: "Open secondary actions."),
-            node("today-flow-strip", role: .group, label: "Today flow"),
-            node("today-assistant-rail", role: .group, label: "Today assistant rail"),
-            node("today-rail-next-action", role: .group, label: "Capture the next task"),
-            node("today-rail-task-detail", role: .group, label: "No due task selected")
+            node("today-secondary-actions-menu", role: .button, label: "More Today actions", help: "Open secondary actions.")
         ]
 
         let result = AccessibilityFocusPathAudit().audit(
@@ -609,18 +602,12 @@ final class AccessibilityFocusPathAuditTests: XCTestCase {
             node("inbox-selected-context", role: .group, label: "Selected Item"),
             node("inbox-action-grid", role: .group, label: "Inbox classification actions"),
             node(
-                "work-hub-compact-navigation",
+                "project-board-more-menu",
                 role: .button,
-                label: "Work view chooser",
-                help: "Choose Work destination."
+                label: "More",
+                help: "More"
             ),
-            node(
-                "projects-hub-compact-navigation",
-                role: .button,
-                label: "Project view chooser",
-                help: "Choose Project destination."
-            ),
-            node("assistant-queue-workflow", role: .group, label: "Assistant Queue"),
+            node("assistant-queue-workflow", role: .group, label: "Pending Actions"),
             node(
                 primaryID,
                 role: .button,

@@ -145,6 +145,15 @@ final class ProjectBoardSceneNavigationTests: XCTestCase {
         XCTAssertEqual(state.consumeNext(for: firstSceneID), request)
     }
 
+    func testSettingsNeverBecomesTheStartOfANewWindow() {
+        XCTAssertFalse(ProjectBoardScenePersistence.seedsNewWindows(.settings))
+        XCTAssertTrue(ProjectBoardScenePersistence.seedsNewWindows(.primary(.today)))
+        XCTAssertTrue(ProjectBoardScenePersistence.seedsNewWindows(.project(1)))
+        XCTAssertFalse(ProjectBoardScenePersistence.shouldUpdateInitialRoute(
+            for: ProjectBoardOpenRequest(targetSceneID: nil, route: .settings)
+        ))
+    }
+
     func testSceneRestoreOverridesNewWindowInitialRoute() {
         XCTAssertEqual(
             ProjectBoardScenePersistence.restoredRoute(

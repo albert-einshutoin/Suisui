@@ -717,7 +717,7 @@ launch_app_for_settings "Overview" "japanese" "760"
 verify_readiness_overview "準備完了" "使うときに設定"
 launch_app_for_settings "AI"
 enableCheckboxContaining "settings-task-auto-execution-toggle"
-pressControlContaining "settings-task-auto-execution-save"
+pressControlContaining "settings-save-button"
 launch_app_for_settings "Sync"
 verify_public_alpha_sync_surface
 verify_settings_saved

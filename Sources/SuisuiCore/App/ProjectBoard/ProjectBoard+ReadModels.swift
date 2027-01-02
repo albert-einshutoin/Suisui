@@ -222,7 +222,7 @@ extension ProjectBoardViewModel {
         derivedReadModelReferenceDate = referenceDate
         derivedReadModelCalendar = calendar
 
-        // SwiftUI body rendering reads this compact model so repeated sidebar and
+        // SwiftUI body rendering reads this compact model so repeated navigation and
         // workflow updates do not rescan every project/task or refresh local stores.
         derivedReadModels = ProjectBoardDerivedReadModels(
             sidebarMetrics: ProjectBoardSidebarMetrics(
@@ -317,14 +317,14 @@ extension ProjectBoardViewModel {
         derivedReadModelReferenceDate = resolvedReferenceDate
     }
 
-    func refreshTodayDerivedReadModelForSelectionChange() {
+    func refreshTodayDerivedReadModelForFocusChange() {
         guard let referenceDate = derivedReadModelReferenceDate else {
             return
         }
 
-        // Selection and focus only change the assistant rail. Reusing the
-        // existing plan, preview, and chips avoids flattening every project and
-        // rebuilding the time-based review for each row selection on MainActor.
+        // Focus only changes which task is next. Reusing the existing plan,
+        // preview, and chips avoids flattening every project and rebuilding the
+        // time-based review on MainActor.
         var nextReadModels = derivedReadModels
         nextReadModels.todayWorkflowSnapshot.assistantContext = todayAssistantRailContext(
             plan: nextReadModels.todayWorkflowSnapshot.plan,

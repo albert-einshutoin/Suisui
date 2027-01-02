@@ -52,7 +52,7 @@ struct Suisui: App {
         }
         .defaultSize(width: ProjectBoardWindowMetrics.defaultWidth, height: ProjectBoardWindowMetrics.defaultHeight)
         .windowStyle(.hiddenTitleBar)
-        // ProjectBoardWindowStateBridge owns the explicit 960x572 minimum.
+        // ProjectBoardWindowStateBridge owns the explicit minimum size.
         // SwiftUI's content-derived minimum can lock the hydrated split view
         // near its 1180pt ideal and reject compact/manual AX resizing.
         .windowResizability(.automatic)
@@ -60,6 +60,7 @@ struct Suisui: App {
             OpenBoardSettingsCommand()
             SuisuiWindowCommands()
             SuisuiProjectBoardUndoCommands()
+            SuisuiProjectBoardWindowCommands(isDeveloperModeEnabled: settingsViewModel.settings.isDeveloperModeEnabled)
         }
 
         MenuBarExtra {
@@ -174,61 +175,46 @@ private struct OpenBoardSettingsCommand: Commands {
     }
 }
 
-/// App-menu window commands so the primary surfaces are reachable from the
-/// keyboard anywhere in the app (File menu, next to New Suisui Window).
+/// App-menu window commands: one item and one shortcut per place and list.
+/// They open a window when none exists. None is ever disabled: a disabled item
+/// swallows its shortcut until the menu is next opened.
 private struct SuisuiWindowCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     @ObservedObject private var projectBoardSceneCoordinator = ProjectBoardSceneCoordinator.shared
 
     var body: some Commands {
-        CommandGroup(after: .newItem) {
-            Divider()
-
-            Button {
-                projectBoardSceneCoordinator.openInActiveSceneOrRequestNew(route: .primary(.today)) {
-                    openWindow(id: "project-board")
-                }
-            } label: {
-                Label("Work", systemImage: "checklist")
-            }
-            .keyboardShortcut("0", modifiers: [.command])
-
-            Button {
-                ProjectBoardSceneCoordinator.shared.openInActiveSceneOrRequestNew(route: .voiceCommand) {
-                    openWindow(id: "project-board")
-                }
-            } label: {
-                Label("Secretary", systemImage: "person.crop.circle")
-            }
-            .keyboardShortcut("v", modifiers: [.command, .shift])
-        }
-
         CommandMenu(localizedDisplay("Primary navigation")) {
             Button(localizedDisplay("Search")) {
-                projectBoardSceneCoordinator.requestShortcut(.commandPalette)
+                projectBoardSceneCoordinator.requestShortcutOrOpenWindow(.commandPalette) {
+                    openWindow(id: "project-board")
+                }
             }
             .keyboardShortcut("k", modifiers: [.command])
-            .disabled(projectBoardSceneCoordinator.activeSceneID == nil)
 
             Divider()
 
-            Button(localizedDisplay("Secretary")) {
-                projectBoardSceneCoordinator.requestShortcut(.route(.voiceCommand))
+            // ⌘1–3 are the three places, ⌘4–7 the full lists behind Today.
+            let places = ProjectBoardPlace.allCases
+            ForEach(Array(places.enumerated()), id: \.element.id) { index, place in
+                destinationButton(place.title, route: place.route, digit: index + 1)
             }
-            .keyboardShortcut("1", modifiers: [.command])
-            .disabled(projectBoardSceneCoordinator.activeSceneID == nil)
 
-            Button(localizedDisplay("Schedule")) {
-                projectBoardSceneCoordinator.requestShortcut(.route(.review(.schedule)))
-            }
-            .keyboardShortcut("2", modifiers: [.command])
-            .disabled(projectBoardSceneCoordinator.activeSceneID == nil)
+            Divider()
 
-            Button(localizedDisplay("Work")) {
-                projectBoardSceneCoordinator.requestShortcut(.route(.primary(.today)))
+            ForEach(Array(ProjectBoardDeepScreen.allCases.enumerated()), id: \.element.id) { index, screen in
+                destinationButton(screen.title, route: screen.route, digit: places.count + index + 1)
             }
-            .keyboardShortcut("3", modifiers: [.command])
-            .disabled(projectBoardSceneCoordinator.activeSceneID == nil)
+        }
+    }
+
+    private func destinationButton(_ title: String, route: BoardRoute, digit: Int) -> some View {
+        Button(localizedDisplay(title)) { open(route) }
+            .keyboardShortcut(KeyEquivalent(Character("\(digit)")), modifiers: [.command])
+    }
+
+    private func open(_ route: BoardRoute) {
+        projectBoardSceneCoordinator.openInActiveSceneOrRequestNew(route: route) {
+            openWindow(id: "project-board")
         }
     }
 }
@@ -685,7 +671,7 @@ private struct ProjectBoardFallbackLoadingView: View {
         // ideal size here becomes the hosting window's effective minimum and
         // prevents the production board from honoring compact or evidence
         // viewport sizes after hydration completes.
-        .frame(minWidth: 960, minHeight: 572)
+        .frame(minWidth: ProjectBoardWindowMetrics.minWidth, minHeight: ProjectBoardWindowMetrics.minHeight)
         .accessibilityIdentifier("project-board-fallback-loading")
     }
 }
@@ -728,7 +714,7 @@ private final class SuisuiProjectBoardWindowFallback {
         // The loading view is temporary. Pin only the supported compact
         // minimum so its initial fitting size cannot become a permanent
         // 1180pt resize floor after the real board replaces it.
-        window.contentMinSize = NSSize(width: 960, height: 572)
+        window.contentMinSize = NSSize(width: ProjectBoardWindowMetrics.minWidth, height: ProjectBoardWindowMetrics.minHeight)
         window.isReleasedWhenClosed = false
         window.setFrame(NSRect(x: 120, y: 160, width: 1_180, height: 760), display: true)
         self.window = window

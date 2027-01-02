@@ -1,6 +1,8 @@
 import Foundation
 
 public enum InboxVoiceTriageCommandAction: Equatable, Sendable {
+    /// Shows what is waiting without choosing or changing anything.
+    case open
     case selectNext
     case scheduleToday
     case reviewLater
@@ -10,6 +12,8 @@ public enum InboxVoiceTriageCommandAction: Equatable, Sendable {
 
     public var accessibilityLabel: String {
         switch self {
+        case .open:
+            "Open Inbox"
         case .selectNext:
             "Next Inbox item"
         case .scheduleToday:
@@ -67,6 +71,13 @@ public struct InboxVoiceTriageCommandParser: Sendable {
             return nil
         }
 
+        if Self.startPhrases.contains(normalized) {
+            return InboxVoiceTriageCommand(
+                action: .open,
+                sourceTranscript: transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+        }
+
         for contextPrefix in Self.voiceCommandContextPrefixes {
             guard normalized.hasPrefix(contextPrefix) else {
                 continue
@@ -86,10 +97,18 @@ public struct InboxVoiceTriageCommandParser: Sendable {
         return nil
     }
 
+    /// English names the Inbox last, so these cannot be a prefix plus an action.
+    private static let startPhrases: Set<String> = Set(
+        ["tidy", "tidyup", "sort", "sortout", "triage", "cleanup", "gothrough", "open", "showme"].flatMap {
+            ["\($0)myinbox", "\($0)theinbox"]
+        }
+    )
+
     private static let voiceCommandContextPrefixes = [
         "inboxtriage",
         "inbox",
         "triage",
+        "受信箱",
         "インボックス",
         "仕分け"
     ]
@@ -101,7 +120,15 @@ public struct InboxVoiceTriageCommandParser: Sendable {
         "次": .selectNext,
         "次へ": .selectNext,
         "次のタスク": .selectNext,
+        "次の受信箱": .selectNext,
         "次のインボックス": .selectNext,
+        "を整理して": .open,
+        "を整理したい": .open,
+        "を片付けて": .open,
+        "を片づけて": .open,
+        "を仕分けて": .open,
+        "を開いて": .open,
+        "を見せて": .open,
         "today": .scheduleToday,
         "dotoday": .scheduleToday,
         "scheduletoday": .scheduleToday,

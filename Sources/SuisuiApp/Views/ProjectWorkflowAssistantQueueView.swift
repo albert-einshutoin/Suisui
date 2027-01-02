@@ -9,9 +9,13 @@ struct AssistantQueueWorkflowView: View {
     }
 
     @ObservedObject var viewModel: ProjectBoardViewModel
+    /// Recovery mode shows the queue without the board, so it has no history
+    /// page to open.
+    var onOpenAutomationActivity: (() -> Void)?
     /// Suggestions shown when "Approve all reschedules" was chosen; non-nil
     /// while confirming. Confirm approves exactly this set.
     @State private var pinnedReschedules: AssistantQueuePinnedItems?
+    @State private var isSelecting = false
     @FocusState private var keyboardWorkflowFocus: WorkflowFocus?
     @AccessibilityFocusState private var accessibilityWorkflowFocus: WorkflowFocus?
 
@@ -22,94 +26,81 @@ struct AssistantQueueWorkflowView: View {
     // "waiting" and "blocked" are adjectives, so this needs no plural form —
     // only the app-language-aware lookup the rest of the surface uses.
     private var subtitle: String {
-        localizedDisplay(
+        let summary = localizedDisplay(
             "%d waiting, %d blocked",
             snapshot.waitingReviewCount,
             snapshot.blockedCount
         )
+        guard snapshot.failedCount > 0 else { return summary }
+        return summary + ", " + localizedDisplay("%d failed", snapshot.failedCount)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 12) {
-                WorkflowHeader(
-                    title: "Pending Actions",
-                    subtitle: subtitle,
-                    systemImage: "tray.full"
-                )
-                Spacer(minLength: 12)
-                AssistantQueueCountStrip(snapshot: snapshot)
-            }
-
-            Text("Review proposed changes before anything runs. Approval records intent; Run uses the existing execution gate and creates a receipt.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("assistant-queue-boundary-note")
-
-            // Keep triage reachable when the selected filter has no matches;
-            // otherwise the user cannot switch back to a populated view.
-            if snapshot.totalCount > 0 {
-                AssistantQueueTriageControls(viewModel: viewModel)
-                    .focusable()
-                    .focused($keyboardWorkflowFocus, equals: .triageControls)
-                    .accessibilityFocused($accessibilityWorkflowFocus, equals: .triageControls)
-                if !viewModel.assistantQueueSelectedItemIDs.isEmpty {
-                    AssistantQueueBatchToolbar(viewModel: viewModel)
+        ScrollView {
+            VStack(alignment: .leading, spacing: SuisuiSpacing.lg) {
+                SuisuiScreenHeader("Pending Actions", subtitle: subtitle) {
+                    headerActions
                 }
-            }
 
-            if let pinnedReschedules {
-                approveAllReschedulesConfirmation(pinnedReschedules)
-            } else if viewModel.openRescheduleSuggestionIDs.count >= 2 {
-                Button {
-                    pinnedReschedules = viewModel.pinnedOpenRescheduleSuggestions
-                } label: {
-                    Label("Approve all reschedules", systemImage: "checkmark.seal.fill")
-                }
-                .disabled(viewModel.isApprovingAllRescheduleSuggestions)
-                .controlSize(.small)
-                .help("Approve every open reschedule suggestion one by one")
-                .accessibilityIdentifier("assistant-queue-approve-all-reschedules")
-                .accessibilityHint("Approves each open reschedule suggestion through the same per-item review path. Nothing runs until each item passes the execution gate.")
-            }
+                Text("Nothing changes until you say OK.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("assistant-queue-boundary-note")
 
-            if snapshot.rows.isEmpty {
-                Group {
-                    if snapshot.totalCount > 0 {
-                        ContentUnavailableView(
-                            "No matching tasks",
-                            systemImage: "line.3.horizontal.decrease.circle",
-                            description: Text("Choose another filter to see queued work.")
-                        )
-                    } else {
-                        ContentUnavailableView(
-                            "Pending Actions is clear",
-                            systemImage: "tray.full",
-                            description: Text("Voice plans, automation drafts, and connector writes appear here before execution.")
-                        )
+                // Keep triage reachable when the selected filter has no matches;
+                // otherwise the user cannot switch back to a populated view.
+                if snapshot.totalCount > 0 {
+                    HStack(spacing: SuisuiSpacing.sm) {
+                        AssistantQueueTriageControls(viewModel: viewModel)
+                            .focusable()
+                            .focused($keyboardWorkflowFocus, equals: .triageControls)
+                            .accessibilityFocused($accessibilityWorkflowFocus, equals: .triageControls)
+                        Spacer(minLength: 0)
+                        Button(isSelecting ? "Stop Selecting" : "Select", action: toggleSelecting)
+                            .accessibilityIdentifier("assistant-queue-select-mode")
+                            .accessibilityHint("Shows a checkbox on each item so several can be deferred or rejected together.")
+                    }
+                    if isSelecting {
+                        AssistantQueueBatchToolbar(viewModel: viewModel)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
+
+                if let pinnedReschedules {
+                    approveAllReschedulesConfirmation(pinnedReschedules)
+                } else if viewModel.openRescheduleSuggestionIDs.count >= 2 {
+                    Button {
+                        pinnedReschedules = viewModel.pinnedOpenRescheduleSuggestions
+                    } label: {
+                        Label("Approve all reschedules", systemImage: "checkmark.seal.fill")
+                    }
+                    .disabled(viewModel.isApprovingAllRescheduleSuggestions)
+                    .help("Approve every open reschedule suggestion one by one")
+                    .accessibilityIdentifier("assistant-queue-approve-all-reschedules")
+                    .accessibilityHint("Approves each open reschedule suggestion through the same per-item review path. Nothing runs until each item passes the execution gate.")
+                }
+
+                if snapshot.rows.isEmpty {
+                    emptyState
+                        .frame(maxWidth: .infinity, minHeight: 260)
+                } else {
                     // Keep all triage rows in the AX tree. LazyVStack omitted the
                     // failed landmark until scroll materialization, which broke
                     // visual evidence for the last queue state.
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
                         ForEach(snapshot.rows) { row in
                             AssistantQueueRow(
                                 row: row,
                                 viewModel: viewModel,
+                                showsSelection: isSelecting,
                                 focusWorkflowControls: focusTriageControls
                             )
                         }
                     }
-                    .padding(.vertical, 2)
                 }
             }
+            .padding(.vertical, SuisuiSpacing.xl)
+            .suisuiPageColumn()
         }
-        .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("assistant-queue-workflow")
@@ -121,6 +112,48 @@ struct AssistantQueueWorkflowView: View {
         .onChange(of: viewModel.assistantQueueViewFilter) { _, _ in
             pinnedReschedules = nil
         }
+    }
+
+    @ViewBuilder
+    private var headerActions: some View {
+        if let onOpenAutomationActivity {
+            Button(action: onOpenAutomationActivity) {
+                Label("Automation Activity", systemImage: "clock.arrow.circlepath")
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .help("Shows what automations ran, with their receipts and usage.")
+            .accessibilityIdentifier("assistant-queue-open-activity")
+            .accessibilityHint("Shows what automations ran, with their receipts and usage.")
+        }
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if snapshot.totalCount > 0 {
+            ContentUnavailableView(
+                "No matching tasks",
+                systemImage: "line.3.horizontal.decrease.circle",
+                description: Text("Choose another filter to see queued work.")
+            )
+        } else {
+            ContentUnavailableView(
+                "Pending Actions is clear",
+                systemImage: "checkmark.circle",
+                description: Text("Voice plans, automation drafts, and connector writes appear here before execution.")
+            )
+        }
+    }
+
+    /// Leaving the mode also clears the choice, so a later visit cannot act on
+    /// rows that were picked and forgotten.
+    private func toggleSelecting() {
+        if isSelecting {
+            for id in viewModel.assistantQueueSelectedItemIDs {
+                _ = viewModel.setAssistantQueueSelection(id: id, selected: false)
+            }
+        }
+        isSelecting.toggle()
     }
 
     /// Lists exactly the suggestions the bulk approval walks, so the user sees
@@ -149,8 +182,7 @@ struct AssistantQueueWorkflowView: View {
             },
             cancelAction: { pinnedReschedules = nil }
         )
-        .padding(8)
-        .background(Color.secondary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        .soloCard()
     }
 
     private func focusTriageControls() {
@@ -166,17 +198,12 @@ private struct AssistantQueueTriageControls: View {
     @ObservedObject var viewModel: ProjectBoardViewModel
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                filterPicker
-                sortPicker
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                filterPicker
-                sortPicker
-            }
+        HStack(spacing: SuisuiSpacing.sm) {
+            filterPicker
+            sortPicker
         }
+        .labelsHidden()
+        .fixedSize()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("assistant-queue-triage-controls")
     }
@@ -257,9 +284,7 @@ private struct AssistantQueueBatchToolbar: View {
                 )
             }
         }
-        .padding(.vertical, 6)
-        .padding(.horizontal, 8)
-        .background(Color.secondary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        .soloCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("assistant-queue-batch-toolbar")
         .accessibilityLabel("Assistant Queue batch toolbar")
@@ -268,7 +293,7 @@ private struct AssistantQueueBatchToolbar: View {
     private var actionRow: some View {
         HStack(spacing: 8) {
             Text(localizedDisplay("%d selected", selectedCount))
-                .font(.caption.weight(.semibold))
+                .font(.body.weight(.semibold))
                 .foregroundStyle(.secondary)
 
             Spacer(minLength: 8)
@@ -279,7 +304,6 @@ private struct AssistantQueueBatchToolbar: View {
                 Label("Defer selected", systemImage: "clock")
             }
             .disabled(selectedCount == 0)
-            .controlSize(.small)
             .accessibilityIdentifier("assistant-queue-batch-defer")
             .accessibilityHint("Defers selected reviewable Assistant Queue items without approving or running them.")
 
@@ -289,54 +313,14 @@ private struct AssistantQueueBatchToolbar: View {
                 Label("Reject selected", systemImage: "xmark.circle")
             }
             .disabled(selectedCount == 0 || pinnedReject != nil)
-            .controlSize(.small)
             .accessibilityIdentifier("assistant-queue-batch-reject")
             .accessibilityHint("Rejects selected Assistant Queue items that are still rejectable.")
         }
     }
 }
 
-private struct AssistantQueueCountStrip: View {
-    let snapshot: AssistantQueueSnapshot
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                badge(title: "Total", value: snapshot.totalCount, tint: .secondary)
-                badge(title: "Waiting", value: snapshot.waitingReviewCount, tint: .orange)
-                badge(title: "Blocked", value: snapshot.blockedCount, tint: .red)
-                badge(title: "Failed", value: snapshot.failedCount, tint: .red)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                badge(title: "Total", value: snapshot.totalCount, tint: .secondary)
-                badge(title: "Waiting", value: snapshot.waitingReviewCount, tint: .orange)
-                badge(title: "Blocked", value: snapshot.blockedCount, tint: .red)
-                badge(title: "Failed", value: snapshot.failedCount, tint: .red)
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("assistant-queue-count-strip")
-        .accessibilityLabel("Assistant Queue counts")
-    }
-
-    private func badge(title: LocalizedStringKey, value: Int, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("\(value)")
-                .font(.headline.monospacedDigit())
-                .foregroundStyle(tint)
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(minWidth: 72, alignment: .leading)
-        .padding(.vertical, 6)
-        .padding(.horizontal, 8)
-        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-    }
-}
-
-private struct AssistantQueueRow: View {
+/// Used by the full queue and, one at a time, by Today.
+struct AssistantQueueRow: View {
     private enum ActionFocus: Hashable {
         case editReason
         case primary
@@ -345,7 +329,9 @@ private struct AssistantQueueRow: View {
 
     let row: AssistantQueueReadModelRow
     @ObservedObject var viewModel: ProjectBoardViewModel
+    let showsSelection: Bool
     let focusWorkflowControls: () -> Void
+    @State private var showsDetails = false
     @State private var isEditing = false
     @State private var draftReviewReason = ""
     @State private var draftRedactedSummary = ""
@@ -357,77 +343,60 @@ private struct AssistantQueueRow: View {
     @AccessibilityFocusState private var accessibilityActionFocus: ActionFocus?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                Toggle("", isOn: selectionBinding)
-                    .labelsHidden()
-                    .toggleStyle(.checkbox)
-                    .accessibilityIdentifier("assistant-queue-select-\(row.id)")
-                    .accessibilityLabel("Select Assistant Queue item")
-                    .accessibilityValue(viewModel.assistantQueueSelectedItemIDs.contains(row.id) ? "Selected" : "Not selected")
-                    .disabled(!isBatchSelectable)
+        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
+            HStack(alignment: .top, spacing: SuisuiSpacing.md) {
+                if showsSelection {
+                    Toggle("", isOn: selectionBinding)
+                        .labelsHidden()
+                        .toggleStyle(.checkbox)
+                        .controlSize(.large)
+                        .accessibilityIdentifier("assistant-queue-select-\(row.id)")
+                        .accessibilityLabel("Select Assistant Queue item")
+                        .accessibilityValue(viewModel.assistantQueueSelectedItemIDs.contains(row.id) ? "Selected" : "Not selected")
+                        .disabled(!isBatchSelectable)
+                }
 
-                Image(systemName: stateSystemImage)
-                    .foregroundStyle(stateTint)
-                    .frame(width: 22, height: 22)
-                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                    // Waiting is why everything is here, so only other states
+                    // are worth a badge.
+                    if !isWaiting {
+                        SuisuiStatusChip(text: localizedDisplay(row.stateLabel), tone: stateTone)
+                    }
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(row.title)
-                        .font(.headline)
-                        .lineLimit(2)
+                    Text(localizedSettingsDisplay(row.title))
+                        .font(SuisuiTypography.cardTitle)
+                        .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("assistant-queue-row-heading-\(row.id)")
 
-                    HStack(spacing: 8) {
-                        Text(LocalizedStringKey(row.stateLabel))
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(stateTint)
-                        Label(row.riskLabel, systemImage: "shield")
-                        if !row.capabilityLabels.isEmpty {
-                            Label(row.capabilityLabels.joined(separator: ", "), systemImage: "key")
-                        }
+                    // The saved summary leaves the task out on purpose, but nobody
+                    // should have to approve a move without seeing what moves.
+                    if let proposedTask {
+                        Text(verbatim: proposedTask.title)
+                            .fontWeight(.medium)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("assistant-queue-task-\(row.id)")
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
 
-                    Text(row.reviewReason)
-                        .font(.caption)
+                    Text(localizedSettingsDisplay(row.reviewReason))
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(showsDetails ? nil : 2)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    if let sourcePreview = row.sourcePreview, !sourcePreview.isEmpty {
-                        Label(sourcePreview, systemImage: "quote.bubble")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    if let costPreviewLabel = row.costPreviewLabel, !costPreviewLabel.isEmpty {
-                        Label(costPreviewLabel, systemImage: "chart.bar.doc.horizontal")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
                     if let blockingReason = row.blockingReason {
-                        Label(blockingReason, systemImage: "exclamationmark.octagon")
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                            .lineLimit(2)
+                        Label(localizedSettingsDisplay(blockingReason), systemImage: "exclamationmark.octagon")
+                            .foregroundStyle(SuisuiTone.danger.color)
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
                     if let receipt = row.latestReceipt {
-                        Divider()
-                            .padding(.vertical, 2)
-
-                        AssistantQueueReceiptSummaryView(receipt: receipt)
+                        AssistantQueueReceiptSummaryView(receipt: receipt, showsDetails: showsDetails)
                             .accessibilityIdentifier("assistant-queue-receipt-\(row.id)")
+                    }
+
+                    if showsDetails {
+                        facts
                     }
 
                     if isEditing {
@@ -471,7 +440,10 @@ private struct AssistantQueueRow: View {
                                     } else {
                                         // Keeping the failed edit visible and focused prevents
                                         // users from losing review context before retrying.
-                                        let latestRevision = viewModel.assistantQueueSnapshot.rows
+                                        // Today shows this row while the queue's own
+                                        // filter may exclude it, so both lists count.
+                                        let latestRevision = (viewModel.assistantQueueSnapshot.rows
+                                            + viewModel.assistantQueueAttentionRows)
                                             .first { $0.id == row.id }?
                                             .mutationRevision
                                         hasEditConflict = latestRevision != expectedMutationRevision
@@ -481,7 +453,6 @@ private struct AssistantQueueRow: View {
                                 } label: {
                                     Label("Save", systemImage: "checkmark")
                                 }
-                                .controlSize(.small)
                                 .accessibilityIdentifier("assistant-queue-edit-save-\(row.id)")
                                 .accessibilityHint("Saves edited review details and clears any prior queue approval.")
                                 .disabled(
@@ -500,7 +471,6 @@ private struct AssistantQueueRow: View {
                                 } label: {
                                     Label("Cancel", systemImage: "xmark")
                                 }
-                                .controlSize(.small)
                                 .accessibilityIdentifier("assistant-queue-edit-cancel-\(row.id)")
                                 .accessibilityHint("Discards local edits to this review form.")
                             }
@@ -510,16 +480,16 @@ private struct AssistantQueueRow: View {
                                     "This item can no longer be edited. Cancel to keep the latest queue state.",
                                     systemImage: "lock"
                                 )
-                                .font(.caption)
-                                .foregroundStyle(.orange)
+                                .font(.body)
+                                .foregroundStyle(SuisuiTone.caution.color)
                             } else if hasEditConflict {
                                 HStack(spacing: 8) {
                                     Label(
                                         "This item changed in another window. Reload the latest details before saving.",
                                         systemImage: "arrow.triangle.2.circlepath"
                                     )
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
+                                    .font(.body)
+                                    .foregroundStyle(SuisuiTone.caution.color)
 
                                     Button("Reload latest") {
                                         draftReviewReason = row.reviewReason
@@ -528,7 +498,6 @@ private struct AssistantQueueRow: View {
                                         hasEditConflict = false
                                         focusAction(afterYieldOn: .editReason)
                                     }
-                                    .controlSize(.small)
                                     .accessibilityIdentifier("assistant-queue-edit-reload-\(row.id)")
                                 }
                             }
@@ -540,33 +509,46 @@ private struct AssistantQueueRow: View {
                 Spacer(minLength: 8)
             }
 
-            HStack(spacing: 8) {
-                if let primary = actionPresentation.primaryAction {
+            HStack(spacing: SuisuiSpacing.sm) {
+                // Most reviews end in "do it", so that is the one button that
+                // stands out. Approving without running waits in the menu.
+                if offersApproveAndRun {
+                    approveAndRunButton
+                        .buttonStyle(.suisuiPrimary)
+                        .focused($keyboardActionFocus, equals: .primary)
+                        .accessibilityFocused($accessibilityActionFocus, equals: .primary)
+                } else if let primary = actionPresentation.primaryAction {
                     primaryAction(primary)
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
+                        .buttonStyle(.suisuiPrimary)
                         .focused($keyboardActionFocus, equals: .primary)
                         .accessibilityFocused($accessibilityActionFocus, equals: .primary)
                 }
 
-                if actionPresentation.primaryAction == .approve && row.canApproveAndRun {
-                    approveAndRunButton
-                }
-
                 if !actionPresentation.secondaryActions.isEmpty {
                     Menu {
+                        if offersApproveAndRun {
+                            approveButton
+                        }
                         ForEach(actionPresentation.secondaryActions, id: \.self) { action in
                             secondaryAction(action)
                         }
                     } label: {
-                        Label("More", systemImage: "ellipsis.circle")
+                        Label("More", systemImage: "ellipsis")
                     }
-                    .controlSize(.small)
+                    .fixedSize()
                     .focused($keyboardActionFocus, equals: .more)
                     .accessibilityFocused($accessibilityActionFocus, equals: .more)
                     .help("More Assistant Queue actions")
                     .accessibilityIdentifier("assistant-queue-more-\(row.id)")
                 }
+
+                Spacer(minLength: 0)
+
+                Button(showsDetails ? "Hide Details" : "Details") {
+                    showsDetails.toggle()
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("assistant-queue-details-\(row.id)")
             }
 
             if pendingRejectRevision != nil {
@@ -584,16 +566,10 @@ private struct AssistantQueueRow: View {
                 )
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.secondary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(row.state == .blocked ? Color.red.opacity(0.35) : Color.secondary.opacity(0.12))
-        }
+        .soloCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("assistant-queue-row-\(row.id)")
-        .accessibilityLabel(row.title)
+        .accessibilityLabel(localizedSettingsDisplay(row.title))
         .accessibilityValue(accessibilityValue)
         .accessibilityHint("Review this pending action before execution.")
         .onChange(of: row.state) { _, _ in
@@ -605,6 +581,32 @@ private struct AssistantQueueRow: View {
         .onChange(of: row.mutationRevision) { _, _ in
             markEditConflictIfNeeded()
         }
+    }
+
+    private var offersApproveAndRun: Bool {
+        actionPresentation.primaryAction == .approve && row.canApproveAndRun
+    }
+
+    /// Facts a careful reviewer wants, kept out of the way of everyone else.
+    private var facts: some View {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
+            Label(localizedDisplay("Risk: %@", localizedRiskLabel(row.riskLabel)), systemImage: "shield")
+            if !row.capabilityLabels.isEmpty {
+                Label(capabilitySummary, systemImage: "key")
+                    .help(row.capabilityLabels.joined(separator: ", "))
+            }
+            if let sourcePreview = row.sourcePreview, !sourcePreview.isEmpty {
+                Label(sourcePreview, systemImage: "quote.bubble")
+            }
+            if let costPreviewLabel = row.costPreviewLabel, !costPreviewLabel.isEmpty {
+                Label(costPreviewLabel, systemImage: "chart.bar.doc.horizontal")
+            }
+        }
+        .font(SuisuiTypography.metadata)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("assistant-queue-facts-\(row.id)")
     }
 
     // Stage-specific presentation keeps the regular approval/run controls
@@ -672,7 +674,7 @@ private struct AssistantQueueRow: View {
                 expectedMutationRevision: mutationRevision
             )
         } label: {
-            Label("Approve", systemImage: "checkmark.seal")
+            Label(offersApproveAndRun ? "Approve only" : "Approve", systemImage: "checkmark.seal")
         }
         .help("Approve this queue item without running it")
         .disabled(row.mutationRevision == nil)
@@ -808,60 +810,48 @@ private struct AssistantQueueRow: View {
         (row.canDefer || row.canReject) && row.mutationRevision != nil
     }
 
-    private var stateSystemImage: String {
+    private var isWaiting: Bool {
         switch row.state {
-        case .blocked:
-            "exclamationmark.octagon"
-        case .failed:
-            "exclamationmark.triangle"
-        case .approved:
-            "checkmark.seal"
-        case .rejected:
-            "xmark.circle"
-        case .deferred:
-            "clock"
-        case .done:
-            "checkmark.circle"
-        case .running:
-            "arrow.triangle.2.circlepath"
-        case .captured, .interpreted, .drafted, .waitingReview:
-            "tray.full"
+        case .captured, .interpreted, .drafted, .waitingReview: true
+        case .blocked, .failed, .approved, .rejected, .deferred, .done, .running: false
         }
     }
 
-    private var stateTint: Color {
+    private var stateTone: SuisuiTone {
         switch row.state {
         case .blocked, .failed:
-            .red
-        case .approved:
-            .green
-        case .rejected:
-            .secondary
-        case .deferred:
-            .blue
-        case .done:
-            .green
+            .danger
+        case .approved, .done:
+            .positive
         case .running:
-            .orange
-        case .captured, .interpreted, .drafted, .waitingReview:
-            .orange
+            .caution
+        case .rejected, .deferred, .captured, .interpreted, .drafted, .waitingReview:
+            .neutral
         }
+    }
+
+    private var proposedTask: ProjectBoardTask? {
+        viewModel.taskProposedForRescheduling(byQueueItemID: row.id)
+    }
+
+    private var capabilitySummary: String {
+        row.capabilityLabels.map(localizedCapabilityLabel).joined(separator: ", ")
     }
 
     private var accessibilityValue: String {
         var values = [
-            "State: \(row.stateLabel)",
-            "Risk: \(row.riskLabel)",
-            "Reason: \(row.reviewReason)"
+            localizedDisplay("State: %@", localizedDisplay(row.stateLabel)),
+            localizedDisplay("Risk: %@", localizedRiskLabel(row.riskLabel)),
+            localizedDisplay("Reason: %@", localizedSettingsDisplay(row.reviewReason))
         ]
         if let sourcePreview = row.sourcePreview {
-            values.append("Source: \(sourcePreview)")
+            values.append(localizedDisplay("Source: %@", sourcePreview))
         }
         if !row.capabilityLabels.isEmpty {
-            values.append("Capabilities: \(row.capabilityLabels.joined(separator: ", "))")
+            values.append(localizedDisplay("Capabilities: %@", capabilitySummary))
         }
         if let blockingReason = row.blockingReason {
-            values.append("Blocked: \(blockingReason)")
+            values.append(localizedDisplay("Blocked: %@", localizedSettingsDisplay(blockingReason)))
         }
         if let receipt = row.latestReceipt {
             values.append(localizedDisplay("Receipt: %@", localizedDisplay(receipt.statusLabel)))
@@ -882,33 +872,29 @@ private struct AssistantQueueRow: View {
 
 private struct AssistantQueueReceiptSummaryView: View {
     let receipt: AssistantQueueReceiptSummary
+    let showsDetails: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Label(localizedDisplay("Receipt: %@", localizedDisplay(receipt.statusLabel)), systemImage: receiptSystemImage)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(receiptTint)
-                Text(String(format: String(localized: "%d actions recorded"), receipt.actionCount))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(receipt.usageLabel)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Label(localizedDisplay("Receipt: %@", localizedDisplay(receipt.statusLabel)), systemImage: receiptSystemImage)
+                .font(SuisuiTypography.metadata.weight(.semibold))
+                .foregroundStyle(receiptTone.color)
 
             Text(receipt.outputSummary)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
+                .lineLimit(showsDetails ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text(localizedDisplay("Receipt ID: %@", receipt.id))
-                .font(.caption2.monospaced())
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            if showsDetails {
+                Text(verbatim: "\(String(format: String(localized: "%d actions recorded"), receipt.actionCount)) · \(localizedDisplay(receipt.usageLabel))")
+                Text(localizedDisplay("Receipt ID: %@", receipt.id))
+                    .font(.callout.monospaced())
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+            }
         }
+        .font(SuisuiTypography.metadata)
+        .foregroundStyle(.secondary)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Assistant Queue execution receipt")
         .accessibilityValue(accessibilityValue)
@@ -931,16 +917,16 @@ private struct AssistantQueueReceiptSummaryView: View {
         }
     }
 
-    private var receiptTint: Color {
+    private var receiptTone: SuisuiTone {
         switch receipt.status {
         case .succeeded:
-            .green
+            .positive
         case .failed:
-            .red
+            .danger
         case .running:
-            .orange
+            .caution
         case .canceled, .skipped, .notStarted:
-            .secondary
+            .neutral
         }
     }
 

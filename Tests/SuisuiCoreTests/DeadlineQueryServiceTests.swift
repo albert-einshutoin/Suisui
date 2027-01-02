@@ -134,12 +134,12 @@ final class DeadlineQueryServiceTests: XCTestCase {
             settings: AppSettings(timeZoneIdentifier: "UTC")
         )
 
-        let menuSummary = MenuBarSummary(deadlineSummary: try service.summary(), recentProjectTitles: ["Recent project"])
+        let menuSummary = MenuBarSummary(deadlineSummary: try service.summary(), recentProjects: [MenuBarRecentProject(id: 1, title: "Recent project")])
 
         XCTAssertEqual(menuSummary.todayTaskCount, 1)
         XCTAssertEqual(menuSummary.overdueTaskCount, 1)
         XCTAssertEqual(menuSummary.dueThisWeekCount, 2)
-        XCTAssertEqual(menuSummary.recentProjectTitles, ["Recent project"])
+        XCTAssertEqual(menuSummary.recentProjects.map(\.title), ["Recent project"])
     }
 
     private func makeStores() throws -> (projects: SQLiteProjectStore, tasks: SQLiteTaskStore) {

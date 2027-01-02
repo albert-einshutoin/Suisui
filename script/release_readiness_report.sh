@@ -1339,7 +1339,7 @@ write_voiceover_manual_evidence_invocation() {
   printf '%s\n' '  --checked-by "<reviewer name>" \'
   printf '%s\n' '  --accessibility-environment "<macOS version, hardware, VoiceOver input method, clean user/install context>" \'
   printf '%s\n' '  --capture-runtime-ax-smoke \'
-  printf '%s\n' '  --project-navigation-note "<VoiceOver observation for sidebar Inbox, Today, Projects, and selected review project navigation>" \'
+  printf '%s\n' '  --project-navigation-note "<VoiceOver observation for the Today, Schedule, and Projects places, the More menu lists, and selected review project navigation>" \'
   printf '%s\n' '  --project-board-detail-note "<VoiceOver observation for the seeded review project board context>" \'
   printf '%s\n' '  --open-task-note "<VoiceOver observation for focusing a seeded task card and opening details>" \'
   printf '%s\n' '  --inline-task-composer-note "<VoiceOver observation for title/detail/priority/due create flow, Command+Return, and Escape>" \'
@@ -1350,7 +1350,7 @@ write_voiceover_manual_evidence_invocation() {
   printf '%s\n' '  --save-changes-note "<VoiceOver observation proving keyboard activation saves local task changes>" \'
   printf '%s\n' '  --task-content-execution-note "<VoiceOver observation proving approved execution records reviewed task title and detail in the redacted receipt>" \'
   printf '%s\n' '  --delete-confirmation-note "<VoiceOver observation proving Delete Task opens an inline inspector confirmation panel before deletion>" \'
-  printf '%s\n' '  --no-keyboard-trap-note "<VoiceOver observation proving focus leaves sidebar, board, inspector, and inline confirmation panels>" \'
+  printf '%s\n' '  --no-keyboard-trap-note "<VoiceOver observation proving focus leaves the toolbar, board, inspector, and inline confirmation panels>" \'
   printf '%s\n' '  --no-unlabeled-crud-note "<VoiceOver observation proving create, update, status move, local suggestion apply, automation review, approved execution, and delete controls have labels or help>" \'
   printf '%s\n' '  --confirm-manual-voiceover-pass'
 }

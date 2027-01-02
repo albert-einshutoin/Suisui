@@ -23,7 +23,7 @@ struct MenuBarPanel: View {
 
             if let errorMessage = controller.errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(SuisuiTone.attention.color)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -36,7 +36,7 @@ struct MenuBarPanel: View {
             }
         }
         .padding(SuisuiSpacing.lg)
-        .frame(width: 320)
+        .frame(width: 360)
         .task {
             controller.refresh()
         }
@@ -48,17 +48,14 @@ struct MenuBarPanel: View {
     private var headerRow: some View {
         HStack(spacing: SuisuiSpacing.sm) {
             Text("Suisui")
-                .font(.headline)
+                .font(.title3.weight(.semibold))
 
             Spacer()
 
             Button {
-                sceneCoordinator.openInActiveSceneOrRequestNew(route: .settings) {
-                    openWindow(id: "project-board")
-                }
+                open(.settings)
             } label: {
                 Label("Settings", systemImage: "gearshape")
-                    .labelStyle(.iconOnly)
             }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
@@ -79,9 +76,8 @@ struct MenuBarPanel: View {
 
                 Button(action: addQuickCapture) {
                     Label("Add", systemImage: "plus")
-                        .labelStyle(.iconOnly)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.suisuiPrimary)
                 .disabled(quickCapture.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .keyboardShortcut(.return, modifiers: [.command])
                 .help("Add to Inbox")
@@ -93,7 +89,7 @@ struct MenuBarPanel: View {
 
             if let errorMessage = quickCaptureController.errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(SuisuiTone.attention.color)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -102,9 +98,9 @@ struct MenuBarPanel: View {
     }
 
     private var summarySection: some View {
-        // The summary is work context, so it opens the Work surface while
-        // retaining the existing Today child route.
-        Button(action: openBoardOnWork) {
+        Button {
+            open(.primary(.today))
+        } label: {
             VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
                 ForEach(viewModel.rows) { row in
                     SummaryRow(row: row)
@@ -112,31 +108,31 @@ struct MenuBarPanel: View {
 
                 if let emptyStateLabel = controller.emptyStateLabel {
                     Text(emptyStateLabel)
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Label("Open Work", systemImage: "chevron.right.circle")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
+                Label("Open Today", systemImage: "chevron.right.circle")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(SuisuiBrand.soloBlue)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .soloCard()
-        .help("Open Work")
+        .help("Open Today")
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("menu-bar-open-work")
-        .accessibilityLabel("Open Work")
-        .accessibilityHint("Opens Work with Today selected.")
+        .accessibilityLabel("Open Today")
+        .accessibilityHint("Opens the Today list on the Project Board.")
     }
 
-    private func openBoardOnWork() {
+    private func open(_ route: BoardRoute) {
         // A broadcast is claimed atomically by one registered board. The
         // persisted value remains only the initial route for a new window.
-        sceneCoordinator.openInActiveSceneOrRequestNew(route: .primary(.today)) {
+        sceneCoordinator.openInActiveSceneOrRequestNew(route: route) {
             openWindow(id: "project-board")
         }
     }
@@ -144,48 +140,51 @@ struct MenuBarPanel: View {
     private var windowShortcutsRow: some View {
         HStack(spacing: SuisuiSpacing.sm) {
             Button {
-                sceneCoordinator.openInActiveSceneOrRequestNew(route: .voiceCommand) {
-                    openWindow(id: "project-board")
-                }
+                open(.voiceCommand)
             } label: {
                 Label("Secretary", systemImage: "person.crop.circle")
                     .frame(maxWidth: .infinity)
             }
 
             Button {
-                sceneCoordinator.openInActiveSceneOrRequestNew(route: .review(.schedule)) {
-                    openWindow(id: "project-board")
-                }
+                open(.review(.schedule))
             } label: {
                 Label("Schedule", systemImage: "calendar")
                     .frame(maxWidth: .infinity)
             }
 
             Button {
-                sceneCoordinator.openInActiveSceneOrRequestNew(route: .primary(.today)) {
-                    openWindow(id: "project-board")
-                }
+                open(.review(.assistantQueue))
             } label: {
-                Label("Work", systemImage: "checklist")
+                Label("Pending", systemImage: "checkmark.shield")
                     .frame(maxWidth: .infinity)
             }
-            .help("Opens Work from this menu.")
+            .help("Open Pending Actions")
+            .accessibilityLabel("Pending Actions")
         }
-        .controlSize(.large)
+        .buttonStyle(.suisuiSecondary)
     }
 
     private var recentProjectsSection: some View {
         VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
             Text("Recent Projects")
-                .font(.caption.weight(.semibold))
+                .font(.body.weight(.semibold))
                 .foregroundStyle(.secondary)
 
-            ForEach(viewModel.summary.recentProjectTitles, id: \.self) { title in
-                Label(title, systemImage: "folder")
-                    .font(.callout)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .help(title)
+            ForEach(viewModel.summary.recentProjects) { project in
+                Button {
+                    open(.project(project.id))
+                } label: {
+                    Label(project.title, systemImage: "folder")
+                        .font(.body)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(project.title)
+                .accessibilityIdentifier("menu-bar-recent-project-\(project.id)")
             }
         }
     }
@@ -209,7 +208,7 @@ private struct SummaryRow: View {
     var body: some View {
         HStack {
             Label(row.title, systemImage: row.systemImage)
-                .font(.callout)
+                .font(.body)
             Spacer()
             SuisuiStatusChip(
                 text: row.value,

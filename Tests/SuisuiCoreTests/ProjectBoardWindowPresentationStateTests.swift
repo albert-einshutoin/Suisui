@@ -8,10 +8,10 @@ final class ProjectBoardWindowPresentationStateTests: XCTestCase {
 
         let restored = stored.sanitized(visibleFrames: [screen])
 
-        XCTAssertEqual(restored.width, 960)
-        XCTAssertEqual(restored.height, 640)
-        XCTAssertEqual(restored.x, 480)
-        XCTAssertEqual(restored.y, 260)
+        XCTAssertEqual(restored.width, CockpitLayoutPolicy.minimumWindowWidth)
+        XCTAssertEqual(restored.height, 520)
+        XCTAssertEqual(restored.x, 800)
+        XCTAssertEqual(restored.y, 380)
     }
 
     func testOffscreenFrameFallsBackToCenteredDefaultWithoutContentData() throws {

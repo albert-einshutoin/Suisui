@@ -5,6 +5,7 @@ struct ProjectBoardLaunchRecoveryView: View {
     @StateObject private var viewModel: ProjectBoardViewModel
     private let appSettings: () -> AppSettings
     @State private var isInspectorPresented = false
+    @StateObject private var composer = SuisuiComposerModel()
 
     init(
         viewModel: ProjectBoardViewModel,
@@ -16,16 +17,32 @@ struct ProjectBoardLaunchRecoveryView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            workflowBody
+            VStack(spacing: 0) {
+                workflowBody
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                if let composerPlace {
+                    SuisuiComposer(place: composerPlace, model: composer, viewModel: viewModel)
+                }
+            }
             recoveryInspector
         }
-            .frame(minWidth: 960, idealWidth: 1_180, minHeight: 572, idealHeight: 760)
+        .suisuiContentDefaults()
+        .environment(\.suisuiComposeTask) { composer.compose($0) }
+            .frame(minWidth: ProjectBoardWindowMetrics.minWidth, idealWidth: 1_180, minHeight: ProjectBoardWindowMetrics.minHeight, idealHeight: 760)
             .task {
                 loadRuntimeState()
             }
             .onReceive(NotificationCenter.default.publisher(for: .suisuiProjectBoardDidChange)) { _ in
                 loadRuntimeState()
             }
+    }
+
+    private var composerPlace: SuisuiComposer.Place? {
+        switch resolvedSelectedDestination {
+        case .inbox: .inbox
+        case .today: .today
+        case .schedule, .done, .assistantQueue, .projects, .project: nil
+        }
     }
 
     @ViewBuilder
@@ -39,12 +56,7 @@ struct ProjectBoardLaunchRecoveryView: View {
             TodayWorkflowView(
                 viewModel: viewModel,
                 selectTodayTask: selectWorkflowTask,
-                openInspectorForTodayRailTask: openInspectorForWorkflowTask,
-                prefersContinuousRail: VisualEvidenceRuntimeContext() != nil
-                    ? CockpitLayoutPolicy.presentsSplitRail(
-                        contentWidth: CockpitLayoutPolicy.standardContentWidth
-                    )
-                    : nil
+                openInspectorForTodayRailTask: openInspectorForWorkflowTask
             )
         case .done:
             DoneWorkflowView(viewModel: viewModel, appSettings: appSettings())
@@ -143,11 +155,11 @@ private struct ProjectBoardUIEvidenceProjectsOverviewRecoveryView: View {
         HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Projects", systemImage: "folder")
-                    .font(.headline)
-                    .accessibilityIdentifier("work-destination-projects")
+                    .font(.title3.weight(.semibold))
+                    .accessibilityIdentifier("sidebar-destination-projects")
 
                 Text("Portfolio Watchlist")
-                    .font(.subheadline)
+                    .font(.body)
                     .foregroundStyle(.secondary)
 
                 Spacer(minLength: 0)
@@ -159,7 +171,7 @@ private struct ProjectBoardUIEvidenceProjectsOverviewRecoveryView: View {
 
             VStack(alignment: .leading, spacing: 16) {
                 Label("Projects", systemImage: "rectangle.grid.2x2")
-                    .font(.title3.weight(.semibold))
+                    .font(.title2.weight(.semibold))
 
                 if summaries.isEmpty {
                     ContentUnavailableView("No projects", systemImage: "folder.badge.questionmark")
@@ -179,13 +191,13 @@ private struct ProjectBoardUIEvidenceProjectsOverviewRecoveryView: View {
             .accessibilityIdentifier("projects-portfolio-overview")
             .accessibilityLabel("Projects portfolio overview")
         }
-        .frame(minWidth: 960, idealWidth: 1_180, minHeight: 572, idealHeight: 760)
+        .frame(minWidth: ProjectBoardWindowMetrics.minWidth, idealWidth: 1_180, minHeight: ProjectBoardWindowMetrics.minHeight, idealHeight: 760)
     }
 
     private func portfolioCard(_ summary: ProjectPortfolioSummary) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(summary.title)
-                .font(.headline)
+                .font(.title3.weight(.semibold))
                 .lineLimit(1)
 
             ProgressView(value: summary.progress)
@@ -198,7 +210,7 @@ private struct ProjectBoardUIEvidenceProjectsOverviewRecoveryView: View {
             }
 
             Text(summary.riskReason)
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
         }
@@ -212,10 +224,10 @@ private struct ProjectBoardUIEvidenceProjectsOverviewRecoveryView: View {
     private func metric(_ title: LocalizedStringKey, value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.headline.monospacedDigit())
+                .font(.title3.weight(.semibold).monospacedDigit())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -248,7 +260,7 @@ private struct ProjectBoardLaunchRecoveryTaskInspector: View {
             Section {
                 HStack(spacing: 12) {
                     Label("Task Details", systemImage: "checklist")
-                        .font(.headline)
+                        .font(.title3.weight(.semibold))
                     Spacer(minLength: 12)
                     Button {
                         onClose()
@@ -308,7 +320,7 @@ private struct ProjectBoardLaunchRecoveryTaskInspector: View {
                 } label: {
                     Label("Save Changes", systemImage: "checkmark.circle")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.suisuiPrimary)
                 .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .help("Saves edits to the selected task in the local Suisui database")
                 .accessibilityIdentifier("task-inspector-save")
@@ -381,7 +393,7 @@ private struct ProjectBoardLayoutStabilityRecoveryView: View {
                 .frame(width: 320)
                 .frame(maxHeight: .infinity)
         }
-        .frame(minWidth: 960, idealWidth: 1_180, minHeight: 572, idealHeight: 760)
+        .frame(minWidth: ProjectBoardWindowMetrics.minWidth, idealWidth: 1_180, minHeight: ProjectBoardWindowMetrics.minHeight, idealHeight: 760)
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button {
@@ -413,7 +425,7 @@ private struct ProjectBoardLayoutStabilityRecoveryView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Projects")
-                .font(.headline)
+                .font(.title3.weight(.semibold))
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
@@ -431,7 +443,7 @@ private struct ProjectBoardLayoutStabilityRecoveryView: View {
                                 Spacer(minLength: 8)
 
                                 Text("\(project.taskCount)")
-                                    .font(.caption)
+                                    .font(.body)
                                     .foregroundStyle(.secondary)
                                     .monospacedDigit()
                             }
@@ -457,11 +469,11 @@ private struct ProjectBoardLayoutStabilityRecoveryView: View {
     private var header: some View {
         HStack(spacing: 10) {
             Label("Project Board", systemImage: "rectangle.3.group")
-                .font(.headline)
+                .font(.title3.weight(.semibold))
 
             if let selectedProject {
                 Text(selectedProject.title)
-                    .font(.subheadline)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -479,11 +491,11 @@ private struct ProjectBoardLayoutStabilityRecoveryView: View {
         VStack(alignment: .leading, spacing: 14) {
             if let selectedProject {
                 Text(selectedProject.title)
-                    .font(.title3.weight(.semibold))
+                    .font(.title2.weight(.semibold))
                     .lineLimit(1)
 
                 HStack(spacing: 12) {
-                    layoutMetric(title: "Status", value: selectedProject.status.capitalized)
+                    layoutMetric(title: "Status", value: localizedDisplay(selectedProject.status.capitalized))
                     layoutMetric(title: "Tasks", value: "\(selectedProject.taskCount)")
                     layoutMetric(title: "Milestones", value: selectedProject.milestoneSummary)
                 }
@@ -492,7 +504,7 @@ private struct ProjectBoardLayoutStabilityRecoveryView: View {
                     ForEach(selectedProject.columns) { column in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(column.title)
-                                .font(.headline)
+                                .font(.title3.weight(.semibold))
                                 .lineLimit(1)
 
                             ForEach(column.tasks.prefix(3)) { task in
@@ -500,7 +512,7 @@ private struct ProjectBoardLayoutStabilityRecoveryView: View {
                                     Text(task.title)
                                         .lineLimit(1)
                                     Text(task.detail.isEmpty ? task.status.title : task.detail)
-                                        .font(.caption)
+                                        .font(.body)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(2)
                                 }
@@ -537,12 +549,12 @@ private struct ProjectBoardLayoutStabilityRecoveryView: View {
         VStack(alignment: .leading, spacing: 14) {
             if let selectedProject {
                 Label("Project Details", systemImage: "folder")
-                    .font(.headline)
+                    .font(.title3.weight(.semibold))
 
                 Divider()
 
                 LabeledContent("Title", value: selectedProject.title)
-                LabeledContent("Status", value: selectedProject.status.capitalized)
+                LabeledContent("Status", value: localizedDisplay(selectedProject.status.capitalized))
                 LabeledContent("Tasks", value: "\(selectedProject.taskCount)")
                 LabeledContent("Workspace", value: selectedProject.workspaceDisplayName ?? "Not set")
 
@@ -560,10 +572,10 @@ private struct ProjectBoardLayoutStabilityRecoveryView: View {
     private func layoutMetric(title: LocalizedStringKey, value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.headline)
+                .font(.title3.weight(.semibold))
                 .lineLimit(1)
         }
         .padding(10)
@@ -609,6 +621,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
     @State private var projectTitle = ""
     @State private var isShowingEmbeddedSettings = false
     @State private var isShowingEmbeddedVoice = false
+    @State private var conversation: VoiceCaptureViewModel?
     @State private var isTaskComposerVisible = false
     @State private var taskTitle = ""
     @State private var taskDetail = ""
@@ -647,7 +660,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
                     languagePreference: $languagePreference
                 )
             } else if isShowingEmbeddedVoice {
-                VoiceCaptureWorkspaceHost(firstCapture: .constant(nil))
+                VoiceCaptureWorkspaceHost(viewModel: $conversation, handoff: .constant(nil))
             } else if let project {
                 projectColumn(project)
             } else {
@@ -663,7 +676,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
             }
         }
         .padding(18)
-        .frame(minWidth: 960, idealWidth: 1_180, minHeight: 572, idealHeight: 760, alignment: .topLeading)
+        .frame(minWidth: ProjectBoardWindowMetrics.minWidth, idealWidth: 1_180, minHeight: ProjectBoardWindowMetrics.minHeight, idealHeight: 760, alignment: .topLeading)
         .task {
             loadRuntimeState()
         }
@@ -675,7 +688,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
     private var projectsColumn: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Projects", systemImage: "folder")
-                .font(.headline)
+                .font(.title3.weight(.semibold))
 
             Button {
                 viewModel.selectedTaskID = nil
@@ -686,7 +699,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
             }
             .buttonStyle(.plain)
             .help("Opens the Inbox workflow entry for accessibility verification")
-            .accessibilityIdentifier("work-destination-inbox")
+            .accessibilityIdentifier("sidebar-destination-inbox")
             .accessibilityHint("Opens the Inbox workflow entry for accessibility verification.")
 
             Button {
@@ -698,7 +711,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
             }
             .buttonStyle(.plain)
             .help("Opens the Today workflow entry for accessibility verification")
-            .accessibilityIdentifier("work-destination-today")
+            .accessibilityIdentifier("sidebar-destination-today")
             .accessibilityHint("Opens the Today workflow entry for accessibility verification.")
 
             Button {
@@ -706,7 +719,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
             } label: {
                 Label("Add Project", systemImage: "plus")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.suisuiPrimary)
             .help("Creates a new local project in the Suisui database")
             .accessibilityIdentifier("project-board-add-project")
             .accessibilityHint("Creates a new local project in the Suisui database.")
@@ -718,7 +731,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
             } label: {
                 Label("Settings", systemImage: "gearshape")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.suisuiSecondary)
             .help("Open Settings")
             .accessibilityIdentifier("project-board-settings-link")
             .accessibilityHint("Opens Settings.")
@@ -730,7 +743,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
             } label: {
                 Label("Secretary", systemImage: "person.crop.circle")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.suisuiSecondary)
             .help("Open Secretary")
             .accessibilityIdentifier("sidebar-destination-secretary")
             .accessibilityHint("Opens Secretary.")
@@ -759,7 +772,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
     private func projectColumn(_ project: ProjectBoardProject) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Project Details", systemImage: "folder")
-                .font(.headline)
+                .font(.title3.weight(.semibold))
 
             TextField("Project title", text: $projectTitle)
                 .textFieldStyle(.roundedBorder)
@@ -770,7 +783,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
             } label: {
                 Label("Save Project", systemImage: "checkmark.circle")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.suisuiPrimary)
             .disabled(projectTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .help("Saves edits to the selected project in the local Suisui database")
             .accessibilityIdentifier("project-inspector-save")
@@ -781,9 +794,9 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
             } label: {
                 Label("Add Task", systemImage: "plus")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.suisuiPrimary)
             .help("Add task to \(project.title)")
-            .accessibilityIdentifier("project-header-add-task")
+            .accessibilityIdentifier("project-board-add-task")
             .accessibilityHint("Opens the inline composer for a new local task.")
 
             if isTaskComposerVisible {
@@ -901,7 +914,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
                     HStack(spacing: 6) {
                         runtimeStatusButton(task: task, targetStatus: task.status.previousStatus)
                         Text(LocalizedStringKey(task.status.title))
-                            .font(.caption)
+                            .font(.body)
                         runtimeStatusButton(task: task, targetStatus: task.status.nextStatus)
                     }
                     .accessibilityElement(children: .contain)
@@ -925,13 +938,13 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
         }
         .disabled(targetStatus == nil)
         .accessibilityIdentifier(targetStatus.map { "task-status-move-\($0.rawValue)-\(task.id)" } ?? "task-status-move-disabled-\(task.id)")
-        .accessibilityLabel(targetStatus.map { "Move to \($0.title)" } ?? "Move task")
+        .accessibilityLabel(targetStatus.map { localizedDisplay("Move to %@", localizedDisplay($0.title)) } ?? localizedDisplay("Move task"))
     }
 
     private func taskInspector(_ task: ProjectBoardTask) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Task Details", systemImage: "checklist")
-                .font(.headline)
+                .font(.title3.weight(.semibold))
 
             TextField("Title", text: $taskInspectorTitle)
                 .textFieldStyle(.roundedBorder)
@@ -956,7 +969,7 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
             } label: {
                 Label("Save Changes", systemImage: "checkmark.circle")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.suisuiPrimary)
             .disabled(taskInspectorTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .help("Saves edits to the selected task in the local Suisui database")
             .accessibilityIdentifier("task-inspector-save")
@@ -1041,11 +1054,11 @@ private struct ProjectBoardRuntimeCRUDRecoveryView: View {
     private func approvedExecutionReceiptView(_ receipt: ApprovedAutomationExecutionReceipt) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("Approved execution receipt", systemImage: "checkmark.seal")
-                .font(.caption.weight(.semibold))
+                .font(.body.weight(.semibold))
             Text("Task: \(receipt.redactedTaskTitle)")
             Text("Reviewed detail: \(receipt.redactedTaskDetail)")
         }
-        .font(.caption)
+        .font(.body)
         .padding(10)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
         .accessibilityElement(children: .combine)
@@ -1084,21 +1097,21 @@ private struct ProjectBoardRuntimeCRUDDestructiveConfirmation: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: "exclamationmark.triangle.fill")
-                .font(.headline)
+            Label(localizedDisplay(title), systemImage: "exclamationmark.triangle.fill")
+                .font(.title3.weight(.semibold))
                 .foregroundStyle(.red)
-            Text(message)
-                .font(.caption)
+            Text(localizedDisplay(message))
+                .font(.body)
                 .foregroundStyle(.secondary)
             HStack(spacing: 8) {
                 Button("Cancel", role: .cancel, action: cancelAction)
                     .accessibilityIdentifier("\(accessibilityIdentifier)-cancel")
-                    .accessibilityLabel("Cancel \(confirmTitle)")
+                    .accessibilityLabel(localizedDisplay("Cancel \(confirmTitle)"))
                 Button(role: .destructive, action: confirmAction) {
-                    Label(confirmTitle, systemImage: "trash")
+                    Label(localizedDisplay(confirmTitle), systemImage: "trash")
                 }
                 .accessibilityIdentifier("\(accessibilityIdentifier)-confirm")
-                .accessibilityLabel("Confirm \(confirmTitle)")
+                .accessibilityLabel(localizedDisplay("Confirm \(confirmTitle)"))
             }
         }
         .padding(.vertical, 4)
@@ -1220,24 +1233,24 @@ private struct ProjectDevelopmentAutomationRecoveryView: View {
                     LocalizedStringKey(readiness.statusLabel),
                     systemImage: readiness.isReady ? "checkmark.seal" : "exclamationmark.triangle"
                 )
-                .font(.headline)
+                .font(.title3.weight(.semibold))
                 .foregroundStyle(readiness.isReady ? .green : .orange)
                 .accessibilityIdentifier("project-development-automation-status")
 
                 Text(project.title)
-                    .font(.title3)
+                    .font(.title2)
                     .textSelection(.enabled)
 
                 if let task {
                     Text(task.title)
-                        .font(.callout)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
 
                 if let blockingReason = readiness.blockingReason {
                     Text(LocalizedStringKey(blockingReason))
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1263,7 +1276,7 @@ private struct ProjectDevelopmentAutomationRecoveryView: View {
                 // loading the full board's heavier AX tree.
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Repository edit review")
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(.secondary)
 
                     TextField("Repository file path", text: $repositoryEditRelativePath)
@@ -1271,7 +1284,7 @@ private struct ProjectDevelopmentAutomationRecoveryView: View {
                         .accessibilityIdentifier("project-development-automation-edit-path")
 
                     TextEditor(text: $repositoryEditContents)
-                        .font(.caption)
+                        .font(.body)
                         .frame(minHeight: 90)
                         .overlay(
                             RoundedRectangle(cornerRadius: 6)
@@ -1283,12 +1296,12 @@ private struct ProjectDevelopmentAutomationRecoveryView: View {
                     if let repositoryEditPreview {
                         VStack(alignment: .leading, spacing: 4) {
                             Label(LocalizedStringKey(repositoryEditPreview.title), systemImage: "doc.text.magnifyingglass")
-                                .font(.caption)
-                                .foregroundStyle(Color.accentColor)
+                                .font(.body)
+                                .foregroundStyle(SuisuiBrand.soloBlue)
 
                             ForEach(repositoryEditPreview.rows) { row in
                                 LabeledContent(LocalizedStringKey(row.label), value: row.value)
-                                    .font(.caption2)
+                                    .font(.callout)
                                     .textSelection(.enabled)
                                     .accessibilityIdentifier("project-development-automation-edit-preview-row-\(row.id)")
                             }
@@ -1331,7 +1344,7 @@ private struct ProjectDevelopmentAutomationRecoveryView: View {
                 // focused on the reviewed approval boundary.
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Commit review")
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(.secondary)
 
                     TextField("Commit file paths", text: $commitRelativePaths)
@@ -1409,12 +1422,12 @@ private struct ProjectDevelopmentAutomationRecoveryView: View {
                 if let queueHandoff = progress?.queueHandoff {
                     VStack(alignment: .leading, spacing: 4) {
                         Label("Assistant Queue handoff", systemImage: "tray.full")
-                            .font(.caption)
-                            .foregroundStyle(Color.accentColor)
+                            .font(.body)
+                            .foregroundStyle(SuisuiBrand.soloBlue)
                         Text(verbatim: "\(queueHandoff.stateLabel) - \(queueHandoff.title)")
-                            .font(.caption2)
+                            .font(.callout)
                         Text(verbatim: queueHandoff.reviewReason)
-                            .font(.caption2)
+                            .font(.callout)
                             .foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)

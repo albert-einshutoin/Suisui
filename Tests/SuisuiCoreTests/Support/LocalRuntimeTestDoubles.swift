@@ -136,6 +136,11 @@ final class InMemoryProjectBoardStore: ProjectBoardStore, @unchecked Sendable {
                 createdProjectID = project.id
                 disposition = .project
                 reviewAt = nil
+            case .moveToProject(let projectID):
+                updatedTask = try updateTask(id: taskID, originalTask.inboxDraft(projectID: projectID))
+                createdProjectID = nil
+                disposition = .project
+                reviewAt = nil
             case .complete:
                 updatedTask = try updateTask(id: taskID, originalTask.inboxDraft(status: .done))
                 createdProjectID = nil

@@ -206,27 +206,6 @@ enum LocalPlanningPolicy {
         }
     }
 
-    static func scheduleDraftTimeBlock(
-        for task: ProjectBoardTask,
-        existingBlocks: [TodayTimeBlock],
-        referenceDate: Date,
-        calendar: Calendar
-    ) -> TodayTimeBlock? {
-        let isoFormatter = ISO8601DateFormatter()
-        let nextStart = existingBlocks.last?.endAt.flatMap { isoFormatter.date(from: $0) }
-            ?? calendar.date(
-                byAdding: .minute,
-                value: existingBlocks.count * 30,
-                to: roundedTimeBlockStart(from: referenceDate, calendar: calendar)
-            )
-            ?? referenceDate
-        return timeBlocks(
-            for: [task],
-            startingAt: nextStart,
-            calendar: calendar
-        ).first
-    }
-
     private static func roundedTimeBlockStart(from referenceDate: Date, calendar: Calendar) -> Date {
         DailyPlanningReviewRefreshSchedule.roundedTimeBlockStart(
             from: referenceDate,

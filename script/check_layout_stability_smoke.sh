@@ -31,12 +31,12 @@ LAYOUT_STABILITY_RUNTIME_DIR="${SUISUI_LAYOUT_STABILITY_RUNTIME_DIR:-${TMPDIR:-/
 LAYOUT_STABILITY_FRAME_DELTA_THRESHOLD_PX="${SUISUI_LAYOUT_STABILITY_FRAME_DELTA_THRESHOLD_PX:-0}"
 LAYOUT_STABILITY_CLIPPING_TOLERANCE_PX="${SUISUI_LAYOUT_STABILITY_CLIPPING_TOLERANCE_PX:-1}"
 LAYOUT_STABILITY_DATABASE_PATH="${SUISUI_LAYOUT_STABILITY_DATABASE_PATH:-$LAYOUT_STABILITY_RUNTIME_DIR/Suisui-layout-stability.sqlite}"
-LAYOUT_STABILITY_WINDOW_BELOW_MIN_WIDTH="${SUISUI_LAYOUT_STABILITY_WINDOW_BELOW_MIN_WIDTH:-900}"
+LAYOUT_STABILITY_WINDOW_BELOW_MIN_WIDTH="${SUISUI_LAYOUT_STABILITY_WINDOW_BELOW_MIN_WIDTH:-600}"
 LAYOUT_STABILITY_WINDOW_COMPACT_WIDTH="${SUISUI_LAYOUT_STABILITY_WINDOW_COMPACT_WIDTH:-960}"
 LAYOUT_STABILITY_WINDOW_CANONICAL_WIDTH="${SUISUI_LAYOUT_STABILITY_WINDOW_CANONICAL_WIDTH:-1024}"
-LAYOUT_STABILITY_WINDOW_MIN_WIDTH="${SUISUI_LAYOUT_STABILITY_WINDOW_MIN_WIDTH:-960}"
-LAYOUT_STABILITY_WINDOW_BELOW_MIN_HEIGHT="${SUISUI_LAYOUT_STABILITY_WINDOW_BELOW_MIN_HEIGHT:-580}"
-LAYOUT_STABILITY_CONTENT_MIN_HEIGHT="${SUISUI_LAYOUT_STABILITY_CONTENT_MIN_HEIGHT:-620}"
+LAYOUT_STABILITY_WINDOW_MIN_WIDTH="${SUISUI_LAYOUT_STABILITY_WINDOW_MIN_WIDTH:-640}"
+LAYOUT_STABILITY_WINDOW_BELOW_MIN_HEIGHT="${SUISUI_LAYOUT_STABILITY_WINDOW_BELOW_MIN_HEIGHT:-500}"
+LAYOUT_STABILITY_CONTENT_MIN_HEIGHT="${SUISUI_LAYOUT_STABILITY_CONTENT_MIN_HEIGHT:-568}"
 LAYOUT_STABILITY_WINDOW_MIN_HEIGHT="${SUISUI_LAYOUT_STABILITY_WINDOW_MIN_HEIGHT:-720}"
 LAYOUT_STABILITY_WINDOW_STANDARD_WIDTH="${SUISUI_LAYOUT_STABILITY_WINDOW_STANDARD_WIDTH:-1180}"
 LAYOUT_STABILITY_WINDOW_STANDARD_HEIGHT="${SUISUI_LAYOUT_STABILITY_WINDOW_STANDARD_HEIGHT:-760}"
@@ -46,15 +46,6 @@ readonly PRODUCT_LAYOUT_WINDOW_STANDARD_WIDTH_FLOOR=1180
 readonly PRODUCT_LAYOUT_WINDOW_STANDARD_HEIGHT_FLOOR=760
 readonly PRODUCT_LAYOUT_WINDOW_WIDE_WIDTH_FLOOR=1420
 readonly PRODUCT_LAYOUT_WINDOW_WIDE_HEIGHT_FLOOR=860
-# The custom sidebar starts below the 28px title bar, 10px outer padding,
-# 32px brand row, 10px gap, 36px Search button, and another 10px gap. Its
-# 32px destination buttons use 2px spacing, matching the approved today.png
-# rhythm. Keep the fallback aimed at each Button center when AXPress is absent.
-# The 180px minimum sidebar leaves the Button hit region from x=10 through x=170; x=112
-# stays well inside those bounds, left of trailing count badges and away from the split divider.
-readonly SIDEBAR_DESTINATION_ROW_CENTER_X_OFFSET_PX=112
-readonly SIDEBAR_DESTINATION_FIRST_ROW_CENTER_Y_OFFSET_PX=142
-readonly SIDEBAR_DESTINATION_ROW_STRIDE_PX=34
 LAYOUT_STABILITY_VISIBLE_FRAME_WIDTH="${SUISUI_LAYOUT_STABILITY_VISIBLE_FRAME_WIDTH:-0}"
 LAYOUT_STABILITY_VISIBLE_FRAME_HEIGHT="${SUISUI_LAYOUT_STABILITY_VISIBLE_FRAME_HEIGHT:-0}"
 LAYOUT_STABILITY_AX_COLLECTION_TIMEOUT_SECONDS="${SUISUI_LAYOUT_STABILITY_AX_COLLECTION_TIMEOUT_SECONDS:-8}"
@@ -65,6 +56,7 @@ AX_HELPERS="${AX_HELPERS:-$ROOT_DIR/script/ui_accessibility_smoke_helpers.sh}"
 AX_FRAME_HELPER="${AX_FRAME_HELPER:-$ROOT_DIR/script/ui_evidence_ax_frame_dump.swift}"
 AX_PRESS_ELEMENT_HELPER="${AX_PRESS_ELEMENT_HELPER:-$ROOT_DIR/script/ui_evidence_ax_press_element.swift}"
 AX_RESIZE_WINDOW_HELPER="${AX_RESIZE_WINDOW_HELPER:-$ROOT_DIR/script/ui_evidence_ax_resize_window.swift}"
+AX_KEYBOARD_SHORTCUT_HELPER="${AX_KEYBOARD_SHORTCUT_HELPER:-$ROOT_DIR/script/ui_evidence_ax_keyboard_shortcut.swift}"
 WINDOW_CONTENT_SIZE_HELPER="${WINDOW_CONTENT_SIZE_HELPER:-$ROOT_DIR/script/ui_evidence_window_content_size.swift}"
 
 if [[ ! "$TIMEOUT_SECONDS" =~ ^[0-9]+$ || "$TIMEOUT_SECONDS" -lt 1 ]]; then
@@ -186,9 +178,9 @@ WINDOW_METADATA_FILE="$LAYOUT_STABILITY_OUTPUT_DIR/window.tsv"
 WINDOW_CONTENT_SIZE_FILE="$LAYOUT_STABILITY_OUTPUT_DIR/window-content-size.tsv"
 WINDOW_RESIZE_ATTEMPTS_FILE="$LAYOUT_STABILITY_OUTPUT_DIR/window-resize-attempts.tsv"
 REQUIRED_AX_IDENTIFIERS=(
-  "project-board-integrations-menu"
+  "project-board-more-menu"
   "project-board-detail"
-  "project-board-sidebar"
+  "project-board-places"
 )
 # Sampling schedule: t=0ms, t=50ms, t=150ms, t=300ms.
 SAMPLE_OFFSETS_MS=(0 50 150 300)
@@ -200,6 +192,7 @@ app_launch_identity=""
 AX_FRAME_HELPER_BINARY="$LAYOUT_STABILITY_OUTPUT_DIR/ui-evidence-ax-frame-dump.$$"
 AX_PRESS_ELEMENT_HELPER_BINARY="$LAYOUT_STABILITY_OUTPUT_DIR/ui-evidence-ax-press-element.$$"
 AX_RESIZE_WINDOW_HELPER_BINARY="$LAYOUT_STABILITY_OUTPUT_DIR/ui-evidence-ax-resize-window.$$"
+AX_KEYBOARD_SHORTCUT_HELPER_BINARY="$LAYOUT_STABILITY_OUTPUT_DIR/ui-evidence-ax-keyboard-shortcut.$$"
 WINDOW_CONTENT_SIZE_HELPER_BINARY="$LAYOUT_STABILITY_OUTPUT_DIR/ui-evidence-window-content-size.$$"
 
 : >"$SAMPLES_FILE"
@@ -216,8 +209,8 @@ write_json_artifacts() {
     }
     function phase_for(label) {
       if (label == "initial") return "before"
-      if (label == "sidebar-hidden") return "immediate"
-      if (label == "sidebar-restored") return "after"
+      if (label == "conversation-open") return "immediate"
+      if (label == "conversation-closed") return "after"
       return label
     }
     BEGIN { print "[" }
@@ -241,8 +234,8 @@ write_json_artifacts() {
     }
     function phase_for(label) {
       if (label == "initial") return "before"
-      if (label == "sidebar-hidden") return "immediate"
-      if (label == "sidebar-restored") return "after"
+      if (label == "conversation-open") return "immediate"
+      if (label == "conversation-closed") return "after"
       return label
     }
     BEGIN { print "[" }
@@ -276,7 +269,7 @@ terminate_app() {
 
 cleanup() {
   terminate_app
-  rm -f "$AX_FRAME_HELPER_BINARY" "$AX_PRESS_ELEMENT_HELPER_BINARY" "$AX_RESIZE_WINDOW_HELPER_BINARY" "$WINDOW_CONTENT_SIZE_HELPER_BINARY"
+  rm -f "$AX_FRAME_HELPER_BINARY" "$AX_PRESS_ELEMENT_HELPER_BINARY" "$AX_RESIZE_WINDOW_HELPER_BINARY" "$AX_KEYBOARD_SHORTCUT_HELPER_BINARY" "$WINDOW_CONTENT_SIZE_HELPER_BINARY"
 }
 
 prepare_ax_helpers() {
@@ -285,6 +278,7 @@ prepare_ax_helpers() {
   /usr/bin/swiftc "$AX_FRAME_HELPER" -o "$AX_FRAME_HELPER_BINARY"
   /usr/bin/swiftc "$AX_PRESS_ELEMENT_HELPER" -o "$AX_PRESS_ELEMENT_HELPER_BINARY"
   /usr/bin/swiftc "$AX_RESIZE_WINDOW_HELPER" -o "$AX_RESIZE_WINDOW_HELPER_BINARY"
+  /usr/bin/swiftc "$AX_KEYBOARD_SHORTCUT_HELPER" -o "$AX_KEYBOARD_SHORTCUT_HELPER_BINARY"
   /usr/bin/swiftc "$WINDOW_CONTENT_SIZE_HELPER" -o "$WINDOW_CONTENT_SIZE_HELPER_BINARY"
 }
 
@@ -610,17 +604,6 @@ window_size_key() {
   printf '%s %s\n' "$window_width" "$window_height"
 }
 
-click_sidebar_destination() {
-  local destination_identifier="$1"
-  local destination_label="$2"
-  if "$AX_PRESS_ELEMENT_HELPER_BINARY" "$app_pid" "$destination_identifier"; then
-    return 0
-  fi
-  printf 'INFO: exact-PID AXPress did not select %s (%s); using measured coordinate fallback.\n' \
-    "$destination_identifier" "$destination_label" >&2
-  click_sidebar_destination_by_coordinate "$destination_identifier"
-}
-
 wait_for_ax_identifier() {
   local identifier="$1"
   local safe_identifier="${identifier//[^[:alnum:]_-]/_}"
@@ -629,7 +612,7 @@ wait_for_ax_identifier() {
   if ax_wait_for_ax_identifier "$APP_NAME" "$identifier" "$TIMEOUT_SECONDS" "$ROOT_DIR" "$probe_file" "" "$app_pid"; then
     return 0
   fi
-  echo "BLOCKER: AX identifier did not appear after sidebar destination selection: $identifier" >&2
+  echo "BLOCKER: AX identifier did not appear: $identifier" >&2
   sed -n '1,20p' "$probe_file.err" >&2 || true
   return 1
 }
@@ -670,77 +653,6 @@ click_ax_identifier() {
     sleep 0.2
   done
 }
-click_sidebar_destination_by_coordinate() {
-  local destination_identifier="$1"
-  local window_id window_x window_y window_width window_height destination_index target_x target_y
-
-  wait_for_window_metadata
-  read -r window_id window_x window_y window_width window_height <"$WINDOW_METADATA_FILE"
-
-  case "$destination_identifier" in
-    sidebar-destination-secretary)
-      destination_index=0
-      ;;
-    sidebar-destination-schedule)
-      destination_index=1
-      ;;
-    sidebar-destination-work)
-      destination_index=2
-      ;;
-    *)
-      echo "BLOCKER: no coordinate fallback for sidebar destination: $destination_identifier" >&2
-      return 1
-      ;;
-  esac
-
-  # AXPress remains primary. The fallback uses measured window bounds plus the
-  # fixed custom-sidebar geometry so it cannot silently target removed List rows.
-  target_x=$((window_x + SIDEBAR_DESTINATION_ROW_CENTER_X_OFFSET_PX))
-  target_y=$((window_y + SIDEBAR_DESTINATION_FIRST_ROW_CENTER_Y_OFFSET_PX + destination_index * SIDEBAR_DESTINATION_ROW_STRIDE_PX))
-  /usr/bin/osascript - "$app_pid" "$target_x" "$target_y" <<'APPLESCRIPT' >/dev/null
-on run argv
-  set appPID to item 1 of argv as integer
-  set targetX to (item 2 of argv) as integer
-  set targetY to (item 3 of argv) as integer
-  tell application "System Events"
-    set matchingProcesses to application processes whose unix id is appPID
-    if (count of matchingProcesses) is 0 then error "process missing"
-    set targetProcess to item 1 of matchingProcesses
-    tell targetProcess
-      set frontmost to true
-      if exists window 1 then
-        try
-          perform action "AXRaise" of window 1
-        end try
-      end if
-    end tell
-    click at {targetX, targetY}
-  end tell
-end run
-APPLESCRIPT
-}
-
-assert_sidebar_destination_window_size_stable() {
-  local label="$1"
-  local destination_identifier="$2"
-  local destination_label="$3"
-  local workflow_identifier="$4"
-  local before_size after_size
-
-  before_size="$(window_size_key)"
-  click_sidebar_destination "$destination_identifier" "$destination_label"
-  wait_for_ax_identifier "$workflow_identifier"
-  after_size="$(window_size_key)"
-
-  if [[ "$after_size" != "$before_size" ]]; then
-    echo "BLOCKER: Project Board window size changed after selecting $destination_identifier: before=$before_size after=$after_size" >&2
-    return 1
-  fi
-
-  printf "OK: Project Board window size stayed %s after selecting %s\n" "$after_size" "$destination_identifier"
-  printf -- '- `%s` kept window size `%s` after `%s`\n' "$label" "$after_size" "$destination_identifier" >>"$SUMMARY_FILE"
-}
-
 assert_ax_destination_window_size_stable() {
   local label="$1"
   local destination_identifier="$2"
@@ -947,7 +859,7 @@ assert_no_negative_or_overlapping_frames() {
       function right(id) { return x[id] + w[id] }
       function bottom(id) { return y[id] + h[id] }
       function isBodyRegion(id) {
-        return id == "project-board-sidebar" ||
+        return id == "conversation-panel" ||
           id == "project-board-detail" ||
           id == "project-inspector" ||
           id == "task-inspector"
@@ -1083,11 +995,13 @@ sample_layout_frames() {
       return 1
     fi
     # The first sample is intentionally taken at t=0ms so transient layout
-    # correction cannot be hidden behind a delayed runloop retry.
+    # correction cannot be hidden behind a delayed runloop retry. The
+    # conversation panel is left out: it slides in on purpose, and only the work
+    # beside it has to take its final frame at once.
     awk -F $'\t' -v label="$label" -v sample="$sample_index" -v offset="t=${offset_ms}ms" '
-      $1 == "project-board-integrations-menu" ||
+      $1 == "project-board-more-menu" ||
       $1 == "project-board-detail" ||
-      $1 == "project-board-sidebar" ||
+      $1 == "project-board-places" ||
       $1 == "project-inspector" ||
       $1 == "task-inspector" {
         print label "\t" sample "\t" offset "\t" $1 "\t" $2 "\t" $3 "\t" $4 "\t" $5
@@ -1166,8 +1080,9 @@ assert_layout_stable() {
   printf -- '- `%s` max delta: `%spx`\n' "$label" "$max_delta" >>"$SUMMARY_FILE"
 }
 
-click_sidebar_toggle() {
-  click_ax_identifier "project-board-sidebar-toggle" --exact
+toggle_conversation() {
+  # Command-J, the one shortcut that opens and closes the conversation.
+  "$AX_KEYBOARD_SHORTCUT_HELPER_BINARY" "$app_pid" 38 "command"
 }
 
 trap cleanup EXIT
@@ -1180,13 +1095,6 @@ wait_for_required_layout_subjects
 
 assert_layout_stable "initial"
 
-click_sidebar_toggle
-wait_for_ax_identifier_absent "project-board-sidebar"
-assert_layout_stable "sidebar-hidden" "project-board-integrations-menu" "project-board-detail"
-
-click_sidebar_toggle
-assert_layout_stable "sidebar-restored"
-
 set_project_board_window_size "$LAYOUT_STABILITY_WINDOW_COMPACT_WIDTH" "$LAYOUT_STABILITY_WINDOW_MIN_HEIGHT"
 wait_for_ax_identifier_absent "project-inspector"
 assert_layout_stable "inspector-compact-closed"
@@ -1196,12 +1104,23 @@ set_project_board_window_size \
   "$LAYOUT_STABILITY_WINDOW_MIN_HEIGHT" \
   "$LAYOUT_STABILITY_WINDOW_MIN_WIDTH"
 wait_for_ax_identifier_absent "project-inspector"
+# The three places stay reachable at the smallest width.
 assert_layout_stable "window-minimum-closed"
 assert_window_minimum_width "closed"
 
 set_project_board_window_size "$LAYOUT_STABILITY_WINDOW_CANONICAL_WIDTH" "$LAYOUT_STABILITY_WINDOW_MIN_HEIGHT"
 wait_for_ax_identifier_absent "project-inspector"
 assert_layout_stable "inspector-canonical-closed"
+
+# The conversation opens beside the work at this width. The work takes its final
+# frame at once, then the settled panel must neither overlap it nor be clipped.
+toggle_conversation
+wait_for_ax_identifier "conversation-panel"
+assert_layout_stable "conversation-open"
+assert_layout_stable "conversation-settled" "project-board-more-menu" "project-board-detail" "project-board-places" "conversation-panel"
+toggle_conversation
+wait_for_ax_identifier_absent "conversation-panel"
+assert_layout_stable "conversation-closed"
 
 set_project_board_window_size "$LAYOUT_STABILITY_WINDOW_CANONICAL_WIDTH" "$LAYOUT_STABILITY_WINDOW_BELOW_MIN_HEIGHT"
 wait_for_ax_identifier_absent "project-inspector"
@@ -1210,19 +1129,19 @@ assert_layout_stable "content-minimum-closed"
 
 click_ax_identifier "project-header-open-inspector"
 wait_for_ax_identifier "project-inspector"
-assert_layout_stable "inspector-explicit-open" "project-board-integrations-menu" "project-board-detail" "project-board-sidebar" "project-inspector"
+assert_layout_stable "inspector-explicit-open" "project-board-more-menu" "project-board-detail" "project-board-places" "project-inspector"
 
 set_project_board_window_size "$LAYOUT_STABILITY_WINDOW_CANONICAL_WIDTH" "$LAYOUT_STABILITY_WINDOW_BELOW_MIN_HEIGHT"
 wait_for_ax_identifier "project-inspector"
 assert_window_content_minimum "open"
-assert_layout_stable "content-minimum-open" "project-board-integrations-menu" "project-board-detail" "project-board-sidebar" "project-inspector"
+assert_layout_stable "content-minimum-open" "project-board-more-menu" "project-board-detail" "project-board-places" "project-inspector"
 
 set_project_board_window_size \
   "$LAYOUT_STABILITY_WINDOW_BELOW_MIN_WIDTH" \
   "$LAYOUT_STABILITY_WINDOW_MIN_HEIGHT" \
   "$LAYOUT_STABILITY_WINDOW_MIN_WIDTH"
 wait_for_ax_identifier "project-inspector"
-assert_layout_stable "window-minimum-open" "project-board-integrations-menu" "project-board-detail" "project-board-sidebar" "project-inspector"
+assert_layout_stable "window-minimum-open" "project-board-more-menu" "project-board-detail" "project-board-places" "project-inspector"
 assert_window_minimum_width "open"
 
 set_project_board_window_size "$LAYOUT_STABILITY_WINDOW_CANONICAL_WIDTH" "$LAYOUT_STABILITY_WINDOW_MIN_HEIGHT"
@@ -1233,7 +1152,7 @@ assert_layout_stable "inspector-explicit-close"
 click_ax_identifier "task-card-open-details"
 wait_for_ax_identifier "task-inspector"
 wait_for_ax_identifier_absent "project-inspector"
-assert_layout_stable "task-inspector-explicit-open" "project-board-integrations-menu" "project-board-detail" "project-board-sidebar" "task-inspector"
+assert_layout_stable "task-inspector-explicit-open" "project-board-more-menu" "project-board-detail" "project-board-places" "task-inspector"
 click_ax_identifier "task-inspector-close"
 wait_for_ax_identifier_absent "task-inspector"
 assert_layout_stable "task-inspector-explicit-close"
@@ -1250,7 +1169,7 @@ set_project_board_window_size "$LAYOUT_STABILITY_WINDOW_STANDARD_WIDTH" "$LAYOUT
 assert_layout_stable "inspector-wide-closed"
 click_ax_identifier "project-header-open-inspector"
 wait_for_ax_identifier "project-inspector"
-assert_layout_stable "inspector-wide-open" "project-board-integrations-menu" "project-board-detail" "project-board-sidebar" "project-inspector"
+assert_layout_stable "inspector-wide-open" "project-board-more-menu" "project-board-detail" "project-board-places" "project-inspector"
 
 # A native SwiftUI inspector contributes its own AppKit minimum width, so
 # close it through the user-visible control before exercising the compact
@@ -1268,9 +1187,9 @@ assert_layout_stable "inspector-wide-stays-closed"
 set_project_board_window_size "$LAYOUT_STABILITY_WINDOW_WIDE_WIDTH" "$LAYOUT_STABILITY_WINDOW_WIDE_HEIGHT"
 assert_layout_stable "window-wide"
 
-assert_sidebar_destination_window_size_stable "destination-secretary" "sidebar-destination-secretary" "Secretary" "voice-conversation-workspace"
-assert_sidebar_destination_window_size_stable "destination-schedule" "sidebar-destination-schedule" "Schedule" "schedule-workflow"
-assert_sidebar_destination_window_size_stable "destination-work" "sidebar-destination-work" "Work" "work-hub"
+assert_ax_destination_window_size_stable "destination-projects" "place-projects" "projects-portfolio-overview"
+assert_ax_destination_window_size_stable "destination-schedule" "place-schedule" "schedule-workflow"
+assert_ax_destination_window_size_stable "destination-today" "place-today" "today-workflow"
 
 write_json_artifacts
 

@@ -22,19 +22,35 @@ struct LocalPathSelectionField: View {
     var onSelection: (URL) -> Void = { _ in }
 
     var body: some View {
-        HStack(spacing: 8) {
-            TextField(title, text: $text)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier(accessibilityIdentifier)
-
-            Button {
-                presentOpenPanel()
-            } label: {
-                Label("Browse…", systemImage: selectionKind == .directory ? "folder" : "doc")
+        // A path is long, so it gets a line of its own in the narrow details
+        // panel and shares the row with its button only where there is room.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: SuisuiSpacing.sm) {
+                pathField.frame(minWidth: 320)
+                browseButton
             }
-            .accessibilityIdentifier(browseAccessibilityIdentifier ?? "\(accessibilityIdentifier)-browse")
-            .accessibilityHint(selectionKind == .directory ? "Choose a folder in Finder." : "Choose a file in Finder.")
+            VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                Text(title)
+                pathField.labelsHidden()
+                browseButton
+            }
         }
+    }
+
+    private var pathField: some View {
+        TextField(title, text: $text)
+            .textFieldStyle(.roundedBorder)
+            .accessibilityIdentifier(accessibilityIdentifier)
+    }
+
+    private var browseButton: some View {
+        Button {
+            presentOpenPanel()
+        } label: {
+            Label("Browse…", systemImage: selectionKind == .directory ? "folder" : "doc")
+        }
+        .accessibilityIdentifier(browseAccessibilityIdentifier ?? "\(accessibilityIdentifier)-browse")
+        .accessibilityHint(selectionKind == .directory ? "Choose a folder in Finder." : "Choose a file in Finder.")
     }
 
     private var initialDirectoryURL: URL? {

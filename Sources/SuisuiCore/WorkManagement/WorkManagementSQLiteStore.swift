@@ -283,6 +283,14 @@ public final class SQLiteProjectBoardStore: ProjectBoardStore, @unchecked Sendab
                 createdProjectID = project.id
                 disposition = .project
                 reviewAt = nil
+            case .moveToProject(let projectID):
+                updatedTask = try updateTask(
+                    id: taskID,
+                    originalTask.inboxDraft(projectID: projectID)
+                )
+                createdProjectID = nil
+                disposition = .project
+                reviewAt = nil
             case .complete:
                 updatedTask = try updateTask(
                     id: taskID,

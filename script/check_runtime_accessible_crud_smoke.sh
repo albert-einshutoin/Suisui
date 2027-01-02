@@ -924,7 +924,7 @@ createInlineTaskUntilSQLiteValue() {
     # SwiftUI can replace the inline form between any two AX operations. Treat
     # opening, filling, submitting, and the SQLite postcondition as one bounded
     # transaction so a vanished form restarts from a known product state.
-    if ! setTextFieldUntilValueContaining "inline-task-title" "$title" "project-header-add-task" "$FORM_POSTCONDITION_TIMEOUT_SECONDS" "0"; then
+    if ! setTextFieldUntilValueContaining "inline-task-title" "$title" "project-board-add-task" "$FORM_POSTCONDITION_TIMEOUT_SECONDS" "0"; then
       if [[ "$SECONDS" -ge "$deadline" ]]; then
         echo "BLOCKER: $label inline task form did not remain available for its title" >&2
         return 1
@@ -1024,7 +1024,7 @@ terminate_app
 wait_for_no_app_process
 launch_app_for_crud_mutation
 
-pressButtonUntilSQLiteValue "created project" "project-board-add-project" "projects-hub-compact-add-project" "SELECT CASE WHEN count(*) >= 1 THEN 1 ELSE 0 END FROM projects WHERE title='Untitled Project' AND source_command='app.project-board';" "1"
+pressButtonUntilSQLiteValue "created project" "project-board-add-project" "" "SELECT CASE WHEN count(*) >= 1 THEN 1 ELSE 0 END FROM projects WHERE title='Untitled Project' AND source_command='app.project-board';" "1"
 created_project_id="$(wait_for_nonempty_value "created project id" "SELECT id FROM projects WHERE title='Untitled Project' AND source_command='app.project-board' ORDER BY id DESC LIMIT 1;")"
 terminate_app
 wait_for_no_app_process

@@ -979,6 +979,35 @@ private struct SeederOptions {
         )
     }
 
+    /// Returns an app-managed directory below the verified evidence home.
+    /// The app's own Application Support lookup follows the process's user
+    /// domain, so a caller without `CFFIXED_USER_HOME` would reach real user
+    /// data. Fixture files that are replaced or deleted must never use it.
+    /// Call only after `prepareDatabaseFile()` has checked the ownership marker.
+    func prepareManagedDirectory(named name: String) throws -> URL {
+        guard try Self.identity(
+            at: evidenceHomeURL,
+            expectedKind: .directory,
+            description: "--evidence-home"
+        ) == evidenceHomeIdentity else {
+            throw SeederError.invalidPath("--evidence-home changed during fixture preparation")
+        }
+        var directoryURL = evidenceHomeURL
+        for component in ["Library", "Application Support", "Suisui", name] {
+            directoryURL.appendPathComponent(component, isDirectory: true)
+            let createStatus = directoryURL.path.withCString { mkdir($0, S_IRWXU) }
+            guard createStatus == 0 || errno == EEXIST else {
+                throw SeederError.invalidPath("unable to create isolated fixture directory: \(component)")
+            }
+            guard try Self.existingPathKind(at: directoryURL) == .directory else {
+                throw SeederError.invalidPath(
+                    "isolated fixture directory must not be a link or file: \(component)"
+                )
+            }
+        }
+        return directoryURL
+    }
+
     private func validateEvidenceHomeMarker(in evidenceHomeDescriptor: Int32) throws {
         let markerDescriptor = Self.evidenceHomeMarkerName.withCString { name in
             openat(
@@ -1383,7 +1412,8 @@ private func writeInboxVoiceFixture(duration: Double, to url: URL) throws {
 
 private func seedCaptureFixtures(
     connection: SQLiteConnection,
-    referenceInstant: Date
+    referenceInstant: Date,
+    audioRoot: URL
 ) throws -> CaptureSeedReceipt {
     let inbox = InboxReferenceFixture(
         japanese: ProcessInfo.processInfo.environment["SUISUI_LANGUAGE_PREFERENCE"] == "japanese"
@@ -1786,8 +1816,6 @@ private func seedCaptureFixtures(
             title: inbox.titles[6],
             table: "tasks"
         )
-        let audioRoot = try SuisuiAppDatabaseLocation.applicationSupportDirectoryURL(createDirectory: true)
-            .appendingPathComponent("InboxAudio", isDirectory: true)
         for (title, duration, transcript, interpretation) in inbox.voiceCaptures {
             let taskID = try requiredCaptureID(connection, title: title, table: "tasks")
             guard let taskIDValue = Int64(taskID) else {
@@ -1940,12 +1968,11 @@ private func seedCaptureFixtures(
     }
 }
 
-private func seedDoneExecutionReceipts(referenceInstant: Date) throws {
+private func seedDoneExecutionReceipts(referenceInstant: Date, receiptsDirectory: URL) throws {
     // Receipt JSON lives under the isolated capture HOME Application Support so
     // Done can show secret-free digest rows without writing Calendar or prompts.
-    let receiptsDirectory = try SuisuiAppDatabaseLocation.applicationSupportDirectoryURL(createDirectory: true)
-        .appendingPathComponent("ExecutionReceipts", isDirectory: true)
-    try? FileManager.default.removeItem(at: receiptsDirectory)
+    // The directory is replaced because the store rejects duplicate receipt IDs.
+    try FileManager.default.removeItem(at: receiptsDirectory)
     let store = try FileExecutionReceiptStore(directoryURL: receiptsDirectory)
     let earlier = referenceInstant.addingTimeInterval(-3_600)
     let later = referenceInstant.addingTimeInterval(-900)
@@ -1981,6 +2008,13 @@ private func seedDoneExecutionReceipts(referenceInstant: Date) throws {
 
 private func run(options: SeederOptions) throws {
     let preparedDatabase = try options.prepareDatabaseFile()
+    let capture = try options.captureReferenceInstant.map {
+        (
+            referenceInstant: $0,
+            audioRoot: try options.prepareManagedDirectory(named: "InboxAudio"),
+            receiptsDirectory: try options.prepareManagedDirectory(named: "ExecutionReceipts")
+        )
+    }
     let connection = try SQLiteConnection(
         secureFileDescriptor: preparedDatabase.descriptor,
         secureFileValidation: {
@@ -1991,8 +2025,12 @@ private func run(options: SeederOptions) throws {
         connection: connection,
         migrations: CoreMigrations.current
     )
-    let captureReceipt = try options.captureReferenceInstant.map {
-        try seedCaptureFixtures(connection: connection, referenceInstant: $0)
+    let captureReceipt = try capture.map {
+        try seedCaptureFixtures(
+            connection: connection,
+            referenceInstant: $0.referenceInstant,
+            audioRoot: $0.audioRoot
+        )
     }
     let store = SQLiteAssistantQueueStore(connection: connection)
 
@@ -2015,8 +2053,11 @@ private func run(options: SeederOptions) throws {
     for item in [waiting] + waitingDensityItems + [approved, failed] {
         try store.save(item)
     }
-    if options.captureReferenceInstant != nil {
-        try seedDoneExecutionReceipts(referenceInstant: options.captureReferenceInstant!)
+    if let capture {
+        try seedDoneExecutionReceipts(
+            referenceInstant: capture.referenceInstant,
+            receiptsDirectory: capture.receiptsDirectory
+        )
     }
     try options.validatePreparedDatabase(preparedDatabase)
 

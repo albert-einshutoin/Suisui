@@ -4,17 +4,13 @@ import SwiftUI
 struct SettingsStatusOverviewView: View {
     let groups: [SettingsReadinessRowGroup]
     let performAction: (SettingsReadinessAction) -> Void
-    var selectedRowID: String? = nil
-    var onSelectRow: ((SettingsReadinessRow) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(groups, id: \SettingsReadinessRowGroup.group) { (group: SettingsReadinessRowGroup) in
                 SettingsReadinessGroupView(
                     group: group,
-                    selectedRowID: selectedRowID,
-                    performAction: performAction,
-                    onSelectRow: onSelectRow
+                    performAction: performAction
                 )
             }
         }
@@ -33,22 +29,16 @@ struct SettingsStatusOverviewView: View {
 /// open, because that is the only group the user has to do something about.
 private struct SettingsReadinessGroupView: View {
     let group: SettingsReadinessRowGroup
-    let selectedRowID: String?
     let performAction: (SettingsReadinessAction) -> Void
-    let onSelectRow: ((SettingsReadinessRow) -> Void)?
 
     @State private var isExpanded: Bool
 
     init(
         group: SettingsReadinessRowGroup,
-        selectedRowID: String?,
-        performAction: @escaping (SettingsReadinessAction) -> Void,
-        onSelectRow: ((SettingsReadinessRow) -> Void)?
+        performAction: @escaping (SettingsReadinessAction) -> Void
     ) {
         self.group = group
-        self.selectedRowID = selectedRowID
         self.performAction = performAction
-        self.onSelectRow = onSelectRow
         _isExpanded = State(initialValue: group.group == .needsAttention)
     }
 
@@ -58,11 +48,7 @@ private struct SettingsReadinessGroupView: View {
                 ForEach(group.rows, id: \SettingsReadinessRow.id) { (row: SettingsReadinessRow) in
                     SettingsReadinessRowView(
                         row: row,
-                        isSelected: selectedRowID == row.id,
-                        performAction: performAction,
-                        onSelect: onSelectRow.map { callback in
-                            { callback(row) }
-                        }
+                        performAction: performAction
                     )
                 }
             }
@@ -79,7 +65,7 @@ private struct SettingsReadinessGroupView: View {
                     // Naming the subjects makes a collapsed group answer "ready
                     // for what?" without a click.
                     Text(subjectSummary)
-                        .font(.caption)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -113,9 +99,7 @@ private struct SettingsReadinessGroupView: View {
 
 private struct SettingsReadinessRowView: View {
     let row: SettingsReadinessRow
-    let isSelected: Bool
     let performAction: (SettingsReadinessAction) -> Void
-    let onSelect: (() -> Void)?
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -126,16 +110,11 @@ private struct SettingsReadinessRowView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(localizedSettingsDisplay(row.title))
-                    .font(.subheadline.weight(.semibold))
+                    .font(.body.weight(.semibold))
                 Text(localizedSettingsDisplay(row.detail))
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if row.action == nil {
-                    Text("No action needed now.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
             }
 
             Spacer(minLength: 8)
@@ -144,25 +123,14 @@ private struct SettingsReadinessRowView: View {
                 Button(localizedSettingsDisplay(action.title)) {
                     performAction(action)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.suisuiSecondary)
                 .accessibilityIdentifier("settings-readiness-action-\(row.id)")
                 .accessibilityHint("Opens the relevant setting or retries this readiness check.")
             }
         }
-        .padding(10)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
-        .overlay {
-            RoundedRectangle(cornerRadius: SuisuiRadius.card)
-                .stroke(isSelected ? Color.accentColor : row.state.borderColor, lineWidth: isSelected ? 1.5 : 1)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            onSelect?()
-        }
+        .padding(.vertical, SuisuiSpacing.sm)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-readiness-row-\(row.id)")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -217,15 +185,6 @@ private extension SettingsReadinessState {
         case .needsAction: "exclamationmark.triangle.fill"
         case .blocked: "xmark.octagon.fill"
         case .unsupported: "nosign"
-        }
-    }
-
-    var borderColor: Color {
-        switch self {
-        case .blocked:
-            SuisuiBorder.danger
-        case .ready, .setupWhenNeeded, .checking, .needsAction, .unsupported:
-            SuisuiBorder.subtle
         }
     }
 }

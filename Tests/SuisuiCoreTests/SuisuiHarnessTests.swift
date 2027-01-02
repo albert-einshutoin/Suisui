@@ -119,7 +119,7 @@ final class SuisuiHarnessTests: XCTestCase {
         }
         XCTAssertEqual(
             SuisuiHarnessTodayCockpitOperation.openToday.requiredFocusNodeIDs,
-            ["work-destination-today", "today-workflow"]
+            ["place-today", "today-workflow"]
         )
         XCTAssertEqual(
             SuisuiHarnessTodayCockpitOperation.railActions.requiredFocusNodeIDs,
@@ -807,10 +807,10 @@ final class SuisuiHarnessTests: XCTestCase {
 
     private func completeAccessibilityNodes() -> [AccessibilityNodeSnapshot] {
         [
-            node("project-board-sidebar", role: .outline, label: "Project navigation"),
+            node("project-board-places", role: .outline, label: "Project navigation"),
             node("project-board-detail", role: .group, label: "Project board detail"),
             node("project-task-list", role: .group, label: "Project task list"),
-            node("project-header-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
+            node("project-board-add-task", role: .button, label: "Add Task", help: "Opens inline task composer."),
             node("inline-task-title", role: .textField, label: "Task title"),
             node("inline-task-detail", role: .textArea, label: "Task detail"),
             node("inline-task-create", role: .button, label: "Create Task", help: "Creates the task in the local Suisui database."),
@@ -843,18 +843,12 @@ final class SuisuiHarnessTests: XCTestCase {
             node("inbox-selected-context", role: .group, label: "Selected Item"),
             node("inbox-action-grid", role: .group, label: "Inbox classification actions"),
             node(
-                "work-hub-compact-navigation",
+                "project-board-more-menu",
                 role: .button,
-                label: "Work view chooser",
-                help: "Choose Work destination."
+                label: "More",
+                help: "More"
             ),
-            node(
-                "projects-hub-compact-navigation",
-                role: .button,
-                label: "Project view chooser",
-                help: "Choose Project destination."
-            ),
-            node("assistant-queue-workflow", role: .group, label: "Assistant Queue"),
+            node("assistant-queue-workflow", role: .group, label: "Pending Actions"),
             node(
                 primaryID,
                 role: .button,

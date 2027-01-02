@@ -249,7 +249,7 @@ final class MissedTaskRescheduleSuggestionTests: XCTestCase {
         )
         XCTAssertEqual(
             saved.reviewReason,
-            "Assistant suggestion: reschedule a overdue task to tomorrow. Nothing changes until you approve and run it."
+            "Assistant suggestion: reschedule an overdue task to tomorrow. Nothing changes until you approve and run it."
         )
     }
 
@@ -369,6 +369,37 @@ final class MissedTaskRescheduleSuggestionTests: XCTestCase {
             "Approved 3 reschedule suggestions."
         )
         XCTAssertFalse(fixture.viewModel.isApprovingAllRescheduleSuggestions)
+    }
+
+    /// Today asks about what waits for an answer whatever the Review screen is
+    /// filtered to.
+    @MainActor
+    func testWaitingRowsDoNotFollowTheReviewFilter() throws {
+        let fixture = try makeApproveAllFixture(suggestionTaskIDs: [1, 2])
+        let waiting = Set(fixture.viewModel.assistantQueueAttentionRows.map(\.id))
+        XCTAssertEqual(waiting, Set(fixture.viewModel.openRescheduleSuggestionIDs))
+
+        fixture.viewModel.setAssistantQueueViewFilter(.done)
+
+        XCTAssertTrue(fixture.viewModel.assistantQueueSnapshot.rows.isEmpty)
+        XCTAssertEqual(Set(fixture.viewModel.assistantQueueAttentionRows.map(\.id)), waiting)
+    }
+
+    @MainActor
+    func testASuggestionNamesTheTaskItWouldMove() throws {
+        let board = ProjectBoardViewModel(store: InMemoryProjectBoardStore())
+        board.load()
+        let project = try XCTUnwrap(board.createProject(title: "Launch"))
+        let task = try XCTUnwrap(board.createTask(
+            title: "Ship", projectID: project.id, status: .planned, priority: .medium
+        ))
+        let item = MissedTaskRescheduleSuggestionPlanner.makeSuggestionItem(
+            taskID: task.id, taskTitle: task.title, reasons: [.overdue], day: "2026-07-07",
+            rescheduledDueAt: "2026-07-08T18:00:00Z"
+        )
+
+        XCTAssertEqual(board.taskProposedForRescheduling(byQueueItemID: item.id)?.id, task.id)
+        XCTAssertNil(board.taskProposedForRescheduling(byQueueItemID: "queue-\(task.id)"))
     }
 
     @MainActor

@@ -91,7 +91,7 @@ public struct ExecutionUsageMeterSummary: Equatable, Sendable {
     }
 
     public var receiptCountLabel: String {
-        String(format: String(localized: "%d tracked receipts"), trackedReceiptCount)
+        String(format: String(localized: "%d recorded runs"), trackedReceiptCount)
     }
 
     public var costLabel: String {

@@ -287,6 +287,102 @@ final class VisualEvidenceRuntimeContextTests: XCTestCase {
         )
     }
 
+    /// The seeder deletes and rewrites receipts, so a caller that forgets to
+    /// redirect the user domain must still never reach the real one. The user
+    /// domain here is a decoy: a regression damages only disposable files.
+    func testCaptureSeedingWritesOnlyBelowEvidenceHomeWhenUserDomainPointsElsewhere() throws {
+        let fixtureDirectory = URL(
+            fileURLWithPath: "/tmp/suisui-visual-seeder-isolation-\(UUID().uuidString)",
+            isDirectory: true
+        )
+        defer { try? FileManager.default.removeItem(at: fixtureDirectory) }
+        let evidenceHome = fixtureDirectory.appendingPathComponent("home", isDirectory: true)
+        let userHome = fixtureDirectory.appendingPathComponent("user", isDirectory: true)
+        let managedPath = "Library/Application Support/Suisui"
+        let userManaged = userHome.appendingPathComponent(managedPath, isDirectory: true)
+        try FileManager.default.createDirectory(at: evidenceHome, withIntermediateDirectories: true)
+        for name in ["ExecutionReceipts", "InboxAudio"] {
+            let directory = userManaged.appendingPathComponent(name, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data("user-owned".utf8).write(to: directory.appendingPathComponent("user-owned"))
+        }
+        let userFilesBefore = try FileManager.default.subpathsOfDirectory(atPath: userHome.path).sorted()
+
+        let arguments = try visualFixtureSeederArguments(
+            databaseURL: evidenceHome.appendingPathComponent("suisui.sqlite"),
+            evidenceHome: evidenceHome
+        ) + ["--capture-reference-instant", "2026-07-10T12:00:00Z"]
+        // A second run also covers replacing the receipts of the first one.
+        for _ in 0..<2 {
+            let seed = try runTool(
+                arguments,
+                environment: ["HOME": userHome.path, "CFFIXED_USER_HOME": userHome.path]
+            )
+            XCTAssertEqual(seed.exitCode, 0, seed.output)
+        }
+
+        XCTAssertEqual(
+            try FileManager.default.subpathsOfDirectory(atPath: userHome.path).sorted(),
+            userFilesBefore
+        )
+        let evidenceManaged = evidenceHome.appendingPathComponent(managedPath, isDirectory: true)
+        XCTAssertEqual(
+            try FileManager.default.contentsOfDirectory(
+                atPath: evidenceManaged.appendingPathComponent("ExecutionReceipts").path
+            ).sorted(),
+            [
+                "execution-receipt-index.jsonl",
+                "ui-evidence-receipt-calendar.json",
+                "ui-evidence-receipt-markdown.json"
+            ]
+        )
+        XCTAssertFalse(
+            try FileManager.default.contentsOfDirectory(
+                atPath: evidenceManaged.appendingPathComponent("InboxAudio").path
+            ).isEmpty
+        )
+    }
+
+    func testCaptureSeedingRejectsManagedDirectorySymlinkWithoutChangingItsTarget() throws {
+        for linkedPath in [
+            "Library/Application Support",
+            "Library/Application Support/Suisui/ExecutionReceipts",
+            "Library/Application Support/Suisui/InboxAudio"
+        ] {
+            let fixtureDirectory = URL(
+                fileURLWithPath: "/tmp/suisui-visual-seeder-managed-link-\(UUID().uuidString)",
+                isDirectory: true
+            )
+            defer { try? FileManager.default.removeItem(at: fixtureDirectory) }
+            let evidenceHome = fixtureDirectory.appendingPathComponent("home", isDirectory: true)
+            let outside = fixtureDirectory.appendingPathComponent("outside", isDirectory: true)
+            let link = evidenceHome.appendingPathComponent(linkedPath)
+            try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+            try Data("user-owned".utf8).write(to: outside.appendingPathComponent("user-owned"))
+            try FileManager.default.createDirectory(
+                at: link.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+
+            let result = try runTool(
+                visualFixtureSeederArguments(
+                    databaseURL: evidenceHome.appendingPathComponent("suisui.sqlite"),
+                    evidenceHome: evidenceHome
+                ) + ["--capture-reference-instant", "2026-07-10T12:00:00Z"],
+                // Keep even a regressed seeder inside this disposable directory.
+                environment: ["HOME": evidenceHome.path, "CFFIXED_USER_HOME": evidenceHome.path]
+            )
+
+            XCTAssertEqual(result.exitCode, 2, "\(linkedPath): \(result.output)")
+            XCTAssertEqual(
+                try FileManager.default.subpathsOfDirectory(atPath: outside.path),
+                ["user-owned"],
+                linkedPath
+            )
+        }
+    }
+
     func testVisualFixtureSeederRejectsEvidenceHomeWithoutCaptureOwnershipMarker() throws {
         let fixtureDirectory = URL(
             fileURLWithPath: "/tmp/suisui-visual-seeder-unowned-\(UUID().uuidString)",

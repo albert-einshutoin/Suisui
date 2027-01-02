@@ -5,18 +5,16 @@ import Foundation
 let countsToolbar = CommandLine.arguments.count >= 3 && CommandLine.arguments[2] == "--toolbar-count"
 let restoresBoard = CommandLine.arguments.count >= 3 && CommandLine.arguments[2] == "--restore-board"
 let readsMenuState = CommandLine.arguments.count >= 3 && CommandLine.arguments[2] == "--menu-item-state"
-let pressesMenuTitle = CommandLine.arguments.count >= 3 && CommandLine.arguments[2] == "--menu-press-title"
-let usesMenuTitle = readsMenuState || pressesMenuTitle
 let pressesMenu = CommandLine.arguments.count >= 3 && CommandLine.arguments[2] == "--menu-press"
 guard (countsToolbar || restoresBoard ? CommandLine.arguments.count == 3 :
-       usesMenuTitle ? CommandLine.arguments.count == 5 :
+       readsMenuState ? CommandLine.arguments.count == 5 :
        pressesMenu ? CommandLine.arguments.count == 4 :
        CommandLine.arguments.count == 3 || (
         CommandLine.arguments.count == 4 && ["--exact", "--center"].contains(CommandLine.arguments[3])
       )),
       let rawPID = Int32(CommandLine.arguments[1]),
       rawPID > 0 else {
-    fputs("AX element press requires a pid and identifier [--exact|--center], --toolbar-count, --restore-board, --menu-item-state title localized-title, --menu-press-title title localized-title, or --menu-press identifier.\n", stderr)
+    fputs("AX element press requires a pid and identifier [--exact|--center], --toolbar-count, --restore-board, --menu-item-state title localized-title, or --menu-press identifier.\n", stderr)
     exit(2)
 }
 
@@ -25,7 +23,7 @@ let marker = pressesMenu ? CommandLine.arguments[3] : CommandLine.arguments[2]
 let exactMatch = pressesMenu || CommandLine.arguments.count == 4
 let centersElement = !pressesMenu && CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "--center"
 guard !marker.isEmpty,
-      !usesMenuTitle || (!CommandLine.arguments[3].isEmpty && !CommandLine.arguments[4].isEmpty) else {
+      !readsMenuState || (!CommandLine.arguments[3].isEmpty && !CommandLine.arguments[4].isEmpty) else {
     fputs("AX identifiers and menu titles must not be empty.\n", stderr)
     exit(2)
 }
@@ -258,7 +256,7 @@ func descendants(of roots: [AXUIElement]) -> [AXUIElement] {
 }
 
 if countsToolbar || restoresBoard {
-    let projectBoardIdentifiers = Set(["project-board-sidebar-toggle", "project-board-integrations-menu"])
+    let projectBoardIdentifiers = Set(["project-board-places", "project-board-more-menu"])
     let projectBoardWindows = windows.filter { window in
         let identifiers = Set(descendants(of: [window]).compactMap {
             stringValue(copyAttribute($0, "AXIdentifier" as CFString))
@@ -295,7 +293,7 @@ if countsToolbar || restoresBoard {
     exit(0)
 }
 
-if usesMenuTitle {
+if readsMenuState {
     let menuTitles = Set([CommandLine.arguments[3], CommandLine.arguments[4]])
     for _ in 0..<20 {
         let matches = descendants(of: [appElement]).filter {
@@ -311,15 +309,6 @@ if usesMenuTitle {
             guard let enabled = copyAttribute(item, kAXEnabledAttribute as CFString) as? NSNumber else {
                 fputs("Owned menu item enabled state is unknown.\n", stderr)
                 exit(1)
-            }
-            if pressesMenuTitle {
-                guard enabled.boolValue,
-                      AXUIElementPerformAction(item, kAXPressAction as CFString) == .success else {
-                    fputs("Owned menu item was not enabled and pressable.\n", stderr)
-                    exit(1)
-                }
-                print("pressed owned menu item by title")
-                exit(0)
             }
             print(enabled.boolValue ? "enabled" : "disabled")
             exit(0)

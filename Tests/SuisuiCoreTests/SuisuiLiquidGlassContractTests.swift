@@ -5,26 +5,12 @@ final class SuisuiLiquidGlassContractTests: XCTestCase {
     func testLiquidGlassModuleUsesAvailabilityFallbackAndSemanticTokens() throws {
         let source = try readSource("Sources/SuisuiApp/Views/SuisuiLiquidGlass.swift")
 
-        XCTAssertTrue(source.contains("enum SuisuiLiquidGlass"))
         XCTAssertTrue(source.contains("#available(macOS 26.0, *)"))
         XCTAssertTrue(source.contains(".glassEffect("))
-        XCTAssertTrue(source.contains("GlassEffectContainer(spacing:"))
-        XCTAssertTrue(source.contains(".regularMaterial"))
-        XCTAssertTrue(source.contains("SuisuiBorder.subtle"))
-        XCTAssertTrue(source.contains("func suisuiLiquidGlassControlSurface("))
+        XCTAssertTrue(source.contains(".soloCard()"), "older systems get the solid card")
         XCTAssertTrue(source.contains("func suisuiLiquidGlassCapturePanel()"))
-        XCTAssertTrue(source.contains("func suisuiLiquidGlassControlGroup("))
         XCTAssertFalse(source.contains("NavigationSplitView"))
         XCTAssertFalse(source.contains(".toolbar"))
-    }
-
-    func testSidebarControlLayerUsesLiquidGlassSurfaces() throws {
-        let source = try readSource("Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift")
-
-        XCTAssertTrue(source.contains(".suisuiLiquidGlassControlSurface(cornerRadius: 12)"))
-        XCTAssertTrue(source.contains(".suisuiLiquidGlassControlSurface("))
-        XCTAssertTrue(source.contains(".suisuiLiquidGlassControlGroup(spacing: SuisuiSpacing.sm)"))
-        XCTAssertFalse(source.contains(".background(.background, in: RoundedRectangle(cornerRadius: 12"))
     }
 
     func testVoiceCaptureControlPanelUsesLiquidGlassCaptureSurface() throws {
@@ -37,10 +23,11 @@ final class SuisuiLiquidGlassContractTests: XCTestCase {
         XCTAssertTrue(source.contains("struct VoiceListeningOrb"))
     }
 
-    func testSettingsAppearanceControlsUseLiquidGlassSurfaces() throws {
+    func testSettingsAppearanceUsesPlainSystemPickers() throws {
         let source = try readSource("Sources/SuisuiApp/Views/SettingsAppearanceSection.swift")
 
-        XCTAssertTrue(source.contains(".suisuiLiquidGlassControlSurface(cornerRadius: 12, interactive: true)"))
+        // A form row already has a surface; glass on top made two controls compete.
+        XCTAssertFalse(source.contains("suisuiLiquidGlass"))
         XCTAssertTrue(source.contains("settings-theme-picker"))
         XCTAssertTrue(source.contains("settings-language-picker"))
     }

@@ -11,7 +11,7 @@ private enum DoneHistoryFilter: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var title: LocalizedStringKey {
+    var title: String {
         switch self {
         case .all: "All"
         case .today: "Today"
@@ -25,7 +25,7 @@ struct DoneWorkflowView: View {
     @ObservedObject var viewModel: ProjectBoardViewModel
     let appSettings: AppSettings
     @State private var historyFilter: DoneHistoryFilter = .all
-    @Environment(\.cockpitAuthoritativeContentWidth) private var authoritativeContentWidth
+    @AppStorage("projectBoard.done.insightsExpanded") private var insightsExpanded = false
 
     init(viewModel: ProjectBoardViewModel, appSettings: AppSettings = .default) {
         self.viewModel = viewModel
@@ -66,49 +66,18 @@ struct DoneWorkflowView: View {
     }
 
     var body: some View {
-        GeometryReader { proxy in
-            let layoutWidth = CockpitSplitLayout.layoutWidth(measuredWidth: proxy.size.width, authoritativeContentWidth: authoritativeContentWidth)
-            let isWide = CockpitSplitLayout.presentsSplitRail(
-                measuredWidth: proxy.size.width,
-                authoritativeContentWidth: authoritativeContentWidth
+        CockpitPage {
+            SuisuiScreenHeader(
+                "Completed",
+                subtitle: localizedCount(
+                    analytics.completedTaskCount,
+                    one: "%d task finished so far.",
+                    other: "%d tasks finished so far."
+                )
             )
-            let railWidth = CockpitSplitLayout.railWidth(for: .done, contentWidth: layoutWidth)
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    Label("Completed", systemImage: "checkmark.circle")
-                        .font(.title2.weight(.semibold))
-                    Spacer(minLength: 8)
-                    Text(
-                        String(
-                            format: String(localized: "%d completed"),
-                            analytics.completedTaskCount
-                        )
-                    )
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                }
-
-                if isWide {
-                    HStack(alignment: .top, spacing: CGFloat(CockpitLayoutPolicy.splitSpacing)) {
-                        donePrimaryColumn
-                            .cockpitSplitPrimaryColumn()
-                        doneSummaryRail
-                            .cockpitSplitSecondaryRail(width: railWidth)
-                    }
-                    .frame(width: max(layoutWidth - 36, 1), alignment: .topLeading)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
-                            donePrimaryColumn
-                            doneSummaryRail
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                }
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            donePrimaryColumn
+        } rail: {
+            doneSummaryRail
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("done-workflow")
@@ -121,89 +90,77 @@ struct DoneWorkflowView: View {
         }
     }
 
-    private var donePrimaryColumn: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                historyFilterBar
-                historyContent
-            }
+    @ViewBuilder private var donePrimaryColumn: some View {
+        // A period to pick from means nothing before anything is finished.
+        if !analytics.recentTasks.isEmpty {
+            historyFilterBar
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        historyContent
     }
 
-    private var doneSummaryRail: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                LazyVGrid(
-                    columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
-                    spacing: 8
-                ) {
-                    DoneStatTile(
-                        title: "Tasks",
-                        accessibilityTitle: "Completed Tasks",
-                        value: "\(analytics.completedTaskCount)",
-                        systemImage: "checkmark.square"
-                    )
-                    DoneStatTile(
-                        title: "Projects",
-                        accessibilityTitle: "Completed Projects",
-                        value: "\(analytics.completedProjectCount)",
-                        systemImage: "folder.badge.checkmark"
-                    )
-                    DoneStatTile(
-                        title: "On-Time",
-                        accessibilityTitle: "On-Time Rate",
-                        value: analytics.onTimeRate.map { "\(Int($0 * 100))%" } ?? "—",
-                        systemImage: "clock.badge.checkmark"
-                    )
-                    DoneStatTile(
-                        title: "Streak",
-                        accessibilityTitle: "Streak",
-                        value: localizedCount(analytics.streakDays, one: "%d day", other: "%d days"),
-                        systemImage: "flame"
-                    )
-                }
-                // Heatmap + weekday/hour insight stay above the fold so the
-                // first viewport reads as a recap desk, not only stats+receipts.
-                DoneCompletionHeatmapView(buckets: analytics.completionHeatmapBuckets)
+    @ViewBuilder private var doneSummaryRail: some View {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
+            Text("Your Record")
+                .font(SuisuiTypography.sectionTitle)
+                .accessibilityAddTraits(.isHeader)
+            DoneStatRow(title: "Completed Tasks", value: "\(analytics.completedTaskCount)")
+            DoneStatRow(title: "Completed Projects", value: "\(analytics.completedProjectCount)")
+            if let onTimeRate = analytics.onTimeRate {
+                DoneStatRow(title: "On-Time Rate", value: "\(Int(onTimeRate * 100))%")
+            }
+            DoneStatRow(
+                title: "Streak",
+                value: localizedCount(analytics.streakDays, one: "%d day", other: "%d days")
+            )
+        }
+        .soloCard()
+        DoneCompletionHeatmapView(buckets: analytics.completionHeatmapBuckets)
+        // An empty receipt card says nothing about finished work, so the
+        // panel appears only once there is evidence or a failure to report.
+        if showsExecutionReceipts {
+            doneExecutionReceiptsPanel
+        }
+        doneInsights
+    }
+
+    private var historyFilterBar: some View {
+        SuisuiChoiceBar(
+            choices: DoneHistoryFilter.allCases.map {
+                .init(
+                    value: $0,
+                    title: localizedDisplay($0.title),
+                    identifier: "done-history-filter-\($0.rawValue)"
+                )
+            },
+            selection: $historyFilter
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("done-history-filters")
+    }
+
+    private var showsExecutionReceipts: Bool {
+        viewModel.executionReceiptHistorySnapshot.unavailableMessage != nil || !doneReceiptRows.isEmpty
+    }
+
+    /// Habit analysis is for people who go looking for it. The counts and the
+    /// heatmap already answer "how much did I finish", so this stays closed.
+    private var doneInsights: some View {
+        DisclosureGroup(isExpanded: $insightsExpanded) {
+            VStack(alignment: .leading, spacing: SuisuiSpacing.lg) {
                 DoneProductivityInsightView(
                     bestWeekdaySummary: analytics.bestWeekdaySummary,
                     bestHourSummary: analytics.bestHourSummary
                 )
                 DoneWeeklyTrendChartView(buckets: analytics.weeklyTrendBuckets)
-                doneExecutionReceiptsPanel
                 localRuleInsight
             }
+            .padding(.top, SuisuiSpacing.md)
+        } label: {
+            Text("Insights")
+                .font(SuisuiTypography.sectionTitle)
         }
-        .scrollIndicators(.never)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    private var historyFilterBar: some View {
-        HStack(spacing: 6) {
-            ForEach(DoneHistoryFilter.allCases) { filter in
-                Button {
-                    historyFilter = filter
-                } label: {
-                    Text(filter.title)
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            historyFilter == filter
-                                ? AnyShapeStyle(SuisuiBrand.soloBlue.opacity(0.16))
-                                : AnyShapeStyle(SuisuiSurface.groupedContent),
-                            in: Capsule()
-                        )
-                        .foregroundStyle(historyFilter == filter ? SuisuiBrand.soloBlue : .secondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("done-history-filter-\(filter.rawValue)")
-            }
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("done-history-filters")
+        .soloCard()
+        .accessibilityIdentifier("done-insights")
     }
 
     private var localRuleInsight: some View {
@@ -212,22 +169,19 @@ struct DoneWorkflowView: View {
         } icon: {
             Image(systemName: "lock.doc")
         }
-        .font(.caption)
+        .font(SuisuiTypography.metadata)
         .foregroundStyle(.secondary)
         .accessibilityIdentifier("done-local-rule-insight")
     }
 
     private var doneExecutionReceiptsPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Execution Receipts", systemImage: "doc.text")
-                .font(.subheadline.weight(.semibold))
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+            Text("Execution Receipts")
+                .font(SuisuiTypography.sectionTitle)
+                .accessibilityAddTraits(.isHeader)
             if let unavailableMessage = viewModel.executionReceiptHistorySnapshot.unavailableMessage {
                 Text(unavailableMessage)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if doneReceiptRows.isEmpty {
-                Text("No local execution receipts yet.")
-                    .font(.caption)
+                    .font(SuisuiTypography.metadata)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(doneReceiptRows) { row in
@@ -235,36 +189,42 @@ struct DoneWorkflowView: View {
                 }
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
+        .soloCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("done-execution-receipts")
     }
 
-    private var historyContent: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Recent Completed", systemImage: "clock.arrow.circlepath")
-                .font(.headline)
-            if filteredRecentTasks.isEmpty {
-                ContentUnavailableView(
-                    "No completed tasks yet",
-                    systemImage: "checkmark.circle",
-                    description: Text("Tasks appear here after they are completed.")
-                )
-            } else {
-                ForEach(historyGroups, id: \.section) { group in
+    @ViewBuilder private var historyContent: some View {
+        if filteredRecentTasks.isEmpty, !analytics.recentTasks.isEmpty {
+            ContentUnavailableView(
+                "Nothing completed in this period",
+                systemImage: "line.3.horizontal.decrease.circle",
+                description: Text("Choose All to see earlier work.")
+            )
+            .soloCard()
+        } else if filteredRecentTasks.isEmpty {
+            ContentUnavailableView(
+                "No completed tasks yet",
+                systemImage: "checkmark.circle",
+                description: Text("Tasks appear here after they are completed.")
+            )
+            .soloCard()
+        } else {
+            ForEach(historyGroups, id: \.section) { group in
+                VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
                     Text(historySectionTitle(group.section))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .font(SuisuiTypography.sectionTitle)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(group.tasks) { task in
                         DoneTaskHistoryRow(task: task, viewModel: viewModel)
+                        if task.id != group.tasks.last?.id {
+                            Divider()
+                        }
                     }
                 }
+                .soloCard()
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func matchesHistoryFilter(
@@ -304,7 +264,7 @@ struct ExecutionUsageMeterSummaryView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
             if let unavailableMessage = snapshot.unavailableMessage {
                 ContentUnavailableView(
                     "Execution usage meter is unavailable",
@@ -312,17 +272,12 @@ struct ExecutionUsageMeterSummaryView: View {
                     description: Text(unavailableMessage)
                 )
             } else {
-                Text(snapshot.scopeLabel)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("ai-usage-meter-scope")
-
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: 10)], spacing: 10) {
-                    usageMetric("Total Tokens", snapshot.summary.totalTokenLabel, "number")
-                    usageMetric("Tracked Runs", snapshot.summary.receiptCountLabel, "checklist")
-                    usageMetric("Cost", snapshot.summary.costLabel, "creditcard")
-                }
+                Text("AI Usage Meter")
+                    .font(SuisuiTypography.sectionTitle)
+                    .accessibilityAddTraits(.isHeader)
+                DoneStatRow(title: "Total Tokens", value: snapshot.summary.totalTokenLabel)
+                DoneStatRow(title: "AI Runs", value: snapshot.summary.receiptCountLabel)
+                DoneStatRow(title: "Cost", value: snapshot.summary.costLabel)
 
                 if let latestDay = snapshot.dailyRows.first {
                     ExecutionUsageMeterBucketRowView(title: "Latest Day", row: latestDay)
@@ -336,7 +291,7 @@ struct ExecutionUsageMeterSummaryView: View {
                 if !usageThresholdRows.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Usage Threshold Status")
-                            .font(.caption.weight(.semibold))
+                            .font(.body.weight(.semibold))
                             .foregroundStyle(.secondary)
                         ForEach(usageThresholdRows) { row in
                             ManagedAIUsageThresholdRowView(row: row)
@@ -344,36 +299,18 @@ struct ExecutionUsageMeterSummaryView: View {
                     }
                     .accessibilityIdentifier("ai-usage-threshold-status")
                 }
+                Text(snapshot.scopeLabel)
+                    .font(SuisuiTypography.metadata)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("ai-usage-meter-scope")
             }
         }
+        .soloCard()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("AI Usage Meter")
         .accessibilityValue(snapshot.accessibilityValue)
         .accessibilityHint("Shows receipt-derived token and cost usage without raw prompts, receipt identifiers, or provider secrets.")
-    }
-
-    private func usageMetric(_ title: LocalizedStringKey, _ value: String, _ systemImage: String) -> some View {
-        Label {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Text(value)
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        } icon: {
-            Image(systemName: systemImage)
-                .foregroundStyle(.secondary)
-        }
-        .padding(8)
-        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(title)
-        .accessibilityValue(value)
     }
 }
 
@@ -381,21 +318,17 @@ private struct ManagedAIUsageThresholdRowView: View {
     let row: ManagedAIUsageThresholdRow
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(row.title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 8)
-            Text(row.usedLabel)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-            Text(row.capLabel)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-            Label(row.statusLabel, systemImage: statusSystemImage)
-                .font(SuisuiTypography.compactLabel.monospacedDigit())
-                .foregroundStyle(row.status == .exceeded ? SuisuiTone.danger.color : SuisuiTone.positive.color)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: SuisuiSpacing.sm) {
+                Text(row.title)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: SuisuiSpacing.sm)
+                Label(row.statusLabel, systemImage: statusSystemImage)
+                    .foregroundStyle(row.status == .exceeded ? SuisuiTone.danger.color : SuisuiTone.positive.color)
+            }
+            Text(verbatim: "\(row.usedLabel) / \(row.capLabel)")
         }
+        .font(SuisuiTypography.metadata.monospacedDigit())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.title)
         .accessibilityValue(row.accessibilityValue)
@@ -412,22 +345,19 @@ private struct ExecutionUsageMeterBucketRowView: View {
     let row: ExecutionUsageMeterBucketRow
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(title)
-                .font(.caption.weight(.semibold))
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: SuisuiSpacing.sm) {
+                Text(title)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: SuisuiSpacing.sm)
+                Text(row.title)
+                    .lineLimit(1)
+            }
+            Text(verbatim: "\(row.summary.totalTokenLabel) · \(row.summary.costLabel)")
                 .foregroundStyle(.secondary)
-            Text(row.title)
-                .font(.caption.weight(.medium))
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Text(row.summary.totalTokenLabel)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-            Text(row.summary.costLabel)
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(2)
         }
+        .font(SuisuiTypography.metadata.monospacedDigit())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(row.accessibilityValue)
@@ -453,31 +383,22 @@ struct ExecutionReceiptHistoryFileDocument: FileDocument {
     }
 }
 
-private struct DoneStatTile: View {
+private struct DoneStatRow: View {
     let title: LocalizedStringKey
-    var accessibilityTitle: LocalizedStringKey? = nil
     let value: String
-    let systemImage: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(title, systemImage: systemImage)
-                .font(.caption2.weight(.semibold))
+        HStack(alignment: .firstTextBaseline, spacing: SuisuiSpacing.sm) {
+            Text(title)
+                .font(SuisuiTypography.metadata)
                 .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .minimumScaleFactor(0.85)
-                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: SuisuiSpacing.sm)
             Text(value)
-                .font(.title3.weight(.semibold))
+                .font(SuisuiTypography.cardTitle)
                 .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
         }
-        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 64, maxHeight: .infinity, alignment: .leading)
-        .padding(10)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityTitle ?? title)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
         .accessibilityValue(value)
     }
 }
@@ -491,12 +412,12 @@ private struct DoneWeeklyTrendChartView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Monthly Trend", systemImage: "chart.bar")
-                .font(.headline)
+            Text("Monthly Trend")
+                .font(.body.weight(.semibold))
 
             if buckets.isEmpty {
                 Text("Not enough data yet.")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 100, alignment: .center)
             } else {
@@ -504,7 +425,7 @@ private struct DoneWeeklyTrendChartView: View {
                     ForEach(buckets, id: \.weekLabel) { bucket in
                         VStack(spacing: 6) {
                             Text("\(bucket.completedCount)")
-                                .font(.caption2.weight(.semibold).monospacedDigit())
+                                .font(.callout.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(.secondary)
                             RoundedRectangle(cornerRadius: SuisuiRadius.control)
                                 .fill(SuisuiBrand.soloBlue)
@@ -514,20 +435,18 @@ private struct DoneWeeklyTrendChartView: View {
                                     maxHeight: max(8, CGFloat(bucket.completedCount) / CGFloat(maxCount) * 80)
                                 )
                             Text(bucket.weekLabel)
-                                .font(.caption2)
+                                .font(.callout)
                                 .foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel(bucket.weekLabel)
-                        .accessibilityValue("\(bucket.completedCount) tasks")
+                        .accessibilityValue(localizedTaskCount(bucket.completedCount))
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 120, alignment: .bottom)
             }
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("done-weekly-trend")
     }
@@ -535,8 +454,9 @@ private struct DoneWeeklyTrendChartView: View {
 
 private struct DoneCompletionHeatmapView: View {
     let buckets: [DoneAnalyticsDayBucket]
+    private static let cellSize: CGFloat = 26
     private let columns = [
-        GridItem(.adaptive(minimum: 18, maximum: 18), spacing: 4)
+        GridItem(.adaptive(minimum: Self.cellSize, maximum: Self.cellSize), spacing: 6)
     ]
 
     private var maxCompletedCount: Int {
@@ -544,60 +464,34 @@ private struct DoneCompletionHeatmapView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Label("Completion Heatmap", systemImage: "square.grid.3x3")
-                    .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 8)
-                Text("Last 28 days")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
+        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
+            Text("Last 28 days")
+                .font(SuisuiTypography.sectionTitle)
+                .accessibilityAddTraits(.isHeader)
 
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 4) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
                 ForEach(buckets, id: \.dayKey) { bucket in
-                    RoundedRectangle(cornerRadius: SuisuiRadius.control)
-                        .fill(heatmapColor(for: bucket.completedCount))
-                        .frame(width: 18, height: 18)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: SuisuiRadius.control)
-                                .stroke(Color.secondary.opacity(0.18), lineWidth: 0.5)
-                        )
-                        .overlay {
-                            if bucket.completedCount > 0 {
-                                Circle()
-                                    .fill(SuisuiTone.neutral.color.opacity(0.72))
-                                    .frame(
-                                        width: heatmapMarkerDiameter(for: bucket.completedCount),
-                                        height: heatmapMarkerDiameter(for: bucket.completedCount)
-                                    )
-                            }
-                        }
+                    heatmapCell(count: bucket.completedCount)
+                        .accessibilityElement()
                         .accessibilityIdentifier("done-heatmap-day-\(bucket.dayKey)")
                         .accessibilityLabel(String(format: String(localized: "Completed tasks on %@"), bucket.dayKey))
-                        .accessibilityValue(String(format: String(localized: "%d tasks"), bucket.completedCount))
+                        .accessibilityValue(localizedTaskCount(bucket.completedCount))
                 }
             }
 
             HStack(spacing: 6) {
                 Text("Fewer completions")
-                heatmapLegendCell(count: 0)
-                heatmapLegendCell(count: max(maxCompletedCount / 2, 1))
-                heatmapLegendCell(count: maxCompletedCount)
+                heatmapCell(count: 0)
+                heatmapCell(count: max(maxCompletedCount / 2, 1))
+                heatmapCell(count: maxCompletedCount)
                 Text("More completions")
             }
-            .font(.caption2)
+            .font(SuisuiTypography.compactLabel)
             .foregroundStyle(.secondary)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("done-heatmap-legend")
-
-            Text("Heatmap intensity is based on local completion history only.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
+        .soloCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("done-completion-heatmap")
     }
@@ -618,21 +512,21 @@ private struct DoneCompletionHeatmapView: View {
         return 3 + CGFloat(normalized * 6)
     }
 
-    private func heatmapLegendCell(count: Int) -> some View {
-        RoundedRectangle(cornerRadius: SuisuiRadius.control)
+    /// The dot grows with the count, so the amount never depends on colour alone.
+    private func heatmapCell(count: Int) -> some View {
+        RoundedRectangle(cornerRadius: SuisuiSpacing.sm, style: .continuous)
             .fill(heatmapColor(for: count))
-            .frame(width: 18, height: 18)
+            .frame(width: Self.cellSize, height: Self.cellSize)
             .overlay {
                 if count > 0 {
                     Circle()
-                        .fill(SuisuiTone.neutral.color.opacity(0.72))
+                        .foregroundStyle(.primary.opacity(0.55))
                         .frame(
                             width: heatmapMarkerDiameter(for: count),
                             height: heatmapMarkerDiameter(for: count)
                         )
                 }
             }
-            .accessibilityHidden(true)
     }
 }
 
@@ -753,21 +647,17 @@ private struct DoneInsightTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label(title, systemImage: systemImage)
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.callout.weight(.semibold))
-                .lineLimit(2)
+                .font(.body.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
             Text(detail)
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
-                .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
-        .padding(10)
-        .background(SuisuiSurface.groupedContent, in: RoundedRectangle(cornerRadius: SuisuiRadius.card))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -781,17 +671,16 @@ private struct DoneTaskHistoryRow: View {
                 .foregroundStyle(task.status == .done ? SuisuiTone.positive.color : .secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(task.title)
-                    .font(.callout.weight(.medium))
-                    .lineLimit(1)
+                    .font(SuisuiTypography.body.weight(.medium))
+                    .lineLimit(2)
                 Text(doneMetadata)
-                    .font(.caption)
+                    .font(SuisuiTypography.metadata)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                DoneTaskHistoryActions(task: task, viewModel: viewModel)
-                    .padding(.top, 2)
+                    .lineLimit(2)
             }
+            Spacer(minLength: 8)
+            DoneTaskHistoryActions(task: task, viewModel: viewModel)
         }
-        .padding(.vertical, 6)
     }
 
     private var doneMetadata: String {
@@ -819,87 +708,83 @@ private struct DoneTaskHistoryActions: View {
     @ObservedObject var viewModel: ProjectBoardViewModel
 
     var body: some View {
-        HStack(spacing: 8) {
+        Menu {
             Button {
                 viewModel.enqueueDoneFollowUpDraft(for: task.id)
             } label: {
                 Label("Follow Up", systemImage: "plus.bubble")
             }
-            .buttonStyle(.borderless)
             .accessibilityIdentifier("done-follow-up-task-\(task.id)")
-            .accessibilityHint("Creates an Assistant Queue approval item; no tasks are created until approval.")
+            .accessibilityHint("Creates a Pending Actions item; no tasks are created until approval.")
 
             if task.status == .done {
                 Button {
                     viewModel.reopenCompletedTask(id: task.id)
                 } label: {
-                    Label("Reopen", systemImage: "arrow.uturn.backward")
+                    Label("Put Back on the List", systemImage: "arrow.uturn.backward")
                 }
-                .buttonStyle(.borderless)
                 .accessibilityIdentifier("done-reopen-task-\(task.id)")
             }
+        } label: {
+            Label("More", systemImage: "ellipsis")
         }
-        .font(.caption)
-        .accessibilityElement(children: .contain)
+        .menuIndicator(.hidden)
+        .buttonStyle(.suisuiSecondary)
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityLabel(localizedDisplay("Actions for %@", task.title))
         .accessibilityIdentifier("done-history-row-actions-\(task.id)")
     }
 }
 
 struct ExecutionReceiptHistoryRowView: View {
     let row: ExecutionReceiptHistoryRow
+    /// The tool name, usage, sources and digest matter when auditing a run, so
+    /// only Automation Activity prints them, and only when asked. Elsewhere a row says what happened.
+    var showsAuditDetail = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Label {
-                    Text(row.statusLabel)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                } icon: {
-                    Image(systemName: statusSystemImage)
-                }
-                .font(.caption.weight(.semibold))
+        HStack(alignment: .firstTextBaseline, spacing: SuisuiSpacing.sm) {
+            Image(systemName: statusSystemImage)
                 .foregroundStyle(statusTint)
-                .fixedSize(horizontal: true, vertical: false)
-                Text(row.toolLabel)
-                    .font(.caption.weight(.medium))
+            VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
+                Text(row.outcomeSummary)
+                    .font(SuisuiTypography.body.weight(.medium))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: "\(row.statusLabel) · \(occurredAtLabel)")
+                    .font(SuisuiTypography.metadata.monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                Spacer(minLength: 4)
-                Text(row.occurredAtLabel)
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if showsAuditDetail {
+                    Text(verbatim: [row.toolLabel, row.usageLabel, row.referenceSummary, row.sourceSummary]
+                        .joined(separator: " · "))
+                        .font(SuisuiTypography.metadata)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(row.receiptIDLabel)
+                        .font(SuisuiTypography.metadata.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
-
-            Text(row.outcomeSummary)
-                .font(.caption)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 8) {
-                Text(row.usageLabel)
-                Text(row.referenceSummary)
-                Text(row.sourceSummary)
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .lineLimit(2)
-
-            Text(row.receiptIDLabel)
-                .font(.caption2.monospaced())
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 6)
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("execution-receipt-row-\(row.id)")
         .onAppear { AppRuntimeFactory.recordPublicAlphaResultDisplayed(receiptID: row.id) }
         .accessibilityLabel("Execution receipt")
         .accessibilityValue(row.accessibilityValue)
         .accessibilityHint("Shows the redacted outcome, usage state, references, sources, and receipt identifier for approved AI work.")
+    }
+
+    private var occurredAtLabel: String {
+        SuisuiTimestampDisplay.absolute(
+            row.occurredAt,
+            includesTime: true,
+            calendar: VisualEvidenceRuntimeContext.runtimeCalendar(),
+            locale: localizedDisplayLocale()
+        )
     }
 
     private var statusSystemImage: String {

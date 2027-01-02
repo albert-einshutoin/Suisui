@@ -4,19 +4,19 @@ import SwiftUI
 
 private struct InspectorCloseHeader: View {
     let title: LocalizedStringKey
-    let systemImage: String
     let closeTitle: LocalizedStringKey
     let closeHelp: String
     let closeAccessibilityIdentifier: String
     let onClose: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            Label(title, systemImage: systemImage)
-                .font(.headline)
+        HStack(spacing: SuisuiSpacing.md) {
+            Text(title)
+                .font(SuisuiTypography.sectionTitle)
                 .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
 
-            Spacer(minLength: 12)
+            Spacer(minLength: SuisuiSpacing.sm)
 
             InspectorCloseButton(
                 closeTitle: closeTitle,
@@ -25,8 +25,11 @@ private struct InspectorCloseHeader: View {
                 onClose: onClose
             )
         }
+        .padding(.horizontal, SuisuiSpacing.lg)
+        .padding(.vertical, SuisuiSpacing.md)
     }
 }
+
 private struct InspectorCloseButton: View {
     let closeTitle: LocalizedStringKey
     let closeHelp: String
@@ -35,15 +38,29 @@ private struct InspectorCloseButton: View {
 
     var body: some View {
         Button(action: onClose) {
-            Label(closeTitle, systemImage: "xmark")
-                .labelStyle(.iconOnly)
+            Label("Close", systemImage: "xmark")
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.suisuiSecondary)
         .controlSize(.small)
         .keyboardShortcut(.escape, modifiers: [])
         .help(closeHelp)
         .accessibilityLabel(closeTitle)
         .accessibilityIdentifier(accessibilityIdentifier)
+    }
+}
+
+/// The save button stays at the bottom edge of the panel so an edit made in a
+/// long form is never separated from the control that keeps it.
+private struct InspectorSaveBar<SaveButton: View>: View {
+    @ViewBuilder let saveButton: SaveButton
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 0)
+            saveButton
+        }
+        .padding(.horizontal, SuisuiSpacing.lg)
+        .padding(.vertical, SuisuiSpacing.md)
     }
 }
 
@@ -58,6 +75,7 @@ struct ProjectInspectorView: View {
     @State private var workspacePathInput: String
     @State private var isConfirmingArchive = false
     @State private var isConfirmingDelete = false
+    @State private var showsDeveloperTools: Bool
 
     init(
         project: ProjectBoardProject,
@@ -73,111 +91,87 @@ struct ProjectInspectorView: View {
         self.onClose = onClose
         _title = State(initialValue: project.title)
         _workspacePathInput = State(initialValue: project.workspacePath ?? "")
+        // Folder and pull request tools stay folded for everyone who has not
+        // connected a folder; a project already using them opens on them.
+        _showsDeveloperTools = State(
+            initialValue: project.hasWorkspaceDirectory || developmentTaskID != nil
+        )
     }
 
     var body: some View {
-        Form {
-            Section {
-                InspectorCloseHeader(
-                    title: "Project Details",
-                    systemImage: "folder",
-                    closeTitle: "Close Project Details",
-                    closeHelp: String(localized: "Close Project Details"),
-                    closeAccessibilityIdentifier: "project-inspector-close",
-                    onClose: onClose
-                )
-            }
+        VStack(spacing: 0) {
+            InspectorCloseHeader(
+                title: "Project Details",
+                closeTitle: "Close Project Details",
+                closeHelp: String(localized: "Close Project Details"),
+                closeAccessibilityIdentifier: "project-inspector-close",
+                onClose: onClose
+            )
 
-            Section("Summary") {
-                ProjectInspectorMetadataSummary(project: project)
-            }
+            projectForm
 
-            Section("Project AI Activity") {
-                ExecutionReceiptHistoryInspectorSection(
-                    snapshot: viewModel.executionReceiptHistorySnapshot(forProjectID: project.id),
-                    emptyTitle: "No AI activity for this project yet",
-                    emptyDescription: "AI activity appears here after approved AI work references this project.",
-                    accessibilityIdentifier: "project-execution-receipts"
-                )
-            }
-
-            Section("Edit") {
-                TextField("Title", text: $title)
-                    .accessibilityIdentifier("project-inspector-title")
-                LabeledContent("Status", value: project.status.capitalized)
-                LabeledContent("Tasks", value: project.subtitle)
-                LabeledContent("Artifacts", value: "\(project.artifacts.count)")
-            }
-
-            Section("Project Directory") {
-                LabeledContent("Current", value: project.workspaceDisplayName ?? "Not set")
-                    .accessibilityIdentifier("project-workspace-current")
-
-                LocalPathSelectionField(
-                    title: "Project directory path",
-                    text: $workspacePathInput,
-                    selectionKind: .directory,
-                    accessibilityIdentifier: "project-workspace-path-input",
-                    browseAccessibilityIdentifier: "project-workspace-choose",
-                    canCreateDirectories: true,
-                    onSelection: { applyProjectDirectory(url: $0) }
-                )
-                .disabled(project.isArchived)
-                if workspacePathInput.isEmpty == false && workspacePathInput.hasPrefix("/") == false {
-                    Label("Enter an absolute path beginning with /.", systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                        .accessibilityIdentifier("project-workspace-path-validation")
-                }
-
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        applyProjectDirectoryButton
-                        clearProjectDirectoryButton
-                    }
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        applyProjectDirectoryButton
-                        clearProjectDirectoryButton
-                    }
-                }
-            }
-
-            Section("Development Automation") {
-                ProjectDevelopmentAutomationPanel(
-                    project: project,
-                    viewModel: viewModel,
-                    developmentTaskID: developmentTaskID,
-                    onReviewDevelopmentAutomation: onReviewDevelopmentAutomation
-                )
-            }
-
-            Section("Save") {
+            InspectorSaveBar {
                 Button {
                     viewModel.updateSelectedProject(title: title)
                 } label: {
                     Label("Save Project", systemImage: "checkmark.circle")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.suisuiPrimary)
                 .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title == project.title)
                 .keyboardShortcut("s", modifiers: [.command])
                 .help("Saves edits to the selected project in the local Suisui database")
                 .accessibilityIdentifier("project-inspector-save")
                 .accessibilityHint("Saves edits to the selected project in the local Suisui database.")
             }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("project-inspector")
+        .accessibilityLabel("Project inspector for \(project.title)")
+        .accessibilityHint("Edit, save, archive, restore, or delete the selected project.")
+        .onAppear {
+            refreshFields(from: project)
+        }
+        .onChange(of: project) { _, newProject in
+            refreshFields(from: newProject)
+        }
+    }
 
-            Section("Suggestion") {
-                ProjectInspectorSuggestionSection(project: project, viewModel: viewModel)
+    private var projectForm: some View {
+        Form {
+            Section {
+                TextField("Title", text: $title)
+                    .accessibilityIdentifier("project-inspector-title")
+                LabeledContent("Status", value: statusText)
+                LabeledContent("Tasks", value: localizedProjectTaskCounts(project))
+                if !project.artifacts.isEmpty {
+                    LabeledContent("Artifacts", value: "\(project.artifacts.count)")
+                }
             }
 
-            Section("Actions") {
+            if let suggestion = ProjectInspectorSuggestion(project: project) {
+                Section("Suggestion") {
+                    ProjectInspectorSuggestionSection(
+                        project: project,
+                        suggestion: suggestion,
+                        viewModel: viewModel
+                    )
+                }
+            }
+
+            Section {
+                if let hint = completionHint {
+                    Text(hint)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 if project.isArchived {
                     Button {
                         viewModel.restoreSelectedProject()
                     } label: {
                         Label("Restore Project", systemImage: "arrow.uturn.backward")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.suisuiSecondary)
                     .help("Restores the selected project to active views in the local Suisui database")
                     .accessibilityIdentifier("project-inspector-restore")
                     .accessibilityHint("Restores the selected project to active views in the local Suisui database.")
@@ -187,6 +181,7 @@ struct ProjectInspectorView: View {
                     } label: {
                         Label("Complete Project", systemImage: "checkmark.seal")
                     }
+                    .buttonStyle(.suisuiSecondary)
                     .disabled(project.isCompleted)
                     .help("Completes the selected project in the local Suisui database")
                     .accessibilityIdentifier("project-inspector-complete")
@@ -194,7 +189,16 @@ struct ProjectInspectorView: View {
                 }
             }
 
-            Section("Danger Zone") {
+            if receiptSnapshot.hasVisibleContent {
+                Section("Project AI Activity") {
+                    ExecutionReceiptHistoryInspectorSection(
+                        snapshot: receiptSnapshot,
+                        accessibilityIdentifier: "project-execution-receipts"
+                    )
+                }
+            }
+
+            Section {
                 if isConfirmingArchive {
                     InspectorDestructiveConfirmation(
                         title: "Archive this project?",
@@ -212,6 +216,7 @@ struct ProjectInspectorView: View {
                     } label: {
                         Label("Archive Project", systemImage: "archivebox")
                     }
+                    .buttonStyle(.suisuiSecondary)
                     .help("Archives the selected project after confirmation")
                     .accessibilityIdentifier("project-inspector-archive")
                     .accessibilityHint("Archives the selected project after confirmation.")
@@ -234,24 +239,97 @@ struct ProjectInspectorView: View {
                     } label: {
                         Label("Delete Project", systemImage: "trash")
                     }
+                    .buttonStyle(.suisuiSecondary)
                     .keyboardShortcut(.delete, modifiers: [.command])
                     .help("Deletes the selected project after confirmation")
                     .accessibilityIdentifier("project-inspector-delete")
                     .accessibilityHint("Deletes the selected project after confirmation.")
                 }
             }
+
+            Section {
+                Button {
+                    showsDeveloperTools.toggle()
+                } label: {
+                    Label(
+                        showsDeveloperTools ? "Hide Developer Tools" : "Show Developer Tools",
+                        systemImage: showsDeveloperTools ? "chevron.down" : "chevron.right"
+                    )
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("project-inspector-developer-toggle")
+                .accessibilityHint("Connects a project folder and prepares branches, commits, and pull requests for review.")
+            }
+
+            if showsDeveloperTools {
+                Section("Project Directory") {
+                    LabeledContent("Current", value: project.workspaceDisplayName ?? localizedDisplay("Not set"))
+                        .accessibilityIdentifier("project-workspace-current")
+
+                    LocalPathSelectionField(
+                        title: "Project directory path",
+                        text: $workspacePathInput,
+                        selectionKind: .directory,
+                        accessibilityIdentifier: "project-workspace-path-input",
+                        browseAccessibilityIdentifier: "project-workspace-choose",
+                        canCreateDirectories: true,
+                        onSelection: { applyProjectDirectory(url: $0) }
+                    )
+                    .disabled(project.isArchived)
+                    if workspacePathInput.isEmpty == false && workspacePathInput.hasPrefix("/") == false {
+                        Label("Enter an absolute path beginning with /.", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(SuisuiTone.attention.color)
+                            .accessibilityIdentifier("project-workspace-path-validation")
+                    }
+
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: SuisuiSpacing.sm) {
+                            applyProjectDirectoryButton
+                            clearProjectDirectoryButton
+                        }
+
+                        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                            applyProjectDirectoryButton
+                            clearProjectDirectoryButton
+                        }
+                    }
+                }
+
+                Section("Development Automation") {
+                    ProjectDevelopmentAutomationPanel(
+                        project: project,
+                        viewModel: viewModel,
+                        developmentTaskID: developmentTaskID,
+                        onReviewDevelopmentAutomation: onReviewDevelopmentAutomation
+                    )
+                }
+            }
         }
         .formStyle(.grouped)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("project-inspector")
-        .accessibilityLabel("Project inspector for \(project.title)")
-        .accessibilityHint("Edit, save, archive, restore, or delete the selected project.")
-        .onAppear {
-            refreshFields(from: project)
+    }
+
+    private var receiptSnapshot: ExecutionReceiptHistorySnapshot {
+        viewModel.executionReceiptHistorySnapshot(forProjectID: project.id)
+    }
+
+    private var statusText: String {
+        if project.isArchived {
+            return localizedDisplay("Archived")
         }
-        .onChange(of: project) { _, newProject in
-            refreshFields(from: newProject)
+        return localizedDisplay(project.isCompleted ? "Completed" : "Active")
+    }
+
+    /// Explains the button below it instead of offering the same action twice.
+    private var completionHint: String? {
+        if project.isArchived {
+            return localizedDisplay("Restore this project before editing tasks or including it in active summaries.")
         }
+        guard !project.isCompleted,
+              !project.tasks.isEmpty,
+              project.tasks.allSatisfy({ $0.status == .done }) else {
+            return nil
+        }
+        return localizedDisplay("All tasks are done. Complete the project to keep active views focused.")
     }
 
     private func refreshFields(from project: ProjectBoardProject) {
@@ -266,6 +344,7 @@ struct ProjectInspectorView: View {
         } label: {
             Label("Apply Path", systemImage: "checkmark.circle")
         }
+        .buttonStyle(.suisuiSecondary)
         .disabled(
             project.isArchived
                 || workspacePathInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -284,6 +363,7 @@ struct ProjectInspectorView: View {
         } label: {
             Label("Clear Directory", systemImage: "xmark.circle")
         }
+        .buttonStyle(.suisuiSecondary)
         .disabled(project.isArchived || !project.hasWorkspaceDirectory)
         .help("Clear this project's local directory permission")
         .accessibilityIdentifier("project-workspace-clear")
@@ -388,18 +468,17 @@ private struct ProjectDevelopmentAutomationPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.lg) {
             Label(
                 LocalizedStringKey(readiness.statusLabel),
                 systemImage: readiness.isReady ? "checkmark.seal" : "exclamationmark.triangle"
             )
                 .font(.headline)
-                .foregroundStyle(readiness.isReady ? .green : .orange)
+                .foregroundStyle(readiness.isReady ? SuisuiTone.positive.color : SuisuiTone.attention.color)
                 .accessibilityIdentifier("project-development-automation-status")
 
             if let blockingReason = readiness.blockingReason {
                 Text(LocalizedStringKey(blockingReason))
-                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -415,181 +494,309 @@ private struct ProjectDevelopmentAutomationPanel: View {
                     .accessibilityIdentifier("project-development-automation-branch-preview")
             }
 
-            LabeledContent("Prepare Tool", value: readiness.toolName)
-                .font(.caption)
-                .textSelection(.enabled)
+            VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                Text("Pull request progress")
+                    .font(.headline)
 
-            Button {
-                guard let plan = viewModel.prepareDevelopmentAutomationReview(for: project, task: developmentTask) else {
-                    return
-                }
-                onReviewDevelopmentAutomation(plan)
-            } label: {
-                Label("Review branch automation", systemImage: "doc.text.magnifyingglass")
-            }
-            .disabled(!readiness.isReady)
-            .help("Opens an approval-gated review for preparing a local development branch.")
-            .accessibilityIdentifier("project-development-automation-review")
-            .accessibilityHint("Opens an approval-gated review for preparing a local development branch.")
-
-            Button {
-                _ = viewModel.enqueueDevelopmentAutomationReview(for: project, task: developmentTask)
-            } label: {
-                Label("Queue branch automation", systemImage: "tray.and.arrow.down")
-            }
-            .disabled(!readiness.isReady)
-            .help("Adds the development branch preparation plan to Assistant Queue without creating a branch.")
-            .accessibilityIdentifier("project-development-automation-queue")
-            .accessibilityHint("Adds the development branch preparation plan to Assistant Queue for review and approval.")
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Repository edit review")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Picker("Repository edit operation", selection: $repositoryEditOperation) {
-                    ForEach(ProjectDevelopmentRepositoryEditOperation.allCases) { operation in
-                        Text(LocalizedStringKey(operation.title)).tag(operation)
+                if let nextApproval = developmentProgress.nextApproval {
+                    VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
+                        Label(LocalizedStringKey(nextApproval.title), systemImage: "arrow.right.circle")
+                            .font(.body)
+                            .foregroundStyle(SuisuiBrand.soloBlue)
+                        Text(LocalizedStringKey(nextApproval.detail))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("project-development-automation-next-approval")
+                    .accessibilityHint("Shows the next receipt-backed approval to prevent pull requests from being left unreviewed.")
                 }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("project-development-automation-edit-operation")
 
-                LocalPathSelectionField(
-                    title: "Repository file path",
-                    text: $repositoryEditRelativePath,
-                    selectionKind: .file,
-                    accessibilityIdentifier: "project-development-automation-edit-path",
-                    baseDirectoryURL: project.workspacePath.map { URL(fileURLWithPath: $0, isDirectory: true) },
-                    selectedPath: repositoryRelativePath(for:)
-                )
+                if let approvalPreview = developmentProgress.approvalPreview {
+                    VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
+                        Label(LocalizedStringKey(approvalPreview.title), systemImage: "doc.text.magnifyingglass")
+                            .font(.body)
+                            .foregroundStyle(SuisuiBrand.soloBlue)
 
-                TextField("Expected SHA for updates", text: $repositoryEditExpectedSHA256)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityIdentifier("project-development-automation-edit-expected-sha")
-
-                TextEditor(text: $repositoryEditContents)
-                    .font(.caption)
-                    .frame(minHeight: 96)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6)
-                            .stroke(.quaternary)
-                    )
-                    .accessibilityLabel("Repository file contents")
-                    .accessibilityIdentifier("project-development-automation-edit-contents")
-
-                if let repositoryEditPreview {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label(LocalizedStringKey(repositoryEditPreview.title), systemImage: "doc.text.magnifyingglass")
-                            .font(.caption)
-                            .foregroundStyle(Color.accentColor)
-
-                        ForEach(repositoryEditPreview.rows) { row in
+                        ForEach(approvalPreview.rows) { row in
                             LabeledContent(LocalizedStringKey(row.label), value: row.value)
-                                .font(.caption2)
+                                .font(.callout)
                                 .textSelection(.enabled)
-                                .accessibilityIdentifier("project-development-automation-edit-preview-row-\(row.id)")
+                                .accessibilityIdentifier("project-development-automation-approval-preview-row-\(row.id)")
                         }
                     }
                     .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("project-development-automation-edit-preview")
-                    .accessibilityHint("Shows the reviewed repository operation, path, branch, replacement summary, and content digest before queueing approval.")
+                    .accessibilityIdentifier("project-development-automation-approval-preview")
+                    .accessibilityHint("Shows the receipt-backed branch, commit, and pull request evidence for the next development approval.")
                 }
 
-                Button {
-                    _ = viewModel.enqueueDevelopmentRepositoryEditReview(
-                        for: project,
-                        task: developmentTask,
-                        operation: repositoryEditOperation,
-                        relativePath: repositoryEditRelativePath,
-                        contents: repositoryEditContents,
-                        expectedSHA256: repositoryEditExpectedSHA256
-                    )
-                } label: {
-                    Label("Queue repository edit review", systemImage: "doc.badge.gearshape")
+                if let queueHandoff = developmentProgress.queueHandoff {
+                    VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
+                        Label("Assistant Queue handoff", systemImage: "tray.full")
+                            .font(.body)
+                            .foregroundStyle(SuisuiBrand.soloBlue)
+
+                        Text(verbatim: "\(queueHandoff.stateLabel) - \(queueHandoff.title)")
+                            .font(.callout)
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Text(verbatim: queueHandoff.reviewReason)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        if let latestReceiptStatusLabel = queueHandoff.latestReceiptStatusLabel {
+                            Text(verbatim: "\(String(localized: "Latest receipt")): \(latestReceiptStatusLabel)")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        Text(queueHandoffStatusText(for: queueHandoff))
+                            .font(.callout)
+                            .foregroundStyle(queueHandoff.canRun ? SuisuiTone.positive.color : .secondary)
+
+                        ForEach(Array(queueHandoff.capabilityLabels.enumerated()), id: \.offset) { index, capability in
+                            Text(verbatim: localizedCapabilityLabel(capability))
+                                .help(capability)
+                                .font(.callout)
+                                .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("project-development-automation-queue-handoff-capability-\(index)")
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("project-development-automation-queue-handoff")
+                    .accessibilityHint("Shows the matching Assistant Queue item for the current development automation approval.")
                 }
-                .disabled(!canQueueRepositoryEditReview)
-                .help("Queues a scoped create or update file review after branch preparation evidence exists.")
-                .accessibilityIdentifier("project-development-automation-edit-queue")
-                .accessibilityHint("Adds the reviewed repository edit to Assistant Queue before verification.")
-            }
 
-            Button {
-                _ = viewModel.enqueueDevelopmentVerificationReview(for: project, task: developmentTask)
-            } label: {
-                Label("Queue verification review", systemImage: "checkmark.shield")
-            }
-            .disabled(!developmentProgress.canQueueVerificationReview)
-            .help("Queues an approved local verification command after branch preparation evidence exists.")
-            .accessibilityIdentifier("project-development-automation-verification-queue")
-            .accessibilityHint("Adds a local verification command to Assistant Queue before commit or push.")
+                ForEach(developmentProgress.stages) { stage in
+                    HStack(alignment: .top, spacing: SuisuiSpacing.sm) {
+                        Image(systemName: progressStageIcon(for: stage.status))
+                            .foregroundStyle(progressStageColor(for: stage.status))
+                            .frame(width: 16)
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Commit review")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                TextField("Commit file paths", text: $commitRelativePaths)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityIdentifier("project-development-automation-commit-paths")
-
-                TextField("Commit message", text: $commitMessage)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityIdentifier("project-development-automation-commit-message")
-
-                Button {
-                    _ = viewModel.enqueueDevelopmentCommitReview(
-                        for: project,
-                        task: developmentTask,
-                        relativePathsText: commitRelativePaths,
-                        commitMessage: commitMessage
-                    )
-                } label: {
-                    Label("Queue commit review", systemImage: "tray.and.arrow.down")
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(LocalizedStringKey(stage.title))
+                                    .font(.body)
+                                Text(LocalizedStringKey(stage.status.label))
+                                    .font(.callout)
+                                    .foregroundStyle(progressStageColor(for: stage.status))
+                            }
+                            if let detail = stage.detail {
+                                Text(verbatim: detail)
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("project-development-automation-progress-stage-\(stage.id)")
                 }
-                .disabled(!canQueueCommitReview)
-                .help("Queues a local commit review after verification evidence exists.")
-                .accessibilityIdentifier("project-development-automation-commit-queue")
-                .accessibilityHint("Adds the reviewed file list and commit message to Assistant Queue before push.")
-            }
-            .onAppear {
-                syncCommitDraftIfNeeded()
-            }
-            .onChange(of: developmentTask?.id) { _, _ in
-                syncCommitDraftIfNeeded()
-            }
-            .onChange(of: readiness.branchNamePreview) { _, _ in
-                syncCommitDraftIfNeeded()
-            }
 
-            Button {
-                _ = viewModel.enqueueDevelopmentPushReview(for: project, task: developmentTask)
-            } label: {
-                Label("Queue branch push review", systemImage: "arrow.up.circle")
-            }
-            .disabled(!developmentProgress.canQueueBranchPushReview)
-            .help("Queues a branch push approval; execution rechecks the current branch, clean workspace, and GitHub origin before running.")
-            .accessibilityIdentifier("project-development-automation-push-queue")
-            .accessibilityHint("Adds only the branch push review to Assistant Queue; pull request creation still needs a separate approval.")
+                if let pullRequestURL = developmentProgress.pullRequestURL {
+                    LabeledContent("Pull Request", value: pullRequestURL)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("project-development-automation-progress-pr-url")
+                }
+                if let baseBranch = developmentProgress.baseBranch {
+                    LabeledContent("Base Branch", value: baseBranch)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("project-development-automation-progress-base")
+                }
+                if let latestCommitOID = developmentProgress.latestCommitOID {
+                    LabeledContent("Latest Commit", value: latestCommitOID)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("project-development-automation-progress-commit")
+                }
 
-            Button {
-                _ = viewModel.enqueueDevelopmentPullRequestCreationReview(
-                    for: project,
-                    task: developmentTask
-                )
-            } label: {
-                Label("Queue pull request creation review", systemImage: "arrow.up.right.square")
-            }
-            .disabled(!canQueuePullRequestCreationReview)
-            .help("Queues GitHub pull request creation with the reviewed draft base branch, title, and body.")
-            .accessibilityIdentifier("project-development-automation-pr-create-queue")
-            .accessibilityHint("Adds only the pull request creation review to Assistant Queue; review and merge still need separate approval.")
-
-            if let pullRequestDraft {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Pull request creation")
-                        .font(.caption)
+                if let blockingReason = developmentProgress.blockingReason {
+                    Text(LocalizedStringKey(blockingReason))
+                        .font(.callout)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("project-development-automation-progress-message")
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("project-development-automation-progress")
+
+            if hasMatchingReviewPlan {
+                Text(LocalizedStringKey("Review plan is ready. Approve and execute it before any local branch is created."))
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("project-development-automation-review-ready")
+            }
+
+            // Each step unlocks on the receipt of the one before it, so only
+            // the step that can run now is shown. When a step failed, nothing is
+            // runnable and preparing the branch again is the way back.
+            if !hasRunnableNextStep {
+                Button {
+                    guard let plan = viewModel.prepareDevelopmentAutomationReview(for: project, task: developmentTask) else {
+                        return
+                    }
+                    onReviewDevelopmentAutomation(plan)
+                } label: {
+                    Label("Review branch automation", systemImage: "doc.text.magnifyingglass")
+                }
+                .buttonStyle(.suisuiSecondary)
+                .disabled(!readiness.isReady)
+                .help("Opens an approval-gated review for preparing a local development branch.")
+                .accessibilityIdentifier("project-development-automation-review")
+                .accessibilityHint("Opens an approval-gated review for preparing a local development branch.")
+
+                Button {
+                    _ = viewModel.enqueueDevelopmentAutomationReview(for: project, task: developmentTask)
+                } label: {
+                    Label("Queue branch automation", systemImage: "tray.and.arrow.down")
+                }
+                .buttonStyle(.suisuiSecondary)
+                .disabled(!readiness.isReady)
+                .help("Adds the development branch preparation plan to Assistant Queue without creating a branch.")
+                .accessibilityIdentifier("project-development-automation-queue")
+                .accessibilityHint("Adds the development branch preparation plan to Assistant Queue for review and approval.")
+            }
+
+            if developmentProgress.canQueueRepositoryEditReview {
+                VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                    Text("Repository edit review")
+                        .font(.headline)
+
+                    Picker("Repository edit operation", selection: $repositoryEditOperation) {
+                        ForEach(ProjectDevelopmentRepositoryEditOperation.allCases) { operation in
+                            Text(LocalizedStringKey(operation.title)).tag(operation)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("project-development-automation-edit-operation")
+
+                    LocalPathSelectionField(
+                        title: "Repository file path",
+                        text: $repositoryEditRelativePath,
+                        selectionKind: .file,
+                        accessibilityIdentifier: "project-development-automation-edit-path",
+                        baseDirectoryURL: project.workspacePath.map { URL(fileURLWithPath: $0, isDirectory: true) },
+                        selectedPath: repositoryRelativePath(for:)
+                    )
+
+                    TextField("Expected SHA for updates", text: $repositoryEditExpectedSHA256)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("project-development-automation-edit-expected-sha")
+
+                    TextEditor(text: $repositoryEditContents)
+                        .font(.body)
+                        .frame(minHeight: 96)
+                        .scrollContentBackground(.hidden)
+                        .padding(SuisuiSpacing.sm)
+                        .background(SuisuiSurface.control, in: RoundedRectangle(cornerRadius: SuisuiRadius.control))
+                        .accessibilityLabel("Repository file contents")
+                        .accessibilityIdentifier("project-development-automation-edit-contents")
+
+                    if let repositoryEditPreview {
+                        VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
+                            Label(LocalizedStringKey(repositoryEditPreview.title), systemImage: "doc.text.magnifyingglass")
+                                .font(.body)
+                                .foregroundStyle(.secondary)
+
+                            ForEach(repositoryEditPreview.rows) { row in
+                                LabeledContent(LocalizedStringKey(row.label), value: row.value)
+                                    .font(.callout)
+                                    .textSelection(.enabled)
+                                    .accessibilityIdentifier("project-development-automation-edit-preview-row-\(row.id)")
+                            }
+                        }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("project-development-automation-edit-preview")
+                        .accessibilityHint("Shows the reviewed repository operation, path, branch, replacement summary, and content digest before queueing approval.")
+                    }
+
+                    Button {
+                        _ = viewModel.enqueueDevelopmentRepositoryEditReview(
+                            for: project,
+                            task: developmentTask,
+                            operation: repositoryEditOperation,
+                            relativePath: repositoryEditRelativePath,
+                            contents: repositoryEditContents,
+                            expectedSHA256: repositoryEditExpectedSHA256
+                        )
+                    } label: {
+                        Label("Queue repository edit review", systemImage: "doc.badge.gearshape")
+                    }
+                    .buttonStyle(.suisuiSecondary)
+                    .disabled(!canQueueRepositoryEditReview)
+                    .help("Queues a scoped create or update file review after branch preparation evidence exists.")
+                    .accessibilityIdentifier("project-development-automation-edit-queue")
+                    .accessibilityHint("Adds the reviewed repository edit to Assistant Queue before verification.")
+                }
+            }
+
+            if developmentProgress.canQueueVerificationReview {
+                Button {
+                    _ = viewModel.enqueueDevelopmentVerificationReview(for: project, task: developmentTask)
+                } label: {
+                    Label("Queue verification review", systemImage: "checkmark.shield")
+                }
+                .buttonStyle(.suisuiSecondary)
+                .disabled(!developmentProgress.canQueueVerificationReview)
+                .help("Queues an approved local verification command after branch preparation evidence exists.")
+                .accessibilityIdentifier("project-development-automation-verification-queue")
+                .accessibilityHint("Adds a local verification command to Assistant Queue before commit or push.")
+            }
+
+            if developmentProgress.canQueueCommitReview {
+                VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                    Text("Commit review")
+                        .font(.headline)
+
+                    TextField("Commit file paths", text: $commitRelativePaths)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("project-development-automation-commit-paths")
+
+                    TextField("Commit message", text: $commitMessage)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("project-development-automation-commit-message")
+
+                    Button {
+                        _ = viewModel.enqueueDevelopmentCommitReview(
+                            for: project,
+                            task: developmentTask,
+                            relativePathsText: commitRelativePaths,
+                            commitMessage: commitMessage
+                        )
+                    } label: {
+                        Label("Queue commit review", systemImage: "tray.and.arrow.down")
+                    }
+                    .buttonStyle(.suisuiSecondary)
+                    .disabled(!canQueueCommitReview)
+                    .help("Queues a local commit review after verification evidence exists.")
+                    .accessibilityIdentifier("project-development-automation-commit-queue")
+                    .accessibilityHint("Adds the reviewed file list and commit message to Assistant Queue before push.")
+                }
+            }
+
+            if developmentProgress.canQueueBranchPushReview {
+                Button {
+                    _ = viewModel.enqueueDevelopmentPushReview(for: project, task: developmentTask)
+                } label: {
+                    Label("Queue branch push review", systemImage: "arrow.up.circle")
+                }
+                .buttonStyle(.suisuiSecondary)
+                .disabled(!developmentProgress.canQueueBranchPushReview)
+                .help("Queues a branch push approval; execution rechecks the current branch, clean workspace, and GitHub origin before running.")
+                .accessibilityIdentifier("project-development-automation-push-queue")
+                .accessibilityHint("Adds only the branch push review to Assistant Queue; pull request creation still needs a separate approval.")
+            }
+
+            if developmentProgress.canQueuePullRequestCreationReview, pullRequestDraft != nil {
+                VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                    Text("Pull request creation")
+                        .font(.headline)
 
                     TextField("Base branch", text: $pullRequestBaseBranch)
                         .textFieldStyle(.roundedBorder)
@@ -600,12 +807,11 @@ private struct ProjectDevelopmentAutomationPanel: View {
                         .accessibilityIdentifier("project-development-automation-pr-title")
 
                     TextEditor(text: $pullRequestBody)
-                        .font(.caption)
+                        .font(.body)
                         .frame(minHeight: 96)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6)
-                                .stroke(.quaternary)
-                        )
+                        .scrollContentBackground(.hidden)
+                        .padding(SuisuiSpacing.sm)
+                        .background(SuisuiSurface.control, in: RoundedRectangle(cornerRadius: SuisuiRadius.control))
                         .accessibilityLabel("Pull request body")
                         .accessibilityIdentifier("project-development-automation-pr-body")
 
@@ -620,143 +826,15 @@ private struct ProjectDevelopmentAutomationPanel: View {
                     } label: {
                         Label("Queue pull request creation review", systemImage: "arrow.up.right.square")
                     }
+                    .buttonStyle(.suisuiSecondary)
                     .disabled(!canQueuePullRequestCreationReview)
                     .help("Queues GitHub pull request creation for approval after reviewing the base branch, title, and body.")
-                    .accessibilityIdentifier("project-development-automation-pr-create-detailed-queue")
+                    .accessibilityIdentifier("project-development-automation-pr-create-queue")
                     .accessibilityHint("Adds only the pull request creation review to Assistant Queue; review and merge still need separate approval.")
-                }
-                .onAppear {
-                    syncPullRequestDraftIfNeeded(pullRequestDraft)
-                }
-                .onChange(of: pullRequestDraft) { _, newValue in
-                    syncPullRequestDraftIfNeeded(newValue)
                 }
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Pull request progress")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                if let nextApproval = developmentProgress.nextApproval {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Label(LocalizedStringKey(nextApproval.title), systemImage: "arrow.right.circle")
-                            .font(.caption)
-                            .foregroundStyle(Color.accentColor)
-                        Text(LocalizedStringKey(nextApproval.detail))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("project-development-automation-next-approval")
-                    .accessibilityHint("Shows the next receipt-backed approval to prevent pull requests from being left unreviewed.")
-                }
-
-                if let approvalPreview = developmentProgress.approvalPreview {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label(LocalizedStringKey(approvalPreview.title), systemImage: "doc.text.magnifyingglass")
-                            .font(.caption)
-                            .foregroundStyle(Color.accentColor)
-
-                        ForEach(approvalPreview.rows) { row in
-                            LabeledContent(LocalizedStringKey(row.label), value: row.value)
-                                .font(.caption2)
-                                .textSelection(.enabled)
-                                .accessibilityIdentifier("project-development-automation-approval-preview-row-\(row.id)")
-                        }
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("project-development-automation-approval-preview")
-                    .accessibilityHint("Shows the receipt-backed branch, commit, and pull request evidence for the next development approval.")
-                }
-
-                if let queueHandoff = developmentProgress.queueHandoff {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label("Assistant Queue handoff", systemImage: "tray.full")
-                            .font(.caption)
-                            .foregroundStyle(Color.accentColor)
-
-                        Text(verbatim: "\(queueHandoff.stateLabel) - \(queueHandoff.title)")
-                            .font(.caption2)
-                            .foregroundStyle(.primary)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        Text(verbatim: queueHandoff.reviewReason)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        if let latestReceiptStatusLabel = queueHandoff.latestReceiptStatusLabel {
-                            Text(verbatim: "\(String(localized: "Latest receipt")): \(latestReceiptStatusLabel)")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-
-                        Text(queueHandoffStatusText(for: queueHandoff))
-                            .font(.caption2)
-                            .foregroundStyle(queueHandoff.canRun ? .green : .secondary)
-
-                        ForEach(Array(queueHandoff.capabilityLabels.enumerated()), id: \.offset) { index, capability in
-                            Text(verbatim: capability)
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityIdentifier("project-development-automation-queue-handoff-capability-\(index)")
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("project-development-automation-queue-handoff")
-                    .accessibilityHint("Shows the matching Assistant Queue item for the current development automation approval.")
-                }
-
-                ForEach(developmentProgress.stages) { stage in
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: progressStageIcon(for: stage.status))
-                            .foregroundStyle(progressStageColor(for: stage.status))
-                            .frame(width: 16)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text(LocalizedStringKey(stage.title))
-                                    .font(.caption)
-                                Text(LocalizedStringKey(stage.status.label))
-                                    .font(.caption2)
-                                    .foregroundStyle(progressStageColor(for: stage.status))
-                            }
-                            if let detail = stage.detail {
-                                Text(verbatim: detail)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("project-development-automation-progress-stage-\(stage.id)")
-                }
-
-                if let pullRequestURL = developmentProgress.pullRequestURL {
-                    LabeledContent("Pull Request", value: pullRequestURL)
-                        .font(.caption)
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("project-development-automation-progress-pr-url")
-                }
-                if let baseBranch = developmentProgress.baseBranch {
-                    LabeledContent("Base Branch", value: baseBranch)
-                        .font(.caption)
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("project-development-automation-progress-base")
-                }
-                if let latestCommitOID = developmentProgress.latestCommitOID {
-                    LabeledContent("Latest Commit", value: latestCommitOID)
-                        .font(.caption)
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("project-development-automation-progress-commit")
-                }
-
-                VStack(alignment: .leading, spacing: 8) {
+            if developmentProgress.canQueuePullRequestReviewGate {
                     Button {
                         _ = viewModel.enqueueDevelopmentPullRequestLifecycleReview(
                             for: project,
@@ -766,11 +844,14 @@ private struct ProjectDevelopmentAutomationPanel: View {
                     } label: {
                         Label("Queue pull request review gate", systemImage: "checkmark.shield")
                     }
-                    .disabled(!developmentProgress.canQueuePullRequestReviewGate)
+                    .buttonStyle(.suisuiSecondary)
+                .disabled(!developmentProgress.canQueuePullRequestReviewGate)
                     .help("Uses the pull request creation receipt to queue review, CI, unresolved thread, and mergeability checks.")
                     .accessibilityIdentifier("project-development-automation-pr-review-queue")
                     .accessibilityHint("Adds only the receipt-backed pull request review gate to Assistant Queue; merge still needs separate approval.")
+            }
 
+            if developmentProgress.canQueuePullRequestMergeGate {
                     Button {
                         _ = viewModel.enqueueDevelopmentPullRequestLifecycleReview(
                             for: project,
@@ -780,88 +861,95 @@ private struct ProjectDevelopmentAutomationPanel: View {
                     } label: {
                         Label("Queue pull request merge gate", systemImage: "arrow.triangle.merge")
                     }
-                    .disabled(!developmentProgress.canQueuePullRequestMergeGate)
+                    .buttonStyle(.suisuiSecondary)
+                .disabled(!developmentProgress.canQueuePullRequestMergeGate)
                     .help("Uses the review gate receipt to queue merge approval; execution rechecks the approved pull request before merging.")
                     .accessibilityIdentifier("project-development-automation-pr-merge-queue")
                     .accessibilityHint("Adds the receipt-backed merge gate to Assistant Queue after review evidence exists.")
-                }
-
-                if let blockingReason = developmentProgress.blockingReason {
-                    Text(LocalizedStringKey(blockingReason))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("project-development-automation-progress-message")
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("project-development-automation-progress")
-
-            if hasMatchingReviewPlan {
-                Text(LocalizedStringKey("Review plan is ready. Approve and execute it before any local branch is created."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("project-development-automation-review-ready")
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Scoped file operations")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            DisclosureGroup("How This Works") {
+                VStack(alignment: .leading, spacing: SuisuiSpacing.lg) {
+                    LabeledContent("Prepare Tool", value: readiness.toolName)
+                        .textSelection(.enabled)
 
-                HStack(spacing: 6) {
-                    ForEach(readiness.allowedFileOperations, id: \.self) { operation in
-                        Text(operation)
-                            .font(.caption)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
-                    }
-                }
+                    VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                        Text("Scoped file operations")
+                            .font(.headline)
 
-                Text(LocalizedStringKey(readiness.approvalBoundaryLabel))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("project-development-automation-approval-boundary")
-            }
+                        ForEach(readiness.allowedFileOperations, id: \.self) { operation in
+                            Text(verbatim: operation)
+                                .font(.callout.monospaced())
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("PR lifecycle tools")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                ForEach(Array(readiness.lifecycleToolNames.enumerated()), id: \.offset) { index, toolName in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label(LocalizedStringKey(lifecycleToolDisplayName(for: toolName)), systemImage: lifecycleToolIcon(for: toolName))
-                            .font(.caption)
+                        Text(LocalizedStringKey(readiness.approvalBoundaryLabel))
+                            .font(.body)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-
-                        Text(toolName)
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("project-development-automation-approval-boundary")
                     }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("project-development-automation-lifecycle-tool-\(index)")
-                }
-            }
 
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(readiness.reviewSteps.enumerated()), id: \.offset) { index, step in
-                    Label(LocalizedStringKey(step), systemImage: "checklist")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("project-development-automation-step-\(index)")
+                    VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                        Text("PR lifecycle tools")
+                            .font(.headline)
+
+                        ForEach(Array(readiness.lifecycleToolNames.enumerated()), id: \.offset) { index, toolName in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label(LocalizedStringKey(lifecycleToolDisplayName(for: toolName)), systemImage: lifecycleToolIcon(for: toolName))
+                                    .font(.body)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+
+                                Text(toolName)
+                                    .font(.callout)
+                                    .foregroundStyle(.tertiary)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("project-development-automation-lifecycle-tool-\(index)")
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+                        ForEach(Array(readiness.reviewSteps.enumerated()), id: \.offset) { index, step in
+                            Label(LocalizedStringKey(step), systemImage: "checklist")
+                                .font(.body)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("project-development-automation-step-\(index)")
+                        }
+                    }
                 }
+                .padding(.top, SuisuiSpacing.sm)
             }
+            .accessibilityIdentifier("project-development-automation-how")
+        }
+        .onAppear {
+            syncCommitDraftIfNeeded()
+            syncPullRequestDraftIfNeeded(pullRequestDraft)
+        }
+        .onChange(of: developmentTask?.id) { _, _ in
+            syncCommitDraftIfNeeded()
+        }
+        .onChange(of: readiness.branchNamePreview) { _, _ in
+            syncCommitDraftIfNeeded()
+        }
+        .onChange(of: pullRequestDraft) { _, newValue in
+            syncPullRequestDraftIfNeeded(newValue)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("project-development-automation")
+    }
+    private var hasRunnableNextStep: Bool {
+        developmentProgress.canQueueRepositoryEditReview
+            || developmentProgress.canQueueVerificationReview
+            || developmentProgress.canQueueCommitReview
+            || developmentProgress.canQueueBranchPushReview
+            || developmentProgress.canQueuePullRequestCreationReview
+            || developmentProgress.canQueuePullRequestReviewGate
+            || developmentProgress.canQueuePullRequestMergeGate
     }
 
     private var hasMatchingReviewPlan: Bool {
@@ -906,7 +994,10 @@ private struct ProjectDevelopmentAutomationPanel: View {
         )
     }
 
-    private func syncPullRequestDraftIfNeeded(_ draft: ProjectDevelopmentPullRequestCreationDraft) {
+    private func syncPullRequestDraftIfNeeded(_ draft: ProjectDevelopmentPullRequestCreationDraft?) {
+        guard let draft else {
+            return
+        }
         let key = "\(draft.projectID):\(draft.taskID):\(draft.branchName)"
         guard pullRequestDraftKey != key else {
             return
@@ -949,11 +1040,11 @@ private struct ProjectDevelopmentAutomationPanel: View {
         case .waiting:
             return .secondary
         case .ready:
-            return .accentColor
+            return SuisuiBrand.soloBlue
         case .succeeded:
-            return .green
+            return SuisuiTone.positive.color
         case .failed:
-            return .red
+            return SuisuiTone.danger.color
         }
     }
 
@@ -1029,106 +1120,54 @@ private struct ProjectDevelopmentAutomationPanel: View {
     }
 }
 
-private struct ProjectInspectorMetadataSummary: View {
-    let project: ProjectBoardProject
+/// The single most useful next move for a project. Completing and restoring
+/// have their own button, so they are never repeated here.
+private enum ProjectInspectorSuggestion: Equatable {
+    case createFirstTask
+    case openTask(Int64, title: String)
 
-    private var compactColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: 96), spacing: 8)]
-    }
-
-    var body: some View {
-        LazyVGrid(columns: compactColumns, alignment: .leading, spacing: 8) {
-            metadataPills
+    init?(project: ProjectBoardProject) {
+        guard !project.isArchived, !project.isCompleted else {
+            return nil
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Project summary")
-        .accessibilityValue("\(statusLabel), \(openTaskCount) open tasks, \(project.taskCount) total tasks, \(project.artifacts.count) artifacts")
-        .accessibilityIdentifier("project-inspector-metadata-summary")
-    }
-
-    @ViewBuilder
-    private var metadataPills: some View {
-        InspectorMetadataPill(
-            label: "Status",
-            value: statusLabel,
-            systemImage: statusSystemImage,
-            tint: statusTint
-        )
-
-        InspectorMetadataPill(
-            label: "Open",
-            value: "\(openTaskCount)",
-            systemImage: "circle",
-            tint: .blue
-        )
-
-        InspectorMetadataPill(
-            label: "Tasks",
-            value: "\(project.taskCount)",
-            systemImage: "checklist",
-            tint: .secondary
-        )
-
-        InspectorMetadataPill(
-            label: "Artifacts",
-            value: "\(project.artifacts.count)",
-            systemImage: "doc.text",
-            tint: .purple
-        )
-    }
-
-    private var openTaskCount: Int {
-        project.tasks.filter { $0.status != .done }.count
-    }
-
-    private var statusLabel: String {
-        if project.isArchived {
-            return "Archived"
+        if project.taskCount == 0 {
+            self = .createFirstTask
+            return
         }
-        if project.isCompleted {
-            return "Completed"
+        let openTasks = project.tasks.filter { $0.status != .done }
+        let nextTask = openTasks.first { $0.status == .blocked }
+            ?? openTasks.first { $0.priority == .high }
+            ?? openTasks
+                .filter { $0.dueAt != nil }
+                .min { ($0.dueAt ?? "") < ($1.dueAt ?? "") }
+        guard let nextTask else {
+            return nil
         }
-        return "Active"
-    }
-
-    private var statusSystemImage: String {
-        if project.isArchived {
-            return "archivebox"
-        }
-        if project.isCompleted {
-            return "checkmark.seal"
-        }
-        return "circle.fill"
-    }
-
-    private var statusTint: Color {
-        if project.isArchived {
-            return .secondary
-        }
-        if project.isCompleted {
-            return .green
-        }
-        return .blue
+        self = .openTask(nextTask.id, title: nextTask.title)
     }
 }
 
 private struct ProjectInspectorSuggestionSection: View {
     let project: ProjectBoardProject
+    let suggestion: ProjectInspectorSuggestion
     @ObservedObject var viewModel: ProjectBoardViewModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(suggestionText, systemImage: "sparkles")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+            Text(suggestionText)
                 .fixedSize(horizontal: false, vertical: true)
 
             Button {
                 applySuggestion()
             } label: {
-                Label("Apply Suggestion", systemImage: "wand.and.stars")
+                switch suggestion {
+                case .createFirstTask:
+                    Label("Add the First Task", systemImage: "plus")
+                case .openTask:
+                    Label("Open Task", systemImage: "arrow.right")
+                }
             }
-            .disabled(suggestionAction == .none)
+            .buttonStyle(.suisuiSecondary)
             .keyboardShortcut(.return, modifiers: [.command])
             .help("Applies the local next-step suggestion to the selected project")
             .accessibilityIdentifier("project-inspector-apply-suggestion")
@@ -1136,68 +1175,23 @@ private struct ProjectInspectorSuggestionSection: View {
         }
     }
 
-    private var suggestionAction: ProjectInspectorSuggestionAction {
-        if project.isArchived {
-            return .restoreProject
-        }
-        if project.taskCount == 0 {
-            return .createFirstTask
-        }
-        if !project.isCompleted && project.tasks.allSatisfy({ $0.status == .done }) {
-            return .completeProject
-        }
-        if let blockedTask = project.tasks.first(where: { $0.status == .blocked }) {
-            return .openTask(blockedTask.id)
-        }
-        if let highPriorityTask = project.tasks.first(where: { $0.status != .done && $0.priority == .high }) {
-            return .openTask(highPriorityTask.id)
-        }
-        if let dueTask = project.tasks
-            .filter({ $0.status != .done && $0.dueAt != nil })
-            .sorted(by: { ($0.dueAt ?? "") < ($1.dueAt ?? "") })
-            .first {
-            return .openTask(dueTask.id)
-        }
-        return .none
-    }
-
     private var suggestionText: String {
-        switch suggestionAction {
-        case .restoreProject:
-            return localizedDisplay("Restore this project before editing tasks or including it in active summaries.")
+        switch suggestion {
         case .createFirstTask:
             return localizedDisplay("Create a first concrete task so the project has a next action.")
-        case .completeProject:
-            return localizedDisplay("All tasks are done. Complete the project to keep active views focused.")
-        case .openTask:
-            return localizedDisplay("Open the highest-signal task and decide its next move in the inspector.")
-        case .none:
-            return localizedDisplay("No project-level suggestion is needed right now.")
+        case .openTask(_, let title):
+            return title
         }
     }
 
     private func applySuggestion() {
-        switch suggestionAction {
-        case .restoreProject:
-            viewModel.restoreSelectedProject()
+        switch suggestion {
         case .createFirstTask:
             _ = viewModel.createTask(title: localizedDisplay("Define next action"), projectID: project.id, status: .backlog)
-        case .completeProject:
-            viewModel.completeSelectedProject()
-        case .openTask(let taskID):
+        case .openTask(let taskID, _):
             viewModel.selectedTaskID = taskID
-        case .none:
-            break
         }
     }
-}
-
-private enum ProjectInspectorSuggestionAction: Equatable {
-    case restoreProject
-    case createFirstTask
-    case completeProject
-    case openTask(Int64)
-    case none
 }
 
 struct TaskInspectorView: View {
@@ -1230,40 +1224,34 @@ struct TaskInspectorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            InspectorCloseHeader(
+                title: "Task Details",
+                closeTitle: "Close Task Details",
+                closeHelp: String(localized: "Close Task Details"),
+                closeAccessibilityIdentifier: "task-inspector-close",
+                onClose: onClose
+            )
+
             if let failure = viewModel.taskSaveFailure(taskID: task.id) {
-                HStack(spacing: 8) {
-                    Label(failure.message, systemImage: "exclamationmark.triangle")
-                        .font(.caption)
+                HStack(spacing: SuisuiSpacing.sm) {
+                    Label(localizedSettingsDisplay(failure.message), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(SuisuiTone.danger.color)
                         .accessibilityIdentifier("task-inspector-save-error")
                     Spacer(minLength: 8)
                     Button("Retry", systemImage: "arrow.clockwise") {
                         viewModel.retryCurrentFailure()
                     }
+                    .buttonStyle(.suisuiSecondary)
+                    .controlSize(.small)
                     .accessibilityIdentifier("task-inspector-save-retry")
                     .accessibilityHint("Retries saving the current task edits.")
                 }
-                .padding(10)
+                .padding(.horizontal, SuisuiSpacing.lg)
+                .padding(.bottom, SuisuiSpacing.sm)
             }
 
             Form {
                 Section {
-                    InspectorCloseHeader(
-                        title: "Task Details",
-                        systemImage: "checklist",
-                        closeTitle: "Close Task Details",
-                        closeHelp: String(localized: "Close Task Details"),
-                        closeAccessibilityIdentifier: "task-inspector-close",
-                        onClose: onClose
-                    )
-                }
-
-                Section("Summary") {
-                    TaskInspectorMetadataSummary(
-                        task: task, projectTitle: viewModel.projectTitle(for: task))
-                }
-
-                Section("Edit") {
                     TextField("Title", text: $title)
                         .accessibilityIdentifier("task-inspector-title")
                     TextField("Detail", text: $detail, axis: .vertical)
@@ -1271,7 +1259,7 @@ struct TaskInspectorView: View {
                         .accessibilityIdentifier("task-inspector-detail")
                 }
 
-                Section("Fields") {
+                Section {
                     Picker("Status", selection: $status) {
                         ForEach(ProjectTaskStatus.allCases) { status in
                             Label {
@@ -1310,6 +1298,8 @@ struct TaskInspectorView: View {
                             dueDate = .empty
                             hasInvalidPersistedDueDate = false
                         }
+                        .buttonStyle(.suisuiSecondary)
+                        .controlSize(.small)
                         .accessibilityIdentifier("task-inspector-due-clear")
                         .accessibilityHint("Removes the due date after Save Changes is pressed.")
                     } else {
@@ -1317,6 +1307,8 @@ struct TaskInspectorView: View {
                             dueDate = .value(Date())
                             hasInvalidPersistedDueDate = false
                         }
+                        .buttonStyle(.suisuiSecondary)
+                        .controlSize(.small)
                         .accessibilityIdentifier("task-inspector-due")
                         .accessibilityHint(
                             "Adds a due date that can be adjusted with the native date picker.")
@@ -1327,7 +1319,6 @@ struct TaskInspectorView: View {
                             "The saved due date is invalid. Set or clear it before saving.",
                             systemImage: "exclamationmark.triangle"
                         )
-                        .font(.caption)
                         .foregroundStyle(SuisuiTone.attention.color)
                         .accessibilityIdentifier("task-inspector-due-error")
                     }
@@ -1340,29 +1331,17 @@ struct TaskInspectorView: View {
                     }
                     .help("Repeats the task by creating the next occurrence when it is completed")
                     .accessibilityIdentifier("task-inspector-recurrence-picker")
+                    LabeledContent("Project", value: viewModel.projectTitle(for: task))
                 }
 
-                Section("Save") {
-                    Button {
-                        saveChanges()
-                    } label: {
-                        Label("Save Changes", systemImage: "checkmark.circle")
+                if let targetStatus = TaskInspectorSuggestionSection.targetStatus(for: task) {
+                    Section("Suggestion") {
+                        TaskInspectorSuggestionSection(
+                            task: task,
+                            targetStatus: targetStatus,
+                            viewModel: viewModel
+                        )
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(
-                        title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            || hasInvalidPersistedDueDate
-                    )
-                    .keyboardShortcut("s", modifiers: [.command])
-                    .help("Saves edits to the selected task in the local Suisui database")
-                    .accessibilityIdentifier("task-inspector-save")
-                    .accessibilityHint(
-                        "Saves edits to the selected task in the local Suisui database.")
-
-                }
-
-                Section("Suggestion") {
-                    TaskInspectorSuggestionSection(task: task, viewModel: viewModel)
                 }
 
                 if viewModel.supportsTaskReview {
@@ -1374,21 +1353,20 @@ struct TaskInspectorView: View {
                     }
                 }
 
-                Section("Automation") {
+                Section("Ask the Assistant") {
                     TaskInspectorAutomationSection(task: task, viewModel: viewModel)
                 }
 
-                Section("Task AI Activity") {
-                    ExecutionReceiptHistoryInspectorSection(
-                        snapshot: viewModel.executionReceiptHistorySnapshot(forTaskID: task.id),
-                        emptyTitle: "No AI activity for this task yet",
-                        emptyDescription:
-                            "AI activity appears here after approved AI work references this task.",
-                        accessibilityIdentifier: "task-execution-receipts"
-                    )
+                if receiptSnapshot.hasVisibleContent {
+                    Section("Task AI Activity") {
+                        ExecutionReceiptHistoryInspectorSection(
+                            snapshot: receiptSnapshot,
+                            accessibilityIdentifier: "task-execution-receipts"
+                        )
+                    }
                 }
 
-                Section("Danger Zone") {
+                Section {
                     if isConfirmingDelete {
                         InspectorDestructiveConfirmation(
                             title: "Delete this task?",
@@ -1408,6 +1386,7 @@ struct TaskInspectorView: View {
                         } label: {
                             Label("Delete Task", systemImage: "trash")
                         }
+                        .buttonStyle(.suisuiSecondary)
                         .keyboardShortcut(.delete, modifiers: [.command])
                         .help("Deletes the selected task after confirmation")
                         .accessibilityIdentifier("task-inspector-delete")
@@ -1419,6 +1398,25 @@ struct TaskInspectorView: View {
             .accessibilityIdentifier("task-inspector")
             .accessibilityLabel("Task inspector for \(task.title)")
             .accessibilityHint("Edit, save, move, or delete the selected task.")
+
+            InspectorSaveBar {
+                Button {
+                    saveChanges()
+                } label: {
+                    Label("Save Changes", systemImage: "checkmark.circle")
+                }
+                .buttonStyle(.suisuiPrimary)
+                .disabled(
+                    title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || hasInvalidPersistedDueDate
+                        || !hasUnsavedChanges
+                )
+                .keyboardShortcut("s", modifiers: [.command])
+                .help("Saves edits to the selected task in the local Suisui database")
+                .accessibilityIdentifier("task-inspector-save")
+                .accessibilityHint(
+                    "Saves edits to the selected task in the local Suisui database.")
+            }
         }
         .onAppear {
             refreshFields(from: task)
@@ -1426,6 +1424,20 @@ struct TaskInspectorView: View {
         .onChange(of: task) { _, newTask in
             refreshFields(from: newTask)
         }
+    }
+
+    private var receiptSnapshot: ExecutionReceiptHistorySnapshot {
+        viewModel.executionReceiptHistorySnapshot(forTaskID: task.id)
+    }
+
+    private var hasUnsavedChanges: Bool {
+        title != task.title
+            || detail != task.detail
+            || status != task.status
+            || priority != task.priority
+            || dueDate != TaskDueDateFieldState.parsePersisted(task.dueAt).state
+            || TaskDueDateFieldState.parsePersisted(task.dueAt).isInvalid
+            || recurrence != (task.recurrence ?? "")
     }
 
     private func refreshFields(from task: ProjectBoardTask) {
@@ -1469,26 +1481,27 @@ private struct InspectorDestructiveConfirmation: View {
     let cancelAction: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: "exclamationmark.triangle.fill")
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+            Label(localizedDisplay(title), systemImage: "exclamationmark.triangle.fill")
                 .font(.headline)
-                .foregroundStyle(.red)
-            Text(message)
-                .font(.caption)
+                .foregroundStyle(SuisuiTone.danger.color)
+            Text(localizedDisplay(message))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: 8) {
+            HStack(spacing: SuisuiSpacing.sm) {
                 Button("Cancel", role: .cancel, action: cancelAction)
+                    .buttonStyle(.suisuiSecondary)
                     .accessibilityIdentifier("\(accessibilityIdentifier)-cancel")
-                    .accessibilityLabel("Cancel \(confirmTitle)")
-                    .accessibilityHint("Cancels \(confirmTitle) and returns to the inspector.")
+                    .accessibilityLabel(localizedDisplay("Cancel \(confirmTitle)"))
+                    .accessibilityHint("Closes this confirmation and changes nothing.")
                 Button(role: .destructive, action: confirmAction) {
-                    Label(confirmTitle, systemImage: confirmSystemImage)
+                    Label(localizedDisplay(confirmTitle), systemImage: confirmSystemImage)
                 }
+                .buttonStyle(.suisuiPrimary)
                 .accessibilityIdentifier("\(accessibilityIdentifier)-confirm")
-                .accessibilityLabel("Confirm \(confirmTitle)")
-                .accessibilityHint("Confirms \(confirmTitle).")
+                .accessibilityLabel(localizedDisplay("Confirm \(confirmTitle)"))
+                .accessibilityHint(localizedDisplay(message))
             }
         }
         .padding(.vertical, 4)
@@ -1497,82 +1510,27 @@ private struct InspectorDestructiveConfirmation: View {
     }
 }
 
-private struct TaskInspectorMetadataSummary: View {
-    let task: ProjectBoardTask
-    let projectTitle: String
-
-    private var compactColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: 96), spacing: 8)]
-    }
-
-    var body: some View {
-        LazyVGrid(columns: compactColumns, alignment: .leading, spacing: 8) {
-            metadataPills
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Task summary")
-        .accessibilityValue(
-            "\(task.status.title), \(task.priority.label), \(dueValue), \(projectTitle)"
-        )
-        .accessibilityIdentifier("task-inspector-metadata-summary")
-    }
-
-    @ViewBuilder
-    private var metadataPills: some View {
-        InspectorMetadataPill(
-            label: "Status",
-            value: task.status.title,
-            systemImage: task.status.systemImage,
-            tint: task.status.tint
-        )
-
-        InspectorMetadataPill(
-            label: "Priority",
-            value: task.priority.label,
-            systemImage: "flag",
-            tint: task.priority.color
-        )
-
-        InspectorMetadataPill(
-            label: "Due",
-            value: dueValue,
-            systemImage: "calendar",
-            tint: localizedTaskDueLabel(task) == nil ? .secondary : .blue
-        )
-
-        InspectorMetadataPill(
-            label: "Project",
-            value: projectTitle,
-            systemImage: "folder",
-            tint: .purple
-        )
-    }
-
-    private var dueValue: String {
-        localizedTaskDueLabel(task) ?? localizedDisplay("No due date")
+private extension ExecutionReceiptHistorySnapshot {
+    /// An empty history says nothing useful in a panel, but a history that
+    /// failed to load must still be reported.
+    var hasVisibleContent: Bool {
+        unavailableMessage != nil || !rows.isEmpty
     }
 }
 
 private struct ExecutionReceiptHistoryInspectorSection: View {
     let snapshot: ExecutionReceiptHistorySnapshot
-    let emptyTitle: LocalizedStringKey
-    let emptyDescription: LocalizedStringKey
     let accessibilityIdentifier: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
             if let unavailableMessage = snapshot.unavailableMessage {
-                ContentUnavailableView(
-                    "AI activity is unavailable",
-                    systemImage: "exclamationmark.triangle",
-                    description: Text(unavailableMessage)
-                )
-            } else if snapshot.rows.isEmpty {
-                ContentUnavailableView(
-                    emptyTitle,
-                    systemImage: "doc.text.magnifyingglass",
-                    description: Text(emptyDescription)
-                )
+                Label("AI activity is unavailable", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(SuisuiTone.attention.color)
+                Text(unavailableMessage)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 ForEach(snapshot.rows) { row in
                     ExecutionReceiptHistoryRowView(row: row)
@@ -1584,91 +1542,36 @@ private struct ExecutionReceiptHistoryInspectorSection: View {
     }
 }
 
-private struct InspectorMetadataPill: View {
-    let label: String
-    let value: String
-    let systemImage: String
-    let tint: Color
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: systemImage)
-                .foregroundStyle(tint)
-                .frame(width: 14)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(LocalizedStringKey(label))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-
-                Text(LocalizedStringKey(value))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(tint.opacity(0.22), lineWidth: 1)
-        }
-        .help("\(label): \(value)")
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityValue(value)
-    }
-}
-
 private struct TaskInspectorSuggestionSection: View {
     let task: ProjectBoardTask
+    let targetStatus: ProjectTaskStatus
     @ObservedObject var viewModel: ProjectBoardViewModel
 
-    private var targetStatus: ProjectTaskStatus? {
-        if task.status == .blocked {
-            return .inProgress
-        }
-        return task.status.nextStatus
+    static func targetStatus(for task: ProjectBoardTask) -> ProjectTaskStatus? {
+        task.status == .blocked ? .inProgress : task.status.nextStatus
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(suggestionText, systemImage: "sparkles")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
+            if task.status == .blocked {
+                Text("If the blocker is resolved, move this task back into active work.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             Button {
-                guard let targetStatus else {
-                    return
-                }
                 viewModel.moveSelectedTask(to: targetStatus)
             } label: {
-                Label("Apply Suggestion", systemImage: "wand.and.stars")
+                Label(
+                    localizedDisplay("Move to %@", localizedDisplay(targetStatus.title)),
+                    systemImage: targetStatus.systemImage
+                )
             }
-            .disabled(targetStatus == nil)
+            .buttonStyle(.suisuiSecondary)
             .keyboardShortcut(.return, modifiers: [.command])
             .help("Applies the local next-step suggestion to the selected task")
             .accessibilityIdentifier("task-inspector-apply-suggestion")
             .accessibilityHint("Applies the local next-step suggestion to the selected task.")
         }
-    }
-
-    private var suggestionText: String {
-        if task.status == .done {
-            return localizedDisplay("This task is already complete.")
-        }
-        if task.status == .blocked {
-            return localizedDisplay("If the blocker is resolved, move this task back into active work.")
-        }
-        if task.priority == .high {
-            return localizedDisplay("High-priority task: move it forward when the next step is clear.")
-        }
-        return localizedDisplay("Move this task to the next status when you are ready.")
     }
 }
 
@@ -1681,39 +1584,38 @@ private struct TaskInspectorAutomationSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Review-only task automation", systemImage: "sparkles")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Button {
-                viewModel.prepareAutomationReviewForSelectedTask()
-            } label: {
-                Label("Review automation plan", systemImage: "doc.text.magnifyingglass")
-            }
-            .help("Prepares review-only local automation for the selected task")
-            .accessibilityIdentifier("task-auto-execution-review")
-            .accessibilityHint("Prepares review-only local automation for the selected task.")
-
-            Button {
-                viewModel.runApprovedAutomationForSelectedTask()
-            } label: {
-                Label("Run approved plan", systemImage: "play.circle")
-            }
-            .disabled(!hasReviewDraft)
-            .help("Runs the reviewed local task step after explicit user approval")
-            .accessibilityIdentifier("task-auto-execution-run-plan")
-            .accessibilityHint("Runs the reviewed local task step after explicit user approval.")
-
+        VStack(alignment: .leading, spacing: SuisuiSpacing.md) {
             if hasReviewDraft {
-                Text(localizedDisplay("Review draft is ready. Running it only starts local task execution."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+                Text("Review draft is ready. Running it only starts local task execution.")
+                    .fixedSize(horizontal: false, vertical: true)
 
-            if hasReviewDraft && !documentDeliverableReviews.isEmpty {
-                documentDeliverableReviewView(documentDeliverableReviews)
+                if !documentDeliverableReviews.isEmpty {
+                    documentDeliverableReviewView(documentDeliverableReviews)
+                }
+
+                Button {
+                    viewModel.runApprovedAutomationForSelectedTask()
+                } label: {
+                    Label("Run approved plan", systemImage: "play.circle")
+                }
+                .buttonStyle(.suisuiSecondary)
+                .help("Runs the reviewed local task step after explicit user approval")
+                .accessibilityIdentifier("task-auto-execution-run-plan")
+                .accessibilityHint("Runs the reviewed local task step after explicit user approval.")
+            } else {
+                Text("Review-only task automation")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button {
+                    viewModel.prepareAutomationReviewForSelectedTask()
+                } label: {
+                    Label("Review automation plan", systemImage: "doc.text.magnifyingglass")
+                }
+                .buttonStyle(.suisuiSecondary)
+                .help("Prepares review-only local automation for the selected task")
+                .accessibilityIdentifier("task-auto-execution-review")
+                .accessibilityHint("Prepares review-only local automation for the selected task.")
             }
 
             if let receipt = latestApprovedExecutionReceipt {
@@ -1733,33 +1635,33 @@ private struct TaskInspectorAutomationSection: View {
     }
 
     private func documentDeliverableReviewView(_ reviews: [TaskAutomationDocumentDeliverableReview]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
             Label("Document deliverables", systemImage: "doc.text.magnifyingglass")
-                .font(.caption.weight(.semibold))
+                .font(.body.weight(.semibold))
 
             ForEach(reviews) { deliverable in
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
                     Text(deliverable.title)
-                        .font(.caption.weight(.semibold))
+                        .font(.body.weight(.semibold))
                         .lineLimit(2)
 
-                    HStack(spacing: 6) {
+                    HStack(spacing: SuisuiSpacing.sm) {
                         Text(localizedDisplay(deliverable.riskLevel.rawValue.capitalized))
                         Text(deliverable.suggestedPath)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
-                    .font(.caption2)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
 
                     Text(deliverable.rationale)
-                        .font(.caption2)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                         .lineLimit(3)
 
                     if !deliverable.sourceDocuments.isEmpty {
                         Text("Source documents")
-                            .font(.caption2.weight(.semibold))
+                            .font(.callout.weight(.semibold))
                             .foregroundStyle(.secondary)
 
                         ForEach(deliverable.sourceDocuments) { source in
@@ -1767,13 +1669,10 @@ private struct TaskInspectorAutomationSection: View {
                         }
                     }
                 }
-                .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("task-auto-execution-document-deliverables")
         .accessibilityLabel("Document deliverables")
@@ -1781,20 +1680,20 @@ private struct TaskInspectorAutomationSection: View {
     }
 
     private func documentSourceRow(_ source: TaskAutomationDocumentSourceReview) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.xs) {
             Text(source.title)
-                .font(.caption2.weight(.semibold))
+                .font(.callout.weight(.semibold))
                 .lineLimit(2)
             Text(source.redactedSummary)
-                .font(.caption2)
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(3)
             Text(source.inclusionReason)
-                .font(.caption2)
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
         }
-        .padding(.leading, 8)
+        .padding(.leading, SuisuiSpacing.sm)
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("task-auto-execution-document-source-\(source.id)")
         .accessibilityLabel("Automation document source")
@@ -1804,35 +1703,27 @@ private struct TaskInspectorAutomationSection: View {
 
     private func documentSourceAccessibilityValue(_ source: TaskAutomationDocumentSourceReview) -> String {
         [
-            "Title \(source.title)",
-            "Summary \(source.redactedSummary)",
-            "Reason \(source.inclusionReason)"
+            localizedDisplay("Title: %@", source.title),
+            localizedDisplay("Summary: %@", source.redactedSummary),
+            localizedDisplay("Reason: %@", source.inclusionReason)
         ].joined(separator: ", ")
     }
 
     private func approvedExecutionReceiptView(_ receipt: ApprovedAutomationExecutionReceipt) -> some View {
-        let statusText = [
-            "Status: \(localizedDisplay(receipt.statusBefore.title))",
-            "to \(localizedDisplay(receipt.statusAfter.title))"
-        ].joined(separator: " ")
-
-        return VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
             Label("Approved execution receipt", systemImage: "checkmark.seal")
-                .font(.caption.weight(.semibold))
+                .font(.body.weight(.semibold))
 
             Text("Task: \(receipt.redactedTaskTitle)")
                 .lineLimit(2)
             Text("Reviewed detail: \(receipt.redactedTaskDetail)")
                 .lineLimit(3)
-            Text(statusText)
+            Text(statusChangeText(receipt))
             Text("Reason: \(receipt.reviewReason)")
                 .lineLimit(2)
         }
-        .font(.caption)
         .foregroundStyle(.secondary)
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("approved-execution-receipt")
         .accessibilityLabel("Approved execution receipt")
@@ -1840,12 +1731,20 @@ private struct TaskInspectorAutomationSection: View {
         .accessibilityHint("Shows the redacted task title and detail that were approved and executed.")
     }
 
+    private func statusChangeText(_ receipt: ApprovedAutomationExecutionReceipt) -> String {
+        localizedDisplay(
+            "Status: %@ to %@",
+            localizedDisplay(receipt.statusBefore.title),
+            localizedDisplay(receipt.statusAfter.title)
+        )
+    }
+
     private func approvedExecutionReceiptAccessibilityValue(_ receipt: ApprovedAutomationExecutionReceipt) -> String {
         [
-            "Task \(receipt.redactedTaskTitle)",
-            "Reviewed detail \(receipt.redactedTaskDetail)",
-            "Status \(localizedDisplay(receipt.statusBefore.title)) to \(localizedDisplay(receipt.statusAfter.title))",
-            "Reason \(receipt.reviewReason)"
+            localizedDisplay("Task: %@", receipt.redactedTaskTitle),
+            localizedDisplay("Reviewed detail: %@", receipt.redactedTaskDetail),
+            statusChangeText(receipt),
+            localizedDisplay("Reason: %@", receipt.reviewReason)
         ].joined(separator: ", ")
     }
 }

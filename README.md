@@ -44,7 +44,7 @@ To launch the app with the product-path smoke check:
 ./script/build_and_run.sh --verify
 ```
 
-After launch, open **Secretary** to type or speak a request. Review the proposed plan, edit it if needed, and approve only the actions you want Suisui to perform. **Schedule** covers calendar planning; **Work** groups Today, Inbox, Projects, Smart Lists, Completed, and Pending Actions.
+After launch, type a request in the field at the bottom of the window and press **Ask**, or press `⌘J` to open the conversation and speak. Review the proposed plan, edit it if needed, and approve only the actions you want Suisui to perform. **Today** shows the next step, and **Pending Actions** holds everything that waits for your approval.
 
 Suisui follows the macOS language by default. You can pin the app to English or Japanese from **Settings > Appearance > Language**.
 
@@ -54,9 +54,11 @@ Suisui owns the user interface, permissions, storage and external actions. Eight
 
 ## Product Areas
 
-- **Secretary** — capture text or voice and review the proposed Action Plan.
+- **Today** — see the next step, answer what waits for you, and work through today's list.
 - **Schedule** — review plans, workload, and calendar items on a timeline.
-- **Work** — open Today, Inbox, Projects, Smart Lists, Completed, and Pending Actions.
+- **Projects** — open project boards and Smart Lists.
+- **Secretary** — talk or type beside any screen, and review the proposed Action Plan.
+- **More** — the full lists: Inbox, Pending Actions, Completed, and Automation Activity, plus import, export, and sync.
 - **Settings** — configure AI, speech, integrations, MCP, permissions, appearance, and language.
 
 ## Core Workflow
@@ -70,7 +72,7 @@ Suisui owns the user interface, permissions, storage and external actions. Eight
 ## What Suisui Can Do
 
 - Create Action Plans from voice or text.
-- Manage work through Secretary, Schedule, Work, and Settings.
+- Move from capture to review to finished work without leaving Today.
 - Review AI proposals before changing projects or tasks.
 - Draft Apple Calendar, Reminders, and Notifications actions within granted permissions.
 - Create Markdown deliverables in reviewed local destinations without silently overwriting files.

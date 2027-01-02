@@ -15,7 +15,7 @@ public enum ProjectBoardSidebarDestination: Hashable, Sendable {
         case .inbox:
             "Inbox"
         case .assistantQueue:
-            "Assistant Queue"
+            "Pending Actions"
         case .today:
             "Today"
         case .catchUp:
@@ -23,9 +23,9 @@ public enum ProjectBoardSidebarDestination: Hashable, Sendable {
         case .schedule:
             "Schedule"
         case .done:
-            "Done"
+            "Completed"
         case .projects:
-            "Projects"
+            "All Projects"
         case .project:
             "Project"
         }
@@ -36,7 +36,7 @@ public enum ProjectBoardSidebarDestination: Hashable, Sendable {
         case .inbox:
             "tray"
         case .assistantQueue:
-            "tray.full"
+            "checkmark.shield"
         case .today:
             "sun.max"
         case .catchUp:
@@ -46,7 +46,7 @@ public enum ProjectBoardSidebarDestination: Hashable, Sendable {
         case .done:
             "checkmark.circle"
         case .projects:
-            "folder.circle"
+            "square.grid.2x2"
         case .project:
             "folder"
         }
@@ -81,7 +81,8 @@ public enum ProjectBoardSidebarDestination: Hashable, Sendable {
 public enum ProjectBoardSelectionPersistence {
     public static let storageKey = "suisui.projectBoard.selectedDestination"
     public static let environmentOverrideKey = "SUISUI_PROJECT_BOARD_SELECTED_DESTINATION"
-    public static let defaultRawValue = "secretary"
+    /// A first window shows the day alone. The conversation stays one key away.
+    public static let defaultRawValue = "today"
 
     public static var environmentOverrideRawValue: String? {
         let rawValue = ProcessInfo.processInfo.environment[environmentOverrideKey]?
@@ -135,7 +136,7 @@ public enum ProjectBoardSelectionPersistence {
 
     /// Temporary compatibility decoder paired with the legacy encoder above.
     /// It intentionally preserves `.catchUp`; consolidating it into Today now
-    /// would change production UI behavior before the typed sidebar migration.
+    /// would change production UI behavior before the typed route migration.
     public static func destination(
         from rawValue: String,
         availableProjects: [ProjectBoardProject]

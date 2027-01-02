@@ -28,7 +28,7 @@ final class TodayOnboardingPreferencesTests: XCTestCase {
 
         XCTAssertEqual(
             localizedDisplay("Could not save your Today preferences."),
-            "Todayの設定を保存できませんでした。"
+            "今日の設定を保存できませんでした。"
         )
     }
 
@@ -55,7 +55,7 @@ final class TodayOnboardingPreferencesTests: XCTestCase {
             to: appURL.appendingPathComponent("Contents/Info.plist"),
             atomically: true
         ))
-        try #""Could not save your Today preferences." = "Todayの設定を保存できませんでした。";"#
+        try #""Could not save your Today preferences." = "今日の設定を保存できませんでした。";"#
             .write(
                 to: resourcesURL.appendingPathComponent("ja.lproj/Localizable.strings"),
                 atomically: true,
@@ -76,7 +76,7 @@ final class TodayOnboardingPreferencesTests: XCTestCase {
                 value: nil,
                 table: nil
             ),
-            "Todayの設定を保存できませんでした。"
+            "今日の設定を保存できませんでした。"
         )
     }
 }

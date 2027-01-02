@@ -60,14 +60,14 @@ struct EmbeddedTerminalPanel: View {
     private var header: some View {
         HStack(spacing: 10) {
             Label("Terminal", systemImage: "terminal")
-                .font(.headline)
+                .font(.title3.weight(.semibold))
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(terminalTitle)
-                    .font(.caption)
+                    .font(.body)
                     .lineLimit(1)
                 Text(displayDirectory)
-                    .font(.caption2)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -76,7 +76,7 @@ struct EmbeddedTerminalPanel: View {
 
             if let lastExitLabel, !isExecutionApproved {
                 Text(lastExitLabel)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -132,7 +132,7 @@ struct EmbeddedTerminalPanel: View {
             Button { isExecutionApproved = true } label: {
                 Label("Approve Local Shell Execution", systemImage: "terminal")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.suisuiPrimary)
             .help("Approve Local Shell Execution")
             .accessibilityIdentifier("embedded-terminal-approve")
         }

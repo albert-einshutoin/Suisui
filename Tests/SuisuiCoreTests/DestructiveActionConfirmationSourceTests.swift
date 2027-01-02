@@ -14,13 +14,13 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
         let header = try slice(source, from: "private struct VoiceTaskConversationWorkspaceHeader", to: "private struct VoiceTaskConversationTurnList")
 
         XCTAssertTrue(header.contains("""
-                            Button("Archive session", role: .destructive) {
-                                isConfirmingArchive = true
-                            }
+                        Button("Archive session", role: .destructive) {
+                            isConfirmingArchive = true
+                        }
         """))
         XCTAssertFalse(header.contains("action: onArchiveSession"), "the menu item must not archive directly")
         XCTAssertEqual(occurrences(of: "onArchiveSession()", in: header), 1)
-        let confirmation = try slice(header, from: "InlineActionConfirmation(", to: "private var sessionRow")
+        let confirmation = try slice(header, from: "InlineActionConfirmation(", to: "private var title")
         XCTAssertTrue(confirmation.contains("accessibilityIdentifier: \"voice-conversation-archive-confirmation\""))
         XCTAssertTrue(confirmation.contains("""
                             confirmAction: {
@@ -36,16 +36,17 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
         let composer = try slice(source, from: "private struct VoiceTaskConversationComposer", to: "private struct VoiceTaskConversationCloseout")
 
         XCTAssertTrue(composer.contains("""
-                            switch cancelBehavior {
-                            case .confirmDiscard:
-                                isConfirmingDiscard = true
-                            case .immediate:
-                                cancelComposerInput()
-                            case .unavailable:
-                                break
-                            }
+                    switch cancelBehavior {
+                    case .confirmDiscard:
+                        isConfirmingDiscard = true
+                    case .immediate:
+                        cancelComposerInput()
+                    case .unavailable:
+                        break
+                    }
         """))
-        XCTAssertTrue(composer.contains(".disabled(cancelBehavior == .unavailable || isConfirmingDiscard)"))
+        XCTAssertTrue(composer.contains(".disabled(isConfirmingDiscard)"))
+        XCTAssertTrue(composer.contains("if cancelBehavior != .unavailable"), "nothing to cancel means no Cancel")
         XCTAssertTrue(composer.contains("accessibilityIdentifier: \"voice-conversation-discard-confirmation\""))
         XCTAssertTrue(composer.contains("""
                             confirmAction: {
@@ -62,14 +63,14 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
                     viewModel.cancelCurrentVoiceInput()
                 }
                 clarificationAnswer = ""
-                viewModel.updateDraftText("")
+                viewModel.write("")
         """), "confirming must clear input exactly like the pre-confirmation Cancel")
-        XCTAssertEqual(occurrences(of: "viewModel.updateDraftText(\"\")", in: composer), 1)
+        XCTAssertEqual(occurrences(of: "viewModel.write(\"\")", in: composer), 1)
     }
 
     func testRowRejectConfirmsAndRejectsTheRevisionTheUserSaw() throws {
         let source = try readPackageFile(queuePath)
-        let row = try slice(source, from: "private struct AssistantQueueRow: View", to: "private var approveButton: some View")
+        let row = try slice(source, from: "struct AssistantQueueRow: View", to: "private var approveButton: some View")
 
         XCTAssertTrue(row.contains("""
                     Button(role: .destructive) {
@@ -97,7 +98,7 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
 
     func testRejectSelectedConfirmsExactlyTheRowsShownWhenItOpened() throws {
         let source = try readPackageFile(queuePath)
-        let toolbar = try slice(source, from: "private struct AssistantQueueBatchToolbar", to: "private struct AssistantQueueCountStrip")
+        let toolbar = try slice(source, from: "private struct AssistantQueueBatchToolbar", to: "struct AssistantQueueRow: View")
 
         XCTAssertFalse(toolbar.contains("viewModel.rejectSelectedAssistantQueueItems()"), "confirm must not reread the live selection")
         XCTAssertEqual(occurrences(of: "viewModel.rejectAssistantQueueItems(", in: toolbar), 1)
@@ -133,11 +134,9 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
         XCTAssertFalse(workflow.contains("viewModel.approveAllRescheduleSuggestions()"), "confirm must not reread the live suggestions")
         XCTAssertEqual(occurrences(of: "viewModel.approveRescheduleSuggestions(", in: workflow), 1)
         XCTAssertTrue(workflow.contains("""
-                        Button {
-                            pinnedReschedules = viewModel.pinnedOpenRescheduleSuggestions
-                        } label: {
-                            Label("Approve all reschedules", systemImage: "checkmark.seal.fill")
-                        }
+                                pinnedReschedules = viewModel.pinnedOpenRescheduleSuggestions
+                            } label: {
+                                Label("Approve all reschedules", systemImage: "checkmark.seal.fill")
         """))
         XCTAssertTrue(workflow.contains("""
                     openSuggestionIDs: pinned.ids,
@@ -206,12 +205,15 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
         for (deleteCall, secret) in deletes {
             XCTAssertEqual(occurrences(of: "settingsViewModel.\(deleteCall)()", in: ai), 1, deleteCall)
             XCTAssertTrue(aiConfirmed.contains("case .\(secret): settingsViewModel.\(deleteCall)()"), deleteCall)
-            XCTAssertTrue(ai.contains("""
-                        Button(role: .destructive) {
-                            pendingSecretDeletion = .\(secret)
-                        } label: {
-            """), secret)
+            XCTAssertEqual(occurrences(of: "deletion: .\(secret)", in: ai), 1, secret)
         }
+        // Every provider shares one key form, whose delete button only asks.
+        XCTAssertEqual(occurrences(of: "pendingSecretDeletion = ", in: ai), 1)
+        XCTAssertTrue(ai.contains("""
+                            Button(role: .destructive) {
+                                pendingSecretDeletion = deletion
+                            } label: {
+        """))
         XCTAssertTrue(ai.contains(".storedSecretDeletionConfirmation($pendingSecretDeletion, perform: deleteStoredSecret)"))
 
         XCTAssertEqual(occurrences(of: "settingsViewModel.deleteKeychainSecret()", in: mcp), 1)
@@ -227,13 +229,11 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
 
     func testCustomSmartListDeleteAsksFirstFromEveryTrigger() throws {
         let board = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardView.swift")
-        let work = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift")
-        let projects = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardProjectsHubView.swift")
+        let projects = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardDetailViews.swift")
 
-        // Both hubs route every Delete Smart List item through onDeleteSmartList.
-        XCTAssertEqual(occurrences(of: "onDeleteSmartList(", in: work), 2)
-        XCTAssertEqual(occurrences(of: "onDeleteSmartList(", in: projects), 2)
-        XCTAssertEqual(occurrences(of: "onDeleteSmartList: requestSmartListDeletion", in: board), 2)
+        // The menu on a smart list is the only trigger, and it routes through onDeleteSmartList.
+        XCTAssertEqual(occurrences(of: "onDeleteSmartList(", in: projects), 1)
+        XCTAssertEqual(occurrences(of: "onDeleteSmartList: requestSmartListDeletion", in: board), 1)
         XCTAssertFalse(board.contains("onDeleteSmartList: deleteSmartList"))
         let request = try slice(board, from: "private func requestSmartListDeletion(", to: "private func deleteSmartList(")
         XCTAssertTrue(request.contains("pendingSmartListDeletion = smartList"))
@@ -315,7 +315,9 @@ final class DestructiveActionConfirmationSourceTests: XCTestCase {
         }
 
         for key in keys {
-            XCTAssertEqual(occurrences(of: "\"\(key)\" = \"\(key)\";", in: english), 1, "English: \(key)")
+            // Keys stay stable while the wording shown gets plainer.
+            XCTAssertEqual(occurrences(of: "\"\(key)\" = ", in: english), 1, "English: \(key)")
+            XCTAssertFalse(english.contains("\"\(key)\" = \"\";"), "English must not be empty: \(key)")
             XCTAssertEqual(occurrences(of: "\"\(key)\" = ", in: japanese), 1, "Japanese: \(key)")
             XCTAssertFalse(japanese.contains("\"\(key)\" = \"\(key)\";"), "Japanese must be translated: \(key)")
         }

@@ -9,6 +9,12 @@ private struct TodayFeatureReadState: Equatable {
     let projectTitlesByTaskID: [Int64: String]
 }
 
+/// A project an Inbox item can be filed under.
+public struct InboxDestination: Identifiable, Equatable, Sendable {
+    public let id: Int64
+    public let title: String
+}
+
 public struct TodayFeatureState: Equatable {
     public var snapshot: TodayWorkflowSnapshot
     public var catchUpCount: Int
@@ -21,6 +27,11 @@ public struct TodayFeatureState: Equatable {
     public var scheduleDraft: TodayScheduleDraft?
     public var dailyPlanningReview: DailyPlanningReview?
     public var integrationStates: TodayIntegrationStates
+    public var waitingApprovals: [AssistantQueueReadModelRow]
+    public var unsortedInbox: [ProjectBoardTask]
+    public var inboxDestinations: [InboxDestination]
+    public var inboxFeedback: InboxClassificationFeedback?
+    public var externalEvents: [ExternalScheduleEvent]
 }
 
 @MainActor
@@ -38,24 +49,23 @@ public final class TodayFeatureViewModel: ObservableObject {
     public var scheduleDraft: TodayScheduleDraft? { state.scheduleDraft }
     public var dailyPlanningReview: DailyPlanningReview? { state.dailyPlanningReview }
     public var integrationStates: TodayIntegrationStates { state.integrationStates }
+    public var waitingApprovals: [AssistantQueueReadModelRow] { state.waitingApprovals }
+    public var unsortedInbox: [ProjectBoardTask] { state.unsortedInbox }
+    public var inboxDestinations: [InboxDestination] { state.inboxDestinations }
+    public var inboxFeedback: InboxClassificationFeedback? { state.inboxFeedback }
+    public var externalEvents: [ExternalScheduleEvent] { state.externalEvents }
     public let focusSession: TodayFocusSessionStore
 
     private let board: ProjectBoardViewModel
-    private let runtimeReferenceDate: () -> Date
-    private let runtimeCalendar: () -> Calendar
     private var observations: Set<AnyCancellable> = []
     private var featureActionDepth = 0
     private var hasScheduledSynchronization = false
 
     public init(
         board: ProjectBoardViewModel,
-        runtimeReferenceDate: @escaping () -> Date = { VisualEvidenceRuntimeContext.referenceDate() },
-        runtimeCalendar: @escaping () -> Calendar = { VisualEvidenceRuntimeContext.runtimeCalendar() },
         focusSessionRegistry: TodayFocusSessionStoreRegistry = .shared
     ) {
         self.board = board
-        self.runtimeReferenceDate = runtimeReferenceDate
-        self.runtimeCalendar = runtimeCalendar
         self.focusSession = focusSessionRegistry.focusSession
         self.state = Self.makeState(from: board)
 
@@ -120,6 +130,36 @@ public final class TodayFeatureViewModel: ObservableObject {
                 self?.scheduleSynchronization()
             }
             .store(in: &observations)
+        // The decision deck and the day flow read these. Unsorted Inbox items
+        // can change without touching any of Today's own read models.
+        board.$snapshot
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                self?.scheduleSynchronization()
+            }
+            .store(in: &observations)
+        board.$assistantQueueAttentionRows
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                self?.scheduleSynchronization()
+            }
+            .store(in: &observations)
+        board.$inboxClassificationFeedback
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                self?.scheduleSynchronization()
+            }
+            .store(in: &observations)
+        board.$externalScheduleEvents
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                self?.scheduleSynchronization()
+            }
+            .store(in: &observations)
         board.$googleCalendarSyncStatus
             .removeDuplicates()
             .dropFirst()
@@ -136,8 +176,6 @@ public final class TodayFeatureViewModel: ObservableObject {
     public convenience init(board: ProjectBoardViewModel) {
         self.init(
             board: board,
-            runtimeReferenceDate: { VisualEvidenceRuntimeContext.referenceDate() },
-            runtimeCalendar: { VisualEvidenceRuntimeContext.runtimeCalendar() }
         )
     }
 
@@ -176,15 +214,6 @@ public final class TodayFeatureViewModel: ObservableObject {
         performFeatureAction { board.selectedTaskID = id }
     }
 
-    @discardableResult
-    public func submitCommand(_ title: String) -> ProjectBoardTask? {
-        performFeatureAction { board.submitTodayCommand(title) }
-    }
-
-    public func suggestBreak() {
-        performFeatureAction { board.suggestTodayBreak() }
-    }
-
     public func setShowsCompletedWorkflowTasks(_ isShown: Bool) {
         performFeatureAction { board.setShowsCompletedWorkflowTasks(isShown) }
     }
@@ -192,17 +221,6 @@ public final class TodayFeatureViewModel: ObservableObject {
     @discardableResult
     public func prepareTodayScheduleDraft(prioritizing taskID: Int64? = nil) -> TodayScheduleDraft? {
         performFeatureAction { board.prepareTodayScheduleDraft(prioritizing: taskID) }
-    }
-
-    @discardableResult
-    public func addUnscheduledTaskToScheduleDraft(taskID: Int64) -> Bool {
-        let referenceDate = runtimeReferenceDate()
-        let calendar = runtimeCalendar()
-        // Capture rendering and draft placement use the same runtime context so
-        // visual-evidence runs cannot add a task to a different local day.
-        return performFeatureAction {
-            board.addUnscheduledTaskToScheduleDraft(taskID: taskID, on: referenceDate, calendar: calendar)
-        }
     }
 
     public func enqueueTodayReminderDraft(for taskID: Int64) {
@@ -214,15 +232,31 @@ public final class TodayFeatureViewModel: ObservableObject {
     }
 
     public func completeMissedTask(id: Int64) {
-        performFeatureAction { board.completeMissedTask(id: id) }
+        performFeatureAction { board.preservingSelection { board.completeMissedTask(id: id) } }
     }
 
     public func rescheduleMissedTaskForToday(id: Int64) {
-        performFeatureAction { board.rescheduleMissedTaskForToday(id: id) }
+        performFeatureAction { board.preservingSelection { board.rescheduleMissedTaskForToday(id: id) } }
     }
 
     public func deferMissedTaskForLater(id: Int64) {
-        performFeatureAction { board.deferMissedTaskForLater(id: id) }
+        performFeatureAction { board.preservingSelection { board.deferMissedTaskForLater(id: id) } }
+    }
+
+    public func answerInboxTask(id: Int64, with answer: InboxAnswer) {
+        performFeatureAction { board.answerInboxTask(id: id, with: answer) }
+    }
+
+    public func undoInboxAnswer() {
+        performFeatureAction { board.undoInboxAnswer() }
+    }
+
+    /// The calendar screen can leave the shared schedule on another week. Today
+    /// always needs the week that contains the current day.
+    public func showScheduleForToday(_ referenceDate: Date, calendar: Calendar) {
+        performFeatureAction {
+            board.refreshScheduleReadModel(around: referenceDate, calendar: calendar)
+        }
     }
 
     private func performFeatureAction<Result>(_ action: () -> Result) -> Result {
@@ -275,7 +309,14 @@ public final class TodayFeatureViewModel: ObservableObject {
             integrationStates: TodayIntegrationStates(
                 calendar: TodayIntegrationState.calendar(from: board.googleCalendarSyncStatus),
                 slack: .notConnected
-            )
+            ),
+            waitingApprovals: board.assistantQueueAttentionRows,
+            unsortedInbox: board.inboxReferenceTasks(for: .all, unprocessedOnly: true),
+            inboxDestinations: board.snapshot.projects
+                .filter { !$0.isArchived && $0.id != board.inboxProject?.id }
+                .map { InboxDestination(id: $0.id, title: $0.title) },
+            inboxFeedback: board.inboxClassificationFeedback,
+            externalEvents: board.externalScheduleEvents
         )
     }
 

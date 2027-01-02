@@ -54,15 +54,15 @@ struct InlineActionConfirmation: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: SuisuiSpacing.sm) {
             Label(
                 title,
                 systemImage: isDestructive ? "exclamationmark.triangle.fill" : "checkmark.seal"
             )
-            .font(.headline)
-            .foregroundStyle(isDestructive ? Color.red : Color.primary)
+            .font(SuisuiTypography.sectionTitle)
+            .foregroundStyle(isDestructive ? SuisuiTone.danger.color : Color.primary)
             Text(message)
-                .font(.caption)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -70,7 +70,7 @@ struct InlineActionConfirmation: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(details.enumerated()), id: \.offset) { _, detail in
                         Text(verbatim: "• \(detail)")
-                            .font(.caption)
+                            .font(.body)
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
@@ -79,10 +79,11 @@ struct InlineActionConfirmation: View {
                 .accessibilityIdentifier("\(accessibilityIdentifier)-details")
             }
 
-            HStack(spacing: 8) {
+            HStack(spacing: SuisuiSpacing.sm) {
                 Button(role: .cancel, action: cancelAction) {
                     Text(verbatim: localizedDisplay("Cancel"))
                 }
+                .buttonStyle(.suisuiSecondary)
                 .focused($keyboardFocus, equals: .cancel)
                 .accessibilityFocused($accessibilityFocus, equals: .cancel)
                 .accessibilityIdentifier("\(accessibilityIdentifier)-cancel")
@@ -90,6 +91,7 @@ struct InlineActionConfirmation: View {
                 Button(role: isDestructive ? .destructive : nil, action: confirmAction) {
                     Label(confirmTitle, systemImage: confirmSystemImage)
                 }
+                .buttonStyle(.suisuiPrimary)
                 // VoiceOver reads the visible title ("Discard Draft" etc.);
                 // the dialog title above supplies the context.
                 .accessibilityIdentifier("\(accessibilityIdentifier)-confirm")

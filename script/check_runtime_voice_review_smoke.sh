@@ -391,8 +391,8 @@ run_voice_readiness_matrix() {
     japanese)
       record_label="1回録音"
       hands_free_label="ハンズフリーモード"
-      provider_label="音声認識プロバイダー: OpenAI Transcribe"
-      privacy_label="音声はハンズフリーモードで待ち受けている間だけ、選択中の音声認識プロバイダーで処理されます。"
+      provider_label="音声認識サービス: OpenAI Transcribe"
+      privacy_label="音声はハンズフリーモードで待ち受けている間だけ、選択中の音声認識サービスで処理されます。"
       ;;
     *)
       echo "BLOCKER: unsupported Voice runtime locale: $locale" >&2

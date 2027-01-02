@@ -10,7 +10,7 @@ Suisuiは、source/unit/buildだけでは検出できない通常製品routeの�
 | --- | --- | --- |
 | SwiftPM macOS | `./scripts/ci.sh swiftpm` | 全SwiftPM behavioral test、test count floor、build |
 | Source contracts (supplemental) | `./scripts/ci.sh source-contracts` | source/document/script markerの補助契約。behavioral coverageの代替にはしない |
-| UI Runtime (production route) | `./scripts/ci.sh ui-runtime` | PID-owned window、header/sidebar/detail、CRUD、layout、Today通常route |
+| UI Runtime (production route) | `./scripts/ci.sh ui-runtime` | PID-owned window、header/detail、CRUD、layout、Today通常route |
 | UI Visual (live baseline) | `./scripts/ci.sh ui-visual` | 既存の必須チェック名を維持。英日各47枚の保存済み画像・メタデータの健全性を検査。新規撮影と実機差分の判定なし |
 | UI Performance (production route) | `./scripts/ci.sh ui-performance` | 通常route cold launchとInbox/Assistant Queue/Today切替budget |
 

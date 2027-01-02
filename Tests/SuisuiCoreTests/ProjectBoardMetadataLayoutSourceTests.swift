@@ -2,118 +2,57 @@ import Foundation
 import XCTest
 
 final class ProjectBoardMetadataLayoutSourceTests: XCTestCase {
-    func testTaskCardButtonPublishesTaskSpecificLocalizedMetadataForRuntimeAX() throws {
-        let source = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardDetailViews.swift")
-        let cardStart = try XCTUnwrap(source.range(of: "private struct BoardTaskCard: View"))
-        let cardEnd = try XCTUnwrap(
-            source.range(of: "private struct TaskCardSelectableSummary: View", range: cardStart.upperBound..<source.endIndex)
-        )
-        let cardSource = String(source[cardStart.lowerBound..<cardEnd.lowerBound])
+    func testEveryTaskRowAndCardSpeaksTheFullMetadata() throws {
+        let row = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardTaskRow.swift")
+        let card = try boardTaskCardSource()
+        let spoken = try slice(row, from: "var suisuiAccessibilityMetadataValue: String", to: "var suisuiRecurrenceLabel")
 
-        XCTAssertTrue(cardSource.contains(".accessibilityIdentifier(\"task-card-open-details-\\(task.id)\")"))
-        XCTAssertFalse(cardSource.contains(".accessibilityIdentifier(\"task-card-open-details\")"))
-        XCTAssertTrue(cardSource.contains("accessibilityMetadataValue"))
-        XCTAssertTrue(cardSource.contains("recurrenceValue.map"))
-        XCTAssertTrue(cardSource.contains("localizedDisplay(task.status.title)"))
-        XCTAssertTrue(cardSource.contains("localizedDisplay(task.priority.label)"))
-        XCTAssertTrue(cardSource.contains("localizedTaskDueLabel(task) ?? localizedDisplay(\"No due date\")"))
-        XCTAssertTrue(cardSource.contains("Button(action: onOpenDetails) {\n                TaskCardSelectableSummary("))
-        XCTAssertTrue(cardSource.contains(".accessibilityElement(children: .combine)"))
-        XCTAssertTrue(cardSource.contains(".accessibilityLabel(\"Open task \\(task.title)\")"))
+        XCTAssertTrue(spoken.contains("localizedDisplay(status.title)"))
+        XCTAssertTrue(spoken.contains("localizedDisplay(priority.label)"))
+        XCTAssertTrue(spoken.contains("localizedTaskDueLabel(self) ?? localizedDisplay(\"No due date\")"))
+        XCTAssertTrue(spoken.contains("suisuiRecurrenceLabel"))
+
+        // The visible line may shorten or leave values out; the spoken one never does.
+        for source in [row, card] {
+            XCTAssertTrue(source.contains(".accessibilityValue(task.suisuiAccessibilityMetadataValue)"))
+            XCTAssertTrue(source.contains(".accessibilityLabel(\"Open task \\(task.title)\")"))
+            XCTAssertTrue(source.contains(".accessibilityElement(children: .combine)"))
+        }
+        XCTAssertTrue(card.contains(".accessibilityIdentifier(\"task-card-open-details-\\(task.id)\")"))
+        XCTAssertFalse(card.contains(".accessibilityIdentifier(\"task-card-open-details\")"))
     }
 
-    func testMetadataLineUsesOneVerbatimTextNodeSoHostedRenderingCannotDropChildLabels() throws {
-        let source = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardDetailViews.swift")
-        let lineStart = try XCTUnwrap(source.range(of: "private struct TaskMetadataLine: View"))
-        let lineEnd = try XCTUnwrap(
-            source.range(of: "private struct ProjectTaskList: View", range: lineStart.upperBound..<source.endIndex)
-        )
-        let lineSource = String(source[lineStart.lowerBound..<lineEnd.lowerBound])
+    func testTheVisibleLineIsOneTextAndWritesLatenessOut() throws {
+        let row = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardTaskRow.swift")
+        let card = try boardTaskCardSource()
+        let line = try slice(row, from: "var suisuiSupportingLine: String?", to: "var suisuiAccessibilityMetadataValue")
 
-        XCTAssertTrue(lineSource.contains("Text(verbatim: value)"))
-        XCTAssertFalse(lineSource.contains("Image(systemName:"))
-        XCTAssertFalse(lineSource.contains("HStack"))
-        XCTAssertFalse(lineSource.contains(".foregroundColor("))
-        XCTAssertFalse(lineSource.contains(".foregroundColor(tint)"))
-        XCTAssertTrue(lineSource.contains(".lineLimit(1)"))
-        XCTAssertTrue(lineSource.contains(".minimumScaleFactor(0.82)"))
-        XCTAssertTrue(lineSource.contains("maxWidth: .infinity"))
-        XCTAssertFalse(lineSource.contains(".foregroundStyle(tint)"))
+        // `todayDueDisplayLabel` spells out how late a task is, so the red is never the only sign.
+        XCTAssertTrue(line.contains("todayDueDisplayLabel("))
+        XCTAssertTrue(line.contains("components.joined(separator: \" · \")"))
+        XCTAssertTrue(row.contains("Text(verbatim: supportingLine)"))
+        XCTAssertTrue(card.contains("Text(verbatim: supportingLine)"))
+        XCTAssertTrue(card.contains(".accessibilityIdentifier(\"task-card-metadata-strip-\\(task.id)\")"))
     }
 
-    func testSelectedTaskCardUsesOpaqueHostStableSurfaceAndInheritedPrimaryText() throws {
-        let source = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardDetailViews.swift")
-        let cardStart = try XCTUnwrap(source.range(of: "private struct BoardTaskCard: View"))
-        let cardEnd = try XCTUnwrap(
-            source.range(of: "private struct TaskCardSelectableSummary: View", range: cardStart.upperBound..<source.endIndex)
+    func testOnlyTheChosenCardShowsItsDescriptionAndMoves() throws {
+        let card = try boardTaskCardSource()
+        let details = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardDetailViews.swift")
+        let context = try slice(
+            details,
+            from: "private struct SelectedTaskContextPanel: View",
+            to: "private struct BoardTaskDragPreview: View"
         )
-        let cardSource = String(source[cardStart.lowerBound..<cardEnd.lowerBound])
-        let summaryStart = try XCTUnwrap(source.range(of: "private struct TaskCardSelectableSummary: View"))
-        let summaryEnd = try XCTUnwrap(
-            source.range(of: "private struct TaskDragAffordance: View", range: summaryStart.upperBound..<source.endIndex)
-        )
-        let summarySource = String(source[summaryStart.lowerBound..<summaryEnd.lowerBound])
-        let controlsStart = try XCTUnwrap(source.range(of: "private struct TaskStatusMoveControls: View"))
-        let controlsEnd = try XCTUnwrap(
-            source.range(of: "private struct TaskCardMetadataStrip: View", range: controlsStart.upperBound..<source.endIndex)
-        )
-        let controlsSource = String(source[controlsStart.lowerBound..<controlsEnd.lowerBound])
 
-        XCTAssertTrue(summarySource.contains("Text(task.detail)"))
-        XCTAssertFalse(summarySource.contains(".foregroundColor("))
-        XCTAssertFalse(summarySource.contains(".foregroundStyle(.secondary)"))
-        XCTAssertTrue(controlsSource.contains("Text(LocalizedStringKey(task.status.title))"))
-        XCTAssertFalse(controlsSource.contains(".foregroundColor("))
-        XCTAssertFalse(controlsSource.contains(".foregroundStyle(.secondary)"))
-        XCTAssertTrue(cardSource.contains(".fill(Color(nsColor: .controlBackgroundColor))"))
-        XCTAssertFalse(cardSource.contains(".background(.regularMaterial"))
-        XCTAssertTrue(cardSource.contains(".fill(task.status.tint.opacity(0.05))"))
-        XCTAssertFalse(cardSource.contains("task.status.tint.opacity(isSelected"))
-        XCTAssertFalse(cardSource.contains("isSelected"))
-        XCTAssertTrue(source.contains("if selectedTaskID == task.id"))
-        XCTAssertTrue(source.contains("Label(\"Selected\", systemImage: \"checkmark.circle.fill\")"))
-        XCTAssertTrue(source.contains(".accessibilityIdentifier(\"selected-task-indicator-\\(task.id)\")"))
-        XCTAssertTrue(source.contains(".accessibilityLabel(\"Selected task: \\(task.title)\")"))
-        XCTAssertTrue(source.contains("SelectedTaskContextPanel("))
-        XCTAssertTrue(source.contains("showsSupplementaryContent: selectedTaskID != task.id"))
-        XCTAssertFalse(cardSource.contains(".stroke(isSelected"))
-        XCTAssertTrue(cardSource.contains(".stroke(isPointerHovered"))
-        XCTAssertFalse(cardSource.contains(".overlay {"))
-    }
-
-    func testMetadataStripComposesStatusPriorityDueAndRecurrenceIntoOneReadableValue() throws {
-        let source = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardDetailViews.swift")
-        let stripStart = try XCTUnwrap(source.range(of: "private struct TaskCardMetadataStrip: View"))
-        let stripEnd = try XCTUnwrap(
-            source.range(of: "private struct ProjectTaskList: View", range: stripStart.upperBound..<source.endIndex)
-        )
-        let stripSource = String(source[stripStart.lowerBound..<stripEnd.lowerBound])
-
-        XCTAssertTrue(stripSource.contains("TaskMetadataLine(value: identityLineValue"))
-        XCTAssertTrue(stripSource.contains("if let scheduleLineValue"))
-        XCTAssertTrue(stripSource.contains("TaskMetadataLine(value: scheduleLineValue"))
-        XCTAssertTrue(stripSource.contains("private var identityLineValue: String"))
-        XCTAssertTrue(stripSource.contains("private var scheduleLineValue: String?"))
-        XCTAssertTrue(stripSource.contains("components.joined(separator: \" · \")"))
-        XCTAssertTrue(stripSource.contains(".frame(maxWidth: .infinity, alignment: .leading)"))
-        XCTAssertFalse(stripSource.contains("TaskMetadataChip"))
-        XCTAssertFalse(stripSource.contains("ViewThatFits"))
-    }
-
-    func testMetadataStripKeepsCompleteAccessibilityValueIndependentOfVisualTruncation() throws {
-        let source = try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardDetailViews.swift")
-
-        XCTAssertEqual(source.components(separatedBy: ".accessibilityValue(accessibilityValueText)").count - 1, 1)
-        XCTAssertTrue(source.contains("private var accessibilityMetadataValue: String"))
-        XCTAssertTrue(source.contains("recurrenceValue.map"))
-        XCTAssertTrue(source.contains("private var localizedStatusValue: String"))
-        XCTAssertTrue(source.contains("localizedDisplay(task.status.title)"))
-        XCTAssertTrue(source.contains("private var localizedPriorityValue: String"))
-        XCTAssertTrue(source.contains("localizedDisplay(task.priority.label)"))
-        XCTAssertTrue(source.contains("private var localizedDueValue: String"))
-        XCTAssertTrue(source.contains("localizedTaskDueLabel(task) ?? localizedDisplay(\"No due date\")"))
-        XCTAssertTrue(source.contains("Text(verbatim: value)"))
-        XCTAssertTrue(source.contains(".accessibilityIdentifier(\"task-card-metadata-strip-\\(task.id)\")"))
+        XCTAssertTrue(card.contains("if isSelected {\n                SelectedTaskContextPanel("))
+        XCTAssertTrue(card.contains(".accessibilityAddTraits(isSelected ? .isSelected : [])"))
+        XCTAssertFalse(card.contains("Text(task.detail)"))
+        XCTAssertTrue(context.contains("Text(task.detail)"))
+        XCTAssertTrue(context.contains("TaskStatusMoveControls("))
+        XCTAssertTrue(context.contains(".accessibilityIdentifier(\"selected-task-context-\\(task.id)\")"))
+        // A translucent card lost its text over some window backdrops.
+        XCTAssertTrue(card.contains("shape.fill(SuisuiSurface.groupedContent)"))
+        XCTAssertFalse(card.contains("Material"))
     }
 
     func testMetadataLocalizationCatalogCoversStatusPriorityAndDatelessValues() throws {
@@ -132,6 +71,23 @@ final class ProjectBoardMetadataLayoutSourceTests: XCTestCase {
             XCTAssertEqual(localizationKeyCount(key, in: english), 1)
             XCTAssertEqual(localizationKeyCount(key, in: japanese), 1)
         }
+    }
+
+    private func boardTaskCardSource() throws -> String {
+        try slice(
+            try readPackageFile("Sources/SuisuiApp/Views/ProjectBoardDetailViews.swift"),
+            from: "private struct BoardTaskCard: View",
+            to: "private struct SelectedTaskContextPanel: View"
+        )
+    }
+
+    private func slice(_ source: String, from start: String, to end: String) throws -> String {
+        let startRange = try XCTUnwrap(source.range(of: start), "missing \(start)")
+        let endRange = try XCTUnwrap(
+            source.range(of: end, range: startRange.upperBound..<source.endIndex),
+            "missing \(end) after \(start)"
+        )
+        return String(source[startRange.lowerBound..<endRange.lowerBound])
     }
 
     private func localizationValue(for key: String, in catalog: String) -> String? {

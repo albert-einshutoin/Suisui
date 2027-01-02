@@ -10,10 +10,10 @@ The task path covers task listing, create, content entry, edit, status execution
 
 | Step | AX identifier | Expected role | Required behavior |
 | --- | --- | --- | --- |
-| Project navigation | `project-board-sidebar` | outline | User can choose Secretary, Schedule, Work, or a concrete project before entering detail. |
+| Project navigation | `project-board-places` | outline | User can choose Today, Schedule, or Projects before entering detail. |
 | Project detail | `project-board-detail` | group | The selected project board or workflow region is reachable after navigation. |
 | Task list | `project-task-list` | group | Lists the selected project's current tasks before the user creates, edits, executes, or deletes task content. |
-| Add task | `project-header-add-task` | button | Opens the inline task composer. |
+| Add task | `project-board-add-task` | button | Opens the inline task composer. |
 | Task title | `inline-task-title` | text field | Accepts the task title. |
 | Task detail | `inline-task-detail` | text area | Accepts the task body/detail that later becomes execution context. |
 | Create task | `inline-task-create` | button | Creates the task in the local Suisui database. |
@@ -40,17 +40,15 @@ The actionable Today path covers the `ui-samples/01.png` inspired cockpit: openi
 
 | Step | AX identifier | Expected role | Required behavior |
 | --- | --- | --- | --- |
-| Open Today | `work-destination-today` | button | User can move from Work into the Today cockpit. |
+| Open Today | `place-today` | button | User can open Today from any screen in one step. |
 | Today region | `today-workflow` | group | The Today surface is exposed as the selected workflow. |
-| Briefing panel | `today-briefing-panel` | group | The recommendation, primary action, command input, secondary actions, and flow strip are reachable before the rail. |
-| Focus recommendation | `today-focus-recommendation` | group | Announces the recommended task and reason, or the empty-state “No focus task” summary, before an action. |
-| Primary action | `today-primary-action` | button | Exposes exactly one prominent action: start the recommended focus, add valid command text to Inbox when no recommendation exists, or prepare an empty Today task draft. |
-| Command field | `today-command-capture-field` | text field | Captures new local work without changing existing task status. |
+| Briefing panel | `today-briefing-panel` | group | The next-action card is reachable before the list. |
+| Next-action card | `today-plan-summary` | group | One card holds the recommended, selected, or focused task with its timer and actions. |
+| Focus recommendation | `today-focus-recommendation` | group | Announces the recommended task and reason, or the empty-state “Nothing is due today” summary, before an action. |
+| Primary action | `today-primary-action` | button | Exposes exactly one prominent action: start the recommended focus, or move to the add field when nothing is recommended. |
+| Command field | `today-command-capture-field` | text field | The shared add field at the bottom of the desk. Captures new local work without changing existing task status. |
 | Add command | `today-command-add` | button | Explicitly sends valid command text into local Inbox while the recommended focus remains the primary action. |
 | Secondary actions | `today-secondary-actions-menu` | button | Opens task-draft, planning, alternative focus, schedule-draft, and completed-task display actions without competing with the single primary action. |
-| Flow strip | `today-flow-strip` | group | Shows due/overdue counts and local time-block planning state. |
-| Assistant rail | `today-assistant-rail` | group | Persistent right/bottom rail is reachable for selected or recommended Today work. |
-| Next action | `today-rail-next-action` | group | Announces what to do next and why. |
 | Task detail | `today-rail-task-detail` | group | Exposes project, status, priority, due date, notes, subtasks, and reminder summary. |
 | Rail actions | `today-rail-actions-menu` | button | Groups the selected task's local schedule, edit, subtask, and approval-gated reminder actions after the primary focus action. |
 | Rail schedule draft | `today-rail-schedule-block` | button | Creates a local schedule draft without writing Calendar. |
@@ -58,7 +56,7 @@ The actionable Today path covers the `ui-samples/01.png` inspired cockpit: openi
 | Rail subtask draft | `today-rail-add-subtask` | button | Prefills a local subtask draft. |
 | Rail reminder draft | `today-rail-reminder-draft` | button | Prefills a reminder draft while preserving approval-gated external writes. |
 
-`AccessibilityFocusPathRequirement.todayCockpit` is the seeded/actionable path. It assumes a recommended or selected Today task exists, so `today-primary-action` starts that focus and `today-rail-actions-menu` exposes the task-specific draft actions. `AccessibilityFocusPathRequirement.todayEmptyCockpit` covers the 0-task state: Today navigation, the “No focus task” `today-focus-recommendation`, the task-preparation `today-primary-action`, command field, `today-secondary-actions-menu`, flow landmark, and assistant rail empty detail must remain reachable without requiring `today-command-add` or the task-specific `today-rail-actions-menu`.
+`AccessibilityFocusPathRequirement.todayCockpit` is the seeded/actionable path. It assumes a recommended or selected Today task exists, so `today-primary-action` starts that focus and `today-rail-actions-menu` exposes the task-specific draft actions. `AccessibilityFocusPathRequirement.todayEmptyCockpit` covers the 0-task state: Today navigation, the “Nothing is due today” `today-focus-recommendation`, the task-preparation `today-primary-action`, command field, and `today-secondary-actions-menu` must remain reachable without requiring `today-command-add`, `today-rail-task-detail`, or the task-specific `today-rail-actions-menu`.
 
 ## Manual P0 cockpit observations
 
@@ -67,7 +65,7 @@ The manual release worksheet must also capture the P0 workflow cockpits that are
 | Manual worksheet field | Source issue | Required behavior |
 | --- | --- | --- |
 | Inbox voice triage | `#5 Inbox: match rich voice intake and triage detail from ui-samples/02` | The selected voice intake detail announces transcript, interpretation, source metadata, memo editing, and the make-task, schedule, review-later, and project-conversion triage actions in the Inbox rail without forcing unrelated inspector navigation. |
-| Today rail actions | `#6 Today: add persistent assistant rail and next-action cockpit` | Today announces recommendation -> one primary focus action -> command capture -> secondary actions -> flow -> rail context -> task actions menu; the menu then exposes schedule draft, edit, subtask draft, and approval-gated reminder draft actions. |
+| Today rail actions | `#6 Today: add persistent assistant rail and next-action cockpit` | Today announces recommendation -> task detail -> one primary focus action -> task actions menu -> command capture -> secondary actions; the task actions menu exposes schedule draft, edit, subtask draft, and approval-gated reminder draft actions. |
 
 ## Automation Boundary
 
@@ -78,7 +76,7 @@ The manual release worksheet must also capture the P0 workflow cockpits that are
 
 ## Voice Task Conversation Workspace
 
-Voice CommandのConversationタブは、`voice-conversation-scope` → `voice-conversation-turn-list` → `voice-conversation-clarification`またはUnderstanding panel → `voice-conversation-queue-handoff` → `voice-conversation-composer`の順で移動する。Queue handoffは対象項目を既存の承認フローで開くだけで、会話画面から実行しない。
+会話パネル（`conversation-panel`、`Cmd-J`または下端の入力欄の `Ask` で開く）は、`voice-conversation-scope` → `voice-conversation-turn-list` → `voice-conversation-clarification`（不足情報があるときだけ） → `voice-conversation-queue-handoff`（提案があるときだけ） → `voice-conversation-composer`の順で移動する。Queue handoffは対象項目を既存の承認フローで開くだけで、会話から実行しない。`Cmd-J`で閉じると元の画面へ戻る。
 
 | Step | AX identifier | Required behavior |
 | --- | --- | --- |
@@ -99,7 +97,7 @@ Voice CommandのConversationタブは、`voice-conversation-scope` → `voice-co
 | `genericButtons=0` | No unlabeled primary CRUD controls | No primary action is exposed only as a generic button without help or child text. |
 | `crudSignals=8/8` | Save Changes, Delete Task confirmation, No unlabeled primary CRUD controls | Add Task, Open task, status movement, local suggestion apply, task Save, selected-task automation review, approved execution, and Delete Task entry points are visible to AX. |
 | `buttonA11ySignals=8/8` | No unlabeled primary CRUD controls | Primary task lifecycle buttons retain a concrete label, visible text, help, or child text. |
-| `screenSignals=4/4` | Project navigation | Secretary, Schedule, Work, and Settings entry points are present before manual navigation starts. |
+| `screenSignals=6/6` | Project navigation | Today, Schedule, Projects, Search, Ask, and the More menu are present before manual navigation starts. Inbox, Pending Actions, Completed, Automation Activity, and Settings are items of the More menu, which has no AX children while it is closed; source anchors cover them. |
 | `focusPathSignals=6/6` | Project navigation, Project board detail, Open task, Inline Task Composer, Status controls, Task inspector | The automated focus anchors exist in lifecycle order; manual VoiceOver still verifies final spoken announcements and keyboard traversal. |
 | `destructiveCancelSignals=1/1` | Delete Task confirmation, No keyboard trap | Cancel Delete Task is present after opening the destructive confirmation, and the manual pass still verifies it returns to the inspector without mutating local data. |
 

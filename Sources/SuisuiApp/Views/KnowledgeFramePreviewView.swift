@@ -13,14 +13,14 @@ struct KnowledgeFramePreviewView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text(preview.name).font(.title2).textSelection(.enabled)
+                Text(preview.name).font(.title).textSelection(.enabled)
                 Spacer()
                 Button("Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("knowledge-preview-close")
             }
             Text("Local knowledge preview")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.body).foregroundStyle(.secondary)
             Divider()
             ScrollView {
                 Text(preview.content)

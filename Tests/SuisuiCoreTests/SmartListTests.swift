@@ -252,7 +252,7 @@ final class SmartListTests: XCTestCase {
 
     // MARK: - Command palette composition
 
-    func testCommandPaletteEmptyQueryListsSmartListsBetweenWindowActionsAndProjects() {
+    func testCommandPaletteEmptyQueryListsSmartListsBetweenPlacesAndProjects() {
         let items = CommandPaletteComposer.items(
             query: "",
             projects: [(id: 1, title: "Release prep", isArchived: false)],
@@ -263,23 +263,24 @@ final class SmartListTests: XCTestCase {
         )
 
         XCTAssertEqual(items.map(\.id), [
+            "window-voice-command",
             "destination-today",
+            "destination-schedule",
+            "destination-projects",
             "destination-inbox",
             "destination-assistant-queue",
-            "destination-schedule",
             "destination-done",
             "destination-catch-up",
-            "window-voice-command",
             "window-settings",
             "smart-list-\(SmartList.overduePresetID)",
             "smart-list-list-1",
             "project-1"
         ])
         XCTAssertEqual(
-            items[8].kind,
+            items[9].kind,
             .openSmartList(id: SmartList.overduePresetID, name: "Overdue")
         )
-        XCTAssertEqual(items[8].subtitle, "Smart List")
+        XCTAssertEqual(items[9].subtitle, "Smart List")
     }
 
     func testCommandPaletteQueryFuzzyMatchesSmartListNames() {

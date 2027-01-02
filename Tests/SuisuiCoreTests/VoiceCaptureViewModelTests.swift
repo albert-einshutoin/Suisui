@@ -200,7 +200,7 @@ final class VoiceCaptureViewModelTests: XCTestCase {
         )
 
         viewModel.updateDraftText("Create task:")
-        await viewModel.generatePlan()
+        await viewModel.generatePlan(source: .voice)
         let didReportFailure = await waitForVoiceCondition {
             viewModel.conversationReadoutError != nil
         }
@@ -217,6 +217,46 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             text: answer.text,
             contextCount: 0
         ))
+    }
+
+    func testTypedRequestsAreAnsweredSilently() async {
+        let spoken = ReadoutCounter()
+        func makeViewModel() -> VoiceCaptureViewModel {
+            VoiceCaptureViewModel(
+                audioRecorder: FakeAudioRecorder(),
+                sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
+                llmProvider: FakeLLMProvider(response: PlanningResponse(
+                    providerID: "unused", rawContent: "", actionPlan: nil,
+                    validationResult: ActionPlanValidationResult(issues: [])
+                )),
+                conversationOrchestrator: RecordingVoiceConversationOrchestrator(outcomes: [
+                    .answer(VoiceTaskConversationAnswer(text: "Ready.", source: .localDeterministic))
+                ]),
+                conversationSessionID: UUID(),
+                conversationReadout: { _ in
+                    Task {
+                        await spoken.increment()
+                        return nil
+                    }
+                },
+                maximumClarificationTurns: 4
+            )
+        }
+
+        let typed = makeViewModel()
+        typed.write("Create task:")
+        await typed.sendUnsentText()
+        XCTAssertEqual(typed.workspaceAnswer, .answered(text: "Ready.", contextCount: 0))
+        XCTAssertFalse(typed.isConversationReadoutPlaying)
+
+        // The same reply to a spoken request is read aloud.
+        let voice = makeViewModel()
+        voice.updateDraftText("Create task:")
+        await voice.generatePlan(source: .voice)
+        let didSpeak = await waitForVoiceCondition { !voice.isConversationReadoutPlaying }
+        XCTAssertTrue(didSpeak)
+        let count = await spoken.value
+        XCTAssertEqual(count, 1)
     }
 
     func testLocalTriageUnknownAndCancelNeverReusePriorProposal() async throws {
@@ -290,7 +330,9 @@ final class VoiceCaptureViewModelTests: XCTestCase {
     private func makeLocalTriageViewModel(
         sttProvider: any SpeechToTextProvider = FakeSTTProvider(transcript: STTTranscript(text: "")),
         response: PlanningResponse? = nil,
-        providerReady: Bool = false
+        providerReady: Bool = false,
+        runtimeValidationMessage: String? = nil,
+        now: @escaping () -> Date = { Date() }
     ) throws -> (VoiceCaptureViewModel, SQLiteTaskStore, RecordingVoiceLLMProvider) {
         let connection = try SQLiteConnection(path: ":memory:")
         try SQLiteMigrationRunner.migrate(connection: connection, migrations: CoreMigrations.current)
@@ -311,14 +353,269 @@ final class VoiceCaptureViewModelTests: XCTestCase {
             sttProvider: sttProvider,
             llmProvider: provider,
             planningReadinessProvider: { providerReady ? Self.readyPlanningProvider(provider.providerID) : nil },
+            runtimeValidationMessage: runtimeValidationMessage,
             assistantQueueStore: SQLiteAssistantQueueStore(connection: connection),
             conversationOrchestrator: orchestrator,
             conversationCommandPreparer: SQLiteVoiceTaskConversationCommandPreparer(
                 taskStore: tasks, projectStore: SQLiteProjectStore(connection: connection), conversationStore: store
             ),
             conversationSessionID: UUID(),
-            appSettingsProvider: { Self.lowLatencyLocalVoiceAgentSettings() }
+            appSettingsProvider: { Self.lowLatencyLocalVoiceAgentSettings() },
+            now: now
         ), tasks, provider)
+    }
+
+    private func makeConversationViewModel(
+        _ orchestrator: any VoiceTaskConversationOrchestrating,
+        provider: any LLMProvider = AnsweringVoiceLLMProvider(),
+        providerReady: Bool = false
+    ) -> VoiceCaptureViewModel {
+        VoiceCaptureViewModel(
+            audioRecorder: FakeAudioRecorder(),
+            sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
+            llmProvider: provider,
+            planningReadinessProvider: { providerReady ? Self.readyPlanningProvider(provider.providerID) : nil },
+            conversationOrchestrator: orchestrator,
+            conversationSessionID: UUID(),
+            workspaceContextRetriever: { _ in [] }
+        )
+    }
+
+    // MARK: - Handing words over
+
+    func testHandedOverWordsAreSentOnlyWhenAskedTo() async throws {
+        let (sent, _, _) = try makeLocalTriageViewModel()
+        await sent.receive(SecretaryHandoff(text: "Plan my day", sendsImmediately: true))
+        XCTAssertEqual(sent.exchanges.map(\.reply), [.dayPlan])
+        XCTAssertEqual(sent.unsentText, "")
+
+        let (kept, _, _) = try makeLocalTriageViewModel()
+        await kept.receive(SecretaryHandoff(text: "Plan my day", sendsImmediately: false))
+        XCTAssertTrue(kept.exchanges.isEmpty)
+        XCTAssertEqual(kept.unsentText, "Plan my day")
+    }
+
+    /// Words left in the field may be ones the person decided against.
+    func testHandedOverWordsNeverTakeUnsentOnesWithThem() async throws {
+        let (viewModel, _, _) = try makeLocalTriageViewModel()
+        viewModel.write("Not sure about this")
+
+        await viewModel.receive(SecretaryHandoff(text: "Plan my day", sendsImmediately: true))
+
+        XCTAssertTrue(viewModel.exchanges.isEmpty)
+        XCTAssertEqual(viewModel.unsentText, "Not sure about this\nPlan my day")
+    }
+
+    func testHandedOverWordsWaitWhileAnotherReplyIsPrepared() async {
+        let gate = VoicePlanningGate()
+        let viewModel = makeConversationViewModel(RecordingVoiceConversationOrchestrator(
+            outcomes: [Self.localAnswer("Done")], beginGate: gate
+        ))
+        viewModel.write("Create task: first")
+        let sending = Task { await viewModel.sendUnsentText() }
+        await gate.waitUntilRequestReceived()
+        XCTAssertTrue(viewModel.isPreparingReply)
+        XCTAssertFalse(viewModel.canBeRebuilt)
+
+        await viewModel.receive(SecretaryHandoff(text: "Plan my day", sendsImmediately: true))
+        XCTAssertEqual(viewModel.unsentText, "Plan my day")
+        XCTAssertFalse(viewModel.canSendUnsentText)
+
+        await gate.release()
+        await sending.value
+        // Typing while waiting neither cancelled the reply nor was lost.
+        XCTAssertEqual(viewModel.exchanges.map(\.text), ["Create task: first"])
+        XCTAssertEqual(viewModel.unsentText, "Plan my day")
+        XCTAssertTrue(viewModel.canSendUnsentText)
+        XCTAssertTrue(viewModel.canBeRebuilt)
+    }
+
+    // MARK: - What was said back
+
+    func testEveryRequestGetsAReplyThatSaysWhatHappened() async throws {
+        let (viewModel, tasks, provider) = try makeLocalTriageViewModel()
+        _ = try tasks.create(title: "Ship alpha", projectID: nil)
+        for input in ["Plan my day", "open my inbox", "List tasks", "Create task: Write notes", "Draw me a horse", "research competitor strategy"] {
+            viewModel.write(input)
+            await viewModel.sendUnsentText()
+            XCTAssertEqual(viewModel.exchanges.last?.text, input)
+            XCTAssertEqual(viewModel.unsentText, "", input)
+            XCTAssertNil(viewModel.pendingExchange, input)
+        }
+
+        let replies = viewModel.exchanges.map(\.reply)
+        XCTAssertEqual(replies.count, 6)
+        XCTAssertEqual(replies[0], .dayPlan)
+        XCTAssertEqual(replies[1], .inboxTriage(.open))
+        guard case .answer(_, let items, .thisMac) = replies[2] else { return XCTFail("\(String(describing: replies[2]))") }
+        XCTAssertEqual(items.compactMap(\.taskID), try tasks.listAll().map(\.id))
+        guard case .proposal(let itemID, _, let steps) = replies[3] else { return XCTFail("\(String(describing: replies[3]))") }
+        XCTAssertFalse(itemID.isEmpty)
+        XCTAssertEqual(steps.map(\.tool), [.taskCreate])
+        XCTAssertEqual(steps.map(\.title), ["Write notes"])
+        // Connecting an AI account is suggested only where it would have helped.
+        XCTAssertEqual(replies[4], .notUnderstood(needsProvider: false))
+        XCTAssertEqual(replies[5], .notUnderstood(needsProvider: true))
+        // Nothing above left this Mac or changed the board.
+        XCTAssertTrue(provider.requests.isEmpty)
+        XCTAssertEqual(try tasks.listAll().count, 1)
+    }
+
+    func testAQuestionInBetweenIsKeptWithTheRequest() async throws {
+        let (viewModel, _, _) = try makeLocalTriageViewModel()
+        viewModel.write("Create task:")
+        await viewModel.sendUnsentText()
+        let question = try XCTUnwrap(viewModel.clarificationQuestion)
+        XCTAssertTrue(viewModel.exchanges.isEmpty)
+        XCTAssertFalse(viewModel.canBeRebuilt)
+
+        await viewModel.submitClarificationAnswer("Write release notes")
+
+        let exchange = try XCTUnwrap(viewModel.exchanges.first)
+        XCTAssertEqual(exchange.followUps.map(\.question), [question.prompt])
+        XCTAssertEqual(exchange.followUps.map(\.answer), ["Write release notes"])
+        guard case .proposal = exchange.reply else { return XCTFail("\(String(describing: exchange.reply))") }
+    }
+
+    func testCancellingAQuestionGivesTheWordsBack() async throws {
+        let (viewModel, _, _) = try makeLocalTriageViewModel()
+        viewModel.write("Create task:")
+        await viewModel.sendUnsentText()
+        XCTAssertEqual(viewModel.unsentText, "")
+
+        viewModel.cancelClarification()
+
+        XCTAssertEqual(viewModel.unsentText, "Create task:")
+        XCTAssertTrue(viewModel.exchanges.isEmpty)
+        XCTAssertNil(viewModel.pendingExchange)
+    }
+
+    func testAFailureIsAReplyThatCanBeTriedAgainWithoutTakingNewWords() async throws {
+        let viewModel = makeConversationViewModel(RecordingVoiceConversationOrchestrator(
+            outcomes: [.blocked(.invalidPlan), .canceled, Self.localAnswer("Done")]
+        ))
+        viewModel.write("Create task: first")
+        await viewModel.sendUnsentText()
+        let failed = try XCTUnwrap(viewModel.exchanges.first)
+        guard case .failed = failed.reply else { return XCTFail("\(String(describing: failed.reply))") }
+
+        viewModel.write("Something else")
+        await viewModel.tryAgain(failed)
+
+        XCTAssertEqual(viewModel.exchanges.map(\.text), ["Create task: first", "Create task: first"])
+        XCTAssertEqual(viewModel.exchanges.last?.reply, .answer(text: "Done", items: [], basis: .thisMac))
+        XCTAssertEqual(viewModel.unsentText, "Something else")
+
+        viewModel.rewrite(failed)
+        XCTAssertEqual(viewModel.unsentText, "Something else\nCreate task: first")
+    }
+
+    func testAnAISetupThatFailedItsCheckAlwaysPointsToSettings() async throws {
+        let (viewModel, _, _) = try makeLocalTriageViewModel(runtimeValidationMessage: "Key missing")
+
+        XCTAssertEqual(viewModel.currentRecovery, .openSettings)
+        viewModel.write("Create task: first")
+        XCTAssertFalse(viewModel.canSendUnsentText)
+        await viewModel.sendUnsentText()
+        XCTAssertTrue(viewModel.exchanges.isEmpty)
+        XCTAssertEqual(viewModel.unsentText, "Create task: first")
+    }
+
+    func testAProviderAnswerNamesItsSourceAndAMissingProviderIsSaid() async throws {
+        let question = "Why is the beta late?"
+        let ready = makeConversationViewModel(RecordingVoiceConversationOrchestrator(outcomes: []), providerReady: true)
+        ready.write(question)
+        await ready.sendUnsentText()
+        XCTAssertEqual(ready.exchanges.map(\.reply), [
+            .answer(text: "Because of the review.", items: [], basis: .provider(id: "answering", contextCount: 0)),
+        ])
+
+        let missing = makeConversationViewModel(RecordingVoiceConversationOrchestrator(outcomes: []))
+        missing.write(question)
+        await missing.sendUnsentText()
+        XCTAssertEqual(missing.exchanges.map(\.reply), [.notUnderstood(needsProvider: true)])
+    }
+
+    func testSecretsAreHiddenInWhatIsShownButStayInWhatIsSentAgain() async throws {
+        let (viewModel, _, _) = try makeLocalTriageViewModel()
+        let secret = "sk-ant-api03-" + String(repeating: "a", count: 40)
+        viewModel.write("Create task: rotate \(secret)")
+        await viewModel.sendUnsentText()
+
+        let exchange = try XCTUnwrap(viewModel.exchanges.first)
+        XCTAssertFalse(exchange.text.contains(secret))
+        XCTAssertTrue(exchange.request.contains(secret))
+    }
+
+    // MARK: - Across runs
+
+    func testOnlyAWaitingProposalComesBackAfterARelaunch() async throws {
+        let plan = ActionPlan(
+            id: "restored", userInput: "Create task: first", summary: "Create task",
+            actions: [PlanAction(id: "restored-1", tool: .taskCreate, arguments: ["title": .string("first")])],
+            riskLevel: .write, requiresApproval: true
+        )
+        let waiting = makeConversationViewModel(RecordingVoiceConversationOrchestrator(outcomes: [.review(plan)]))
+        await waiting.restoreConversationIfNeeded()
+        XCTAssertLessThanOrEqual(waiting.exchanges.count, 1)
+        XCTAssertNil(waiting.pendingExchange)
+
+        // A second call must not repeat what is already shown.
+        let shown = waiting.exchanges
+        await waiting.restoreConversationIfNeeded()
+        XCTAssertEqual(waiting.exchanges.map(\.text), shown.map(\.text))
+
+        let answered = makeConversationViewModel(RecordingVoiceConversationOrchestrator(outcomes: [Self.localAnswer("Old")]))
+        await answered.restoreConversationIfNeeded()
+        XCTAssertTrue(answered.exchanges.isEmpty)
+        XCTAssertNil(answered.pendingExchange)
+    }
+
+    /// Changing an AI setting rebuilds this object. The conversation on screen
+    /// must not restart because of it.
+    func testNewSettingsContinueTheSameConversation() async throws {
+        let (previous, _, _) = try makeLocalTriageViewModel()
+        previous.write("Plan my day")
+        await previous.sendUnsentText()
+        previous.write("Half a thought")
+
+        let (next, _, _) = try makeLocalTriageViewModel()
+        next.continueConversation(of: previous)
+
+        XCTAssertEqual(next.exchanges, previous.exchanges)
+        XCTAssertEqual(next.unsentText, "Half a thought")
+    }
+
+    func testRequestsFromThisRunAreNotListedAsEarlierOnes() async throws {
+        let connection = try SQLiteConnection(path: ":memory:")
+        try SQLiteMigrationRunner.migrate(connection: connection, migrations: CoreMigrations.current)
+        let store = SQLiteVoiceTaskConversationStore(connection: connection)
+        // Long before the real clock: everything has to follow the injected one.
+        let started = Date(timeIntervalSince1970: 1_000_000_000)
+        let sessionID = UUID()
+        try store.createSession(VoiceTaskConversationSession(
+            id: sessionID, title: "Capture", entryPoint: .voiceCommand, createdAt: started.addingTimeInterval(-7_200)
+        ))
+        for (text, offset) in [("Before", -3_600.0), ("Now", 60.0)] {
+            try store.saveTurn(VoiceTaskConversationTurn(
+                sessionID: sessionID, author: .user, userConfirmedText: text, createdAt: started.addingTimeInterval(offset)
+            ))
+        }
+        let viewModel = VoiceCaptureViewModel(
+            audioRecorder: FakeAudioRecorder(), sttProvider: FakeSTTProvider(transcript: STTTranscript(text: "")),
+            llmProvider: AnsweringVoiceLLMProvider(), conversationOrchestrator: nil, conversationSessionID: sessionID,
+            now: { started }
+        )
+        viewModel.configureConversationWorkspace(
+            store: store, scope: .init(projectName: nil, taskName: nil, sessionTitle: "Capture")
+        )
+
+        XCTAssertEqual(viewModel.conversationWorkspaceTurns.count, 2)
+        XCTAssertEqual(viewModel.earlierRequests.map(\.createdAt), [started.addingTimeInterval(-3_600)])
+    }
+
+    private static func localAnswer(_ text: String) -> VoiceTaskConversationOutcome {
+        .answer(VoiceTaskConversationAnswer(text: text, source: .localDeterministic))
     }
 
     func testConversationWorkspaceCreatesScopedSessionAndPersistsLifecycle()
@@ -4958,4 +5255,22 @@ private final class FailOnceTemporaryRecordingRemover: @unchecked Sendable {
         }
         try FileManager.default.removeItem(at: url)
     }
+}
+
+private struct AnsweringVoiceLLMProvider: AnswerGeneratingLLMProvider {
+    let providerID = "answering"
+
+    func generatePlan(for _: PlanningRequest) async throws -> PlanningResponse {
+        PlanningResponse(
+            providerID: providerID, rawContent: "", actionPlan: nil,
+            validationResult: ActionPlanValidationResult(issues: [])
+        )
+    }
+
+    func generateAnswer(for _: WorkspaceAnswerRequest) async throws -> String { "Because of the review." }
+}
+
+private actor ReadoutCounter {
+    private(set) var value = 0
+    func increment() { value += 1 }
 }

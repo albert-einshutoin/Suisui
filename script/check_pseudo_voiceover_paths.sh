@@ -43,10 +43,10 @@ REQUIRED_MARKERS=(
   "completeTaskLifecycleOperations"
   "completeTodayCockpitOperations"
   "missingTodayCockpitOperations"
-  "project-board-sidebar"
+  "project-board-places"
   "project-board-detail"
   "project-task-list"
-  "project-header-add-task"
+  "project-board-add-task"
   "inline-task-title"
   "inline-task-detail"
   "inline-task-create"
@@ -73,22 +73,15 @@ REQUIRED_MARKERS=(
   "today-primary-action"
   "today-command-capture-field"
   "today-secondary-actions-menu"
-  "today-flow-strip"
-  "today-assistant-rail"
-  "today-rail-next-action"
+  "today-plan-summary"
   "today-rail-task-detail"
   "today-rail-actions-menu"
-  "work-hub"
-  "work-hub-navigation"
-  "work-destination-today"
-  "work-destination-inbox"
-  "work-destination-projects"
-  "work-destination-completed"
-  "work-destination-smart-list"
-  "work-destination-pending-actions"
+  "place-today"
+  "project-board-more-menu"
+  "project-board-search"
+  "project-board-open-settings"
   "inbox-selected-context"
   "inbox-action-grid"
-  "projects-hub-compact-navigation"
   "assistant-queue-workflow"
   "assistant-queue-approve"
   "assistant-queue-run"
@@ -100,48 +93,62 @@ REQUIRED_MARKERS=(
   "assistant-queue-edit-cancel"
 )
 
-TODAY_UI_ACCESSIBILITY_IDENTIFIERS=(
-  "today-workflow"
-  "today-briefing-panel"
-  "today-focus-recommendation"
-  "today-primary-action"
-  "today-command-capture-field"
-  "today-secondary-actions-menu"
-  "today-flow-strip"
-  "today-assistant-rail"
-  "today-rail-next-action"
-  "today-rail-task-detail"
-  "today-rail-actions-menu"
+TODAY_WORKFLOW_MARKERS=(
+  '.accessibilityIdentifier("today-workflow")'
 )
 
-SIDEBAR_ACCESSIBILITY_MARKERS=(
-  '.accessibilityIdentifier(accessibilityIdentifier(for: item.id))'
-  'case .secretary: "sidebar-destination-secretary"'
-  'case .schedule: "sidebar-destination-schedule"'
-  'case .work: "sidebar-destination-work"'
+TODAY_DASHBOARD_MARKERS=(
+  '.accessibilityIdentifier("today-briefing-panel")'
+)
+
+TODAY_NEXT_ACTION_MARKERS=(
+  '.accessibilityIdentifier("today-plan-summary")'
+  '.accessibilityIdentifier("today-focus-recommendation")'
+  '.accessibilityIdentifier("today-primary-action")'
+  '.accessibilityIdentifier("today-rail-task-detail")'
+  '.accessibilityIdentifier("today-rail-actions-menu")'
+)
+
+TODAY_CAPTURE_MARKERS=(
+  '"today-command-capture-field"'
+  '.accessibilityIdentifier("today-secondary-actions-menu")'
+)
+
+NAVIGATION_ACCESSIBILITY_MARKERS=(
+  '.accessibilityIdentifier("place-\(place.rawValue)")'
+  '.accessibilityIdentifier("project-board-open-\(screen.rawValue)")'
+  '.accessibilityIdentifier("project-board-places")'
+  '.accessibilityIdentifier("project-board-search")'
+  '.accessibilityIdentifier("project-board-more-menu")'
+  '.accessibilityIdentifier("project-board-open-settings")'
+)
+
+# The identifiers above end in these raw values, so renaming a case would rename
+# a published identifier without touching the view.
+NAVIGATION_DESTINATION_MARKERS=(
+  'public enum ProjectBoardPlace: String'
+  'case today'
+  'case schedule'
+  'case projects'
+  'public enum ProjectBoardDeepScreen: String'
+  'case inbox'
+  'case pendingActions'
+  'case completed'
+  'case automationActivity'
 )
 
 TODAY_WORKFLOW_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectWorkflowTodayView.swift"
-SIDEBAR_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectBoardSidebarView.swift"
-SIDEBAR_DESTINATION_SOURCE="$ROOT_DIR/Sources/SuisuiCore/App/ProjectBoardSelectionPersistence.swift"
+TODAY_DASHBOARD_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/TodayDashboardView.swift"
+TODAY_NEXT_ACTION_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/TodayNextActionCard.swift"
+TODAY_CAPTURE_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectBoardComposer.swift"
+NAVIGATION_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectBoardToolbarContent.swift"
+NAVIGATION_DESTINATION_SOURCE="$ROOT_DIR/Sources/SuisuiCore/App/ProjectBoardPlaces.swift"
 INBOX_WORKFLOW_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectWorkflowInboxView.swift"
 ASSISTANT_QUEUE_WORKFLOW_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectWorkflowAssistantQueueView.swift"
-WORK_HUB_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectBoardWorkHubView.swift"
-PROJECTS_HUB_SOURCE="$ROOT_DIR/Sources/SuisuiApp/Views/ProjectBoardProjectsHubView.swift"
 
 INBOX_APPROVAL_FLOW_MARKERS=(
   '.accessibilityIdentifier("inbox-selected-context")'
   '.accessibilityIdentifier("inbox-action-grid")'
-)
-
-WORK_HUB_APPROVAL_FLOW_MARKERS=(
-  '.accessibilityIdentifier("work-hub")'
-  '.accessibilityIdentifier("work-hub-navigation")'
-  '.accessibilityIdentifier(workAccessibilityIdentifier(for: destination))'
-)
-
-PROJECTS_HUB_APPROVAL_FLOW_MARKERS=(
-  '.accessibilityIdentifier("projects-hub-compact-navigation")'
 )
 
 ASSISTANT_QUEUE_APPROVAL_FLOW_MARKERS=(
@@ -159,14 +166,12 @@ ASSISTANT_QUEUE_APPROVAL_FLOW_MARKERS=(
 SOURCES=(
   "$ROOT_DIR/Sources/SuisuiCore/App/AccessibilityFocusPathAudit.swift"
   "$ROOT_DIR/Sources/SuisuiCore/App/SuisuiHarness.swift"
-  "$SIDEBAR_DESTINATION_SOURCE"
+  "$NAVIGATION_DESTINATION_SOURCE"
   "$ROOT_DIR/Sources/SuisuiApp/Views/ProjectBoardView.swift"
   "$TODAY_WORKFLOW_SOURCE"
-  "$SIDEBAR_SOURCE"
+  "$NAVIGATION_SOURCE"
   "$INBOX_WORKFLOW_SOURCE"
   "$ASSISTANT_QUEUE_WORKFLOW_SOURCE"
-  "$WORK_HUB_SOURCE"
-  "$PROJECTS_HUB_SOURCE"
   "$ROOT_DIR/docs/quality/accessibility-focus-paths.md"
 )
 
@@ -213,18 +218,6 @@ if ! check_source_markers \
   missing=$((missing + 1))
 fi
 if ! check_source_markers \
-  "$WORK_HUB_SOURCE" \
-  "ProjectBoardWorkHubView.swift" \
-  "${WORK_HUB_APPROVAL_FLOW_MARKERS[@]}"; then
-  missing=$((missing + 1))
-fi
-if ! check_source_markers \
-  "$PROJECTS_HUB_SOURCE" \
-  "ProjectBoardProjectsHubView.swift" \
-  "${PROJECTS_HUB_APPROVAL_FLOW_MARKERS[@]}"; then
-  missing=$((missing + 1))
-fi
-if ! check_source_markers \
   "$ASSISTANT_QUEUE_WORKFLOW_SOURCE" \
   "ProjectWorkflowAssistantQueueView.swift" \
   "${ASSISTANT_QUEUE_APPROVAL_FLOW_MARKERS[@]}"; then
@@ -233,9 +226,9 @@ fi
 
 MARKER_SELF_TEST_DIR="$(mktemp -d "${TMPDIR:-/tmp}/suisui-pseudo-voiceover.XXXXXX")"
 MARKER_SELF_TEST_FIXTURE="$MARKER_SELF_TEST_DIR/ProjectWorkflowAssistantQueueView.swift"
-SIDEBAR_MARKER_SELF_TEST_FIXTURE="$MARKER_SELF_TEST_DIR/ProjectBoardSidebarView.swift"
+NAVIGATION_MARKER_SELF_TEST_FIXTURE="$MARKER_SELF_TEST_DIR/ProjectBoardToolbarContent.swift"
 cleanup_marker_self_test() {
-  rm -f -- "$MARKER_SELF_TEST_FIXTURE" "$SIDEBAR_MARKER_SELF_TEST_FIXTURE"
+  rm -f -- "$MARKER_SELF_TEST_FIXTURE" "$NAVIGATION_MARKER_SELF_TEST_FIXTURE"
   rmdir -- "$MARKER_SELF_TEST_DIR" 2>/dev/null || true
 }
 trap cleanup_marker_self_test EXIT
@@ -255,46 +248,56 @@ if [[ -f "$ASSISTANT_QUEUE_WORKFLOW_SOURCE" ]]; then
   fi
 fi
 
-if [[ -f "$SIDEBAR_SOURCE" ]]; then
+if [[ -f "$NAVIGATION_SOURCE" ]]; then
   grep -F -v -- \
-    '.accessibilityIdentifier(accessibilityIdentifier(for: item.id))' \
-    "$SIDEBAR_SOURCE" > "$SIDEBAR_MARKER_SELF_TEST_FIXTURE"
+    '.accessibilityIdentifier("place-\(place.rawValue)")' \
+    "$NAVIGATION_SOURCE" > "$NAVIGATION_MARKER_SELF_TEST_FIXTURE"
   if check_source_markers \
-    "$SIDEBAR_MARKER_SELF_TEST_FIXTURE" \
-    "sidebar negative marker self-test fixture" \
-    "${SIDEBAR_ACCESSIBILITY_MARKERS[@]}" 2>/dev/null; then
-    echo "BLOCKER: sidebar accessibility gate accepted a fixture with a missing modifier hookup" >&2
+    "$NAVIGATION_MARKER_SELF_TEST_FIXTURE" \
+    "navigation negative marker self-test fixture" \
+    "${NAVIGATION_ACCESSIBILITY_MARKERS[@]}" 2>/dev/null; then
+    echo "BLOCKER: navigation accessibility gate accepted a fixture with a missing modifier hookup" >&2
     missing=$((missing + 1))
   fi
-fi
-
-if [[ ! -f "$TODAY_WORKFLOW_SOURCE" ]]; then
-  echo "BLOCKER: Today workflow source is missing: $TODAY_WORKFLOW_SOURCE" >&2
-  missing=$((missing + 1))
-else
-  for identifier in "${TODAY_UI_ACCESSIBILITY_IDENTIFIERS[@]}"; do
-    if ! grep -F ".accessibilityIdentifier(\"$identifier\")" "$TODAY_WORKFLOW_SOURCE" >/dev/null; then
-      echo "BLOCKER: Today UI accessibilityIdentifier missing from ProjectWorkflowTodayView.swift: $identifier" >&2
-      missing=$((missing + 1))
-    fi
-  done
 fi
 
 if ! check_source_markers \
-  "$SIDEBAR_SOURCE" \
-  "ProjectBoardSidebarView.swift" \
-  "${SIDEBAR_ACCESSIBILITY_MARKERS[@]}"; then
+  "$TODAY_WORKFLOW_SOURCE" \
+  "ProjectWorkflowTodayView.swift" \
+  "${TODAY_WORKFLOW_MARKERS[@]}"; then
+  missing=$((missing + 1))
+fi
+if ! check_source_markers \
+  "$TODAY_DASHBOARD_SOURCE" \
+  "TodayDashboardView.swift" \
+  "${TODAY_DASHBOARD_MARKERS[@]}"; then
+  missing=$((missing + 1))
+fi
+if ! check_source_markers \
+  "$TODAY_NEXT_ACTION_SOURCE" \
+  "TodayNextActionCard.swift" \
+  "${TODAY_NEXT_ACTION_MARKERS[@]}"; then
+  missing=$((missing + 1))
+fi
+if ! check_source_markers \
+  "$TODAY_CAPTURE_SOURCE" \
+  "ProjectBoardComposer.swift" \
+  "${TODAY_CAPTURE_MARKERS[@]}"; then
   missing=$((missing + 1))
 fi
 
-if [[ ! -f "$SIDEBAR_DESTINATION_SOURCE" ]]; then
-  echo "BLOCKER: sidebar destination source is missing: $SIDEBAR_DESTINATION_SOURCE" >&2
+if ! check_source_markers \
+  "$NAVIGATION_SOURCE" \
+  "ProjectBoardToolbarContent.swift" \
+  "${NAVIGATION_ACCESSIBILITY_MARKERS[@]}"; then
   missing=$((missing + 1))
-else
-  if ! awk '/case \.today:/ { foundCase = 1; next } foundCase && /"today"/ { foundValue = 1; exit } END { exit !(foundCase && foundValue) }' "$SIDEBAR_DESTINATION_SOURCE"; then
-    echo "BLOCKER: Today sidebar accessibilityIdentifier suffix mapping is missing from ProjectBoardSelectionPersistence.swift" >&2
-    missing=$((missing + 1))
-  fi
+fi
+
+if ! check_source_markers \
+  "$NAVIGATION_DESTINATION_SOURCE" \
+  "ProjectBoardPlaces.swift" \
+  "${NAVIGATION_DESTINATION_MARKERS[@]}"; then
+  missing=$((missing + 1))
 fi
 
 if [[ "$missing" -gt 0 ]]; then

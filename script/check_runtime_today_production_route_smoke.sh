@@ -108,7 +108,7 @@ small_fixture_missed_due_at=""
 seed_project_id=""
 route_id=""
 route_destination=""
-route_sidebar_marker=""
+route_navigation_marker=""
 route_content_marker=""
 route_text=""
 route_failure_category=""
@@ -253,9 +253,9 @@ capture_runtime_route_diagnostics() {
 capture_failure_artifact() {
   local reason="$1"
   mkdir -p "$case_artifact_dir/ax-probes"
-  printf 'status=failed\nreason=%s\nfailure_category=%s\nfailure_reason=%s\nfixture=%s\nlocale=%s\nlanguage_preference=%s\nroute=%s\ndestination=%s\nsidebar_marker=%s\ncontent_marker=%s\n' \
+  printf 'status=failed\nreason=%s\nfailure_category=%s\nfailure_reason=%s\nfixture=%s\nlocale=%s\nlanguage_preference=%s\nroute=%s\ndestination=%s\nnavigation_marker=%s\ncontent_marker=%s\n' \
     "$reason" "${route_failure_category:-unknown}" "${route_failure_reason:-$reason}" "${fixture:-unknown}" "${locale_label:-unknown}" "${locale:-unknown}" \
-    "${route_id:-none}" "${route_destination:-none}" "${route_sidebar_marker:-none}" "${route_content_marker:-none}" >"$case_artifact_dir/summary.txt"
+    "${route_id:-none}" "${route_destination:-none}" "${route_navigation_marker:-none}" "${route_content_marker:-none}" >"$case_artifact_dir/summary.txt"
   capture_sanitized_processes
   capture_sanitized_windows
   capture_runtime_route_diagnostics || true
@@ -365,7 +365,9 @@ VALUES ((SELECT id FROM projects WHERE source_command='runtime-today-production-
        ((SELECT id FROM projects WHERE source_command='runtime-today-production-route' AND title='fixture-project-2'), 'fixture-done-1', 'completed', NULL, '$today_due_at', CURRENT_TIMESTAMP, 'low', 'runtime-today-production-route', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
        ((SELECT id FROM projects WHERE source_command='runtime-today-production-route' AND title='fixture-project-3'), 'fixture-today-3', 'planned', NULL, '$today_due_at', NULL, 'high', 'runtime-today-production-route', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
        ((SELECT id FROM projects WHERE source_command='runtime-today-production-route' AND title='fixture-project-3'), 'fixture-later-2', 'backlog', NULL, NULL, NULL, 'medium', 'runtime-today-production-route', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
-       ((SELECT id FROM projects WHERE source_command='runtime-today-production-route' AND title='fixture-project-1'), 'fixture-catch-up-1', 'planned', NULL, '$missed_due_at', NULL, 'high', 'runtime-today-production-route', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+       ((SELECT id FROM projects WHERE source_command='runtime-today-production-route' AND title='fixture-project-1'), 'fixture-catch-up-1', 'planned', NULL, '$missed_due_at', NULL, 'high', 'runtime-today-production-route', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+       -- Today leads with one overdue task, so a second one is what waits in the deck.
+       ((SELECT id FROM projects WHERE source_command='runtime-today-production-route' AND title='fixture-project-2'), 'fixture-catch-up-2', 'planned', NULL, '$missed_due_at', NULL, 'medium', 'runtime-today-production-route', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
 COMMIT;
 SQL
   then
@@ -385,8 +387,8 @@ verify_small_fixture_today_data() {
 verify_small_fixture_catch_up_data() {
   local due_at="$1"
   local missed_task_count
-  missed_task_count="$("$SQLITE3" "$database_path" "SELECT COUNT(*) FROM tasks WHERE source_command='runtime-today-production-route' AND title='fixture-catch-up-1' AND due_at='$due_at' AND status IN ('planned', 'in_progress') AND completed_at IS NULL;")"
-  [[ "$missed_task_count" == "1" ]]
+  missed_task_count="$("$SQLITE3" "$database_path" "SELECT COUNT(*) FROM tasks WHERE source_command='runtime-today-production-route' AND title LIKE 'fixture-catch-up-%' AND due_at='$due_at' AND status IN ('planned', 'in_progress') AND completed_at IS NULL;")"
+  [[ "$missed_task_count" == "2" ]]
 }
 
 locale_label_for() {
@@ -424,7 +426,7 @@ wait_for_marker_until() {
 }
 
 wait_for_required_markers() {
-  wait_for_marker_until "project-board-sidebar-toggle" "" "$case_deadline"
+  wait_for_marker_until "project-board-more-menu" "" "$case_deadline"
   wait_for_marker_until "today-workflow" "$expected_today_label" "$case_deadline"
 }
 
@@ -490,36 +492,29 @@ verify_today_action_contract() {
 route_text_for() {
   local route="$1"
   case "$route:$locale_label" in
-    secretary:en) printf '%s' "Conversation" ;;
-    secretary:ja) printf '%s' "会話" ;;
+    # The panel's structural marker is this sentence, not the panel title.
+    secretary:en) printf '%s' "Nothing changes until you say OK." ;;
+    secretary:ja) printf '%s' "「OK」を押すまで、何も変わりません。" ;;
     inbox:en) printf '%s' "Inbox" ;;
-    inbox:ja) printf '%s' "インボックス" ;;
+    inbox:ja) printf '%s' "受信箱" ;;
     today:en) printf '%s' "Today" ;;
     today:ja) printf '%s' "今日" ;;
-    work:en) printf '%s' "Work" ;;
-    work:ja) printf '%s' "仕事" ;;
     projects:en) printf '%s' "Projects" ;;
     projects:ja) printf '%s' "プロジェクト" ;;
+    all-projects:en) printf '%s' "Projects" ;;
+    all-projects:ja) printf '%s' "プロジェクト" ;;
     review:en) printf '%s' "Review" ;;
     review:ja) printf '%s' "確認" ;;
     review-schedule:en) printf '%s' "Schedule" ;;
     review-schedule:ja) printf '%s' "予定" ;;
     review-completed:en) printf '%s' "Completed" ;;
     review-completed:ja) printf '%s' "完了" ;;
-    review-automation:en) printf '%s' "Automation Activity" ;;
-    review-automation:ja) printf '%s' "自動化アクティビティ" ;;
+    review-automation:en) printf '%s' "What ran automatically" ;;
+    review-automation:ja) printf '%s' "自動で行ったこと" ;;
     review-assistant-queue:en) printf '%s' "Pending Actions" ;;
-    review-assistant-queue:ja) printf '%s' "保留中のアクション" ;;
+    review-assistant-queue:ja) printf '%s' "確認待ち" ;;
     smart-list:en) printf '%s' "Due this week" ;;
     smart-list:ja) printf '%s' "今週締切" ;;
-    work-inbox:en) printf '%s' "Inbox" ;;
-    work-inbox:ja) printf '%s' "インボックス" ;;
-    work-projects:en) printf '%s' "Projects" ;;
-    work-projects:ja) printf '%s' "プロジェクト" ;;
-    work-completed:en) printf '%s' "Completed" ;;
-    work-completed:ja) printf '%s' "完了" ;;
-    work-pending-actions:en) printf '%s' "Pending Actions" ;;
-    work-pending-actions:ja) printf '%s' "保留中のアクション" ;;
     project:*|inspector:*) printf '%s' "fixture-project-1" ;;
     *) return 1 ;;
   esac
@@ -531,10 +526,10 @@ record_route_evidence() {
   local reason="$3"
   local evidence_file="$case_artifact_dir/route-evidence.tsv"
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-    "$status" "$route_id" "$route_destination" "$route_sidebar_marker" "$route_content_marker" "$route_text" "$category" "$reason" >>"$evidence_file"
+    "$status" "$route_id" "$route_destination" "$route_navigation_marker" "$route_content_marker" "$route_text" "$category" "$reason" >>"$evidence_file"
   {
-    printf 'status=%s\nroute=%s\ndestination=%s\nsidebar_marker=%s\ncontent_marker=%s\ntext=%s\nfailure_category=%s\nfailure_reason=%s\n' \
-      "$status" "$route_id" "$route_destination" "$route_sidebar_marker" "$route_content_marker" "$route_text" "$category" "$reason"
+    printf 'status=%s\nroute=%s\ndestination=%s\nnavigation_marker=%s\ncontent_marker=%s\ntext=%s\nfailure_category=%s\nfailure_reason=%s\n' \
+      "$status" "$route_id" "$route_destination" "$route_navigation_marker" "$route_content_marker" "$route_text" "$category" "$reason"
   } >"$route_artifact_dir/summary.txt"
 }
 
@@ -543,8 +538,8 @@ fail_route() {
   local reason="${2:-route-${route_id}-${route_failure_category}}"
   route_failure_reason="$reason"
   ax_emit_failure_category "$route_failure_category" "$reason"
-  printf 'failure_route=%s\nfailure_destination=%s\nfailure_sidebar_marker=%s\nfailure_content_marker=%s\n' \
-    "$route_id" "$route_destination" "$route_sidebar_marker" "$route_content_marker" >&2
+  printf 'failure_route=%s\nfailure_destination=%s\nfailure_navigation_marker=%s\nfailure_content_marker=%s\n' \
+    "$route_id" "$route_destination" "$route_navigation_marker" "$route_content_marker" >&2
   record_route_evidence "failed" "$route_failure_category" "$reason"
   capture_failure_artifact "$reason"
   terminate_app
@@ -673,16 +668,12 @@ launch_route_and_wait_for_markers() {
   # its AX route subtree is queryable; only a window-classified failure gets
   # one clean relaunch below.
   case_deadline=$((SECONDS + RUNTIME_TIMEOUT_SECONDS))
-  if [[ "$route_id" != "inbox" && "$route_id" != "work-inbox" ]]; then
-    # Inbox owns its reference-matched sort/filter header and intentionally
-    # hides the native window toolbar. Other routes prove the remaining
-    # sidebar toggle before their route-specific AX contract.
-    if ! wait_for_marker_until "project-board-sidebar-toggle" "" "$case_deadline"; then
-      route_failure_category="$(ax_classify_marker_failure "$last_marker_probe_file" "$app_pid")"
-      return 1
-    fi
+  # Every route, Inbox included, keeps the More menu in the toolbar.
+  if ! wait_for_marker_until "project-board-more-menu" "" "$case_deadline"; then
+    route_failure_category="$(ax_classify_marker_failure "$last_marker_probe_file" "$app_pid")"
+    return 1
   fi
-  if ! wait_for_marker_until "$route_sidebar_marker" "" "$case_deadline"; then
+  if ! wait_for_marker_until "$route_navigation_marker" "" "$case_deadline"; then
     route_failure_category="$(ax_classify_marker_failure "$last_marker_probe_file" "$app_pid")"
     return 1
   fi
@@ -696,7 +687,7 @@ launch_route_and_wait_for_markers() {
 run_route() {
   route_id="$1"
   route_destination="$2"
-  route_sidebar_marker="$3"
+  route_navigation_marker="$3"
   route_content_marker="$4"
   route_text="$5"
   local keep_app_running="${6:-0}"
@@ -746,8 +737,8 @@ run_route() {
   fi
 
   record_route_evidence "passed" "none" "none"
-  printf 'OK: route=%s destination=%s sidebar=%s content=%s text=%s\n' \
-    "$route_id" "$route_destination" "$route_sidebar_marker" "$route_content_marker" "$route_text"
+  printf 'OK: route=%s destination=%s navigation=%s content=%s text=%s\n' \
+    "$route_id" "$route_destination" "$route_navigation_marker" "$route_content_marker" "$route_text"
   if [[ "$keep_app_running" != "1" ]]; then
     terminate_app
     # Propagate the post-route write-lock probe. A swallowed failure here
@@ -764,11 +755,11 @@ run_route() {
 navigate_to_seed_project() {
   local marker
   local required_text
-  local project_row_identifier="project-sidebar-row-$seed_project_id"
+  local project_row_identifier="projects-portfolio-open-$seed_project_id"
 
   route_id="project"
   route_destination="project:$seed_project_id"
-  route_sidebar_marker="project-board-sidebar"
+  route_navigation_marker="project-board-places"
   route_content_marker="project-board-detail"
   route_text="$(route_text_for "$route_id")"
   route_artifact_dir="$case_artifact_dir/routes/$route_id"
@@ -786,7 +777,7 @@ navigate_to_seed_project() {
   fi
 
   case_deadline=$((SECONDS + RUNTIME_TIMEOUT_SECONDS))
-  for marker in "project-board-sidebar-toggle" "$route_sidebar_marker" "$route_content_marker"; do
+  for marker in "project-board-more-menu" "$route_navigation_marker" "$route_content_marker"; do
     required_text=""
     [[ "$marker" == "$route_content_marker" ]] && required_text="$route_text"
     if ! wait_for_marker_until "$marker" "$required_text" "$case_deadline"; then
@@ -796,8 +787,8 @@ navigate_to_seed_project() {
     fi
   done
   record_route_evidence "passed" "none" "none"
-  printf 'OK: route=%s destination=%s sidebar=%s content=%s text=%s\n' \
-    "$route_id" "$route_destination" "$route_sidebar_marker" "$route_content_marker" "$route_text"
+  printf 'OK: route=%s destination=%s navigation=%s content=%s text=%s\n' \
+    "$route_id" "$route_destination" "$route_navigation_marker" "$route_content_marker" "$route_text"
 
   route_id="inspector"
   route_content_marker="project-inspector"
@@ -811,8 +802,8 @@ navigate_to_seed_project() {
     return 1
   fi
   record_route_evidence "passed" "none" "none"
-  printf 'OK: route=%s destination=%s sidebar=%s content=%s text=%s\n' \
-    "$route_id" "$route_destination" "$route_sidebar_marker" "$route_content_marker" "$route_text"
+  printf 'OK: route=%s destination=%s navigation=%s content=%s text=%s\n' \
+    "$route_id" "$route_destination" "$route_navigation_marker" "$route_content_marker" "$route_text"
 
   terminate_app
   # Same write-lock probe as `run_route`; its failure must reach the caller so
@@ -827,32 +818,29 @@ navigate_to_seed_project() {
 run_normal_routes() {
   local route_spec
   local route_destination_value
-  local route_sidebar_marker_value
+  local route_navigation_marker_value
   local route_content_marker_value
   local keep_app_running
   local routes=(
-    # At the canonical 1024px smoke width NavigationSplitView may compact the
-    # outer primary sidebar. Work routes therefore prove their visible compact
-    # chooser; Secretary/Schedule prove the shared sidebar toggle plus content.
-    # At this width Secretary exposes the conversation workspace rather than the wider Quick Capture header.
-    "secretary|secretary|project-board-sidebar-toggle|voice-conversation-workspace"
-    "review-schedule|schedule|project-board-sidebar-toggle|schedule-workflow"
-    "work|work|work-hub-compact-navigation|work-hub"
-    "today|today|work-hub-compact-navigation|today-workflow"
-    "work-inbox|inbox|work-hub-compact-navigation|inbox-workflow"
-    "work-projects|projects|work-hub-compact-navigation|projects-portfolio-overview"
-    "smart-list|smart-list-v1:cHJlc2V0LWR1ZS10aGlzLXdlZWs=|work-hub-compact-navigation|smart-list-workflow"
-    "work-completed|review:completed|work-hub-compact-navigation|done-workflow"
-    "review-assistant-queue|review:assistant-queue|work-hub-compact-navigation|assistant-queue-workflow"
-    "review-automation|review:automation|work-hub-compact-navigation|automation-activity-workflow"
+    # Every route proves the always-present More menu plus its content.
+    # "secretary" opens the conversation panel over the last place.
+    "secretary|secretary|project-board-more-menu|voice-conversation-workspace"
+    "review-schedule|schedule|project-board-more-menu|schedule-workflow"
+    "today|today|project-board-more-menu|today-workflow"
+    "inbox|inbox|project-board-more-menu|inbox-workflow"
+    "all-projects|projects|project-board-more-menu|projects-portfolio-overview"
+    "smart-list|smart-list-v1:cHJlc2V0LWR1ZS10aGlzLXdlZWs=|project-board-more-menu|smart-list-workflow"
+    "review-completed|review:completed|project-board-more-menu|done-workflow"
+    "review-assistant-queue|review:assistant-queue|project-board-more-menu|assistant-queue-workflow"
+    "review-automation|review:automation|project-board-more-menu|automation-activity-workflow"
   )
 
   for route_spec in "${routes[@]}"; do
-    IFS='|' read -r route_id route_destination_value route_sidebar_marker_value route_content_marker_value <<<"$route_spec"
+    IFS='|' read -r route_id route_destination_value route_navigation_marker_value route_content_marker_value <<<"$route_spec"
     route_text="$(route_text_for "$route_id")"
     keep_app_running=0
     [[ "$route_id" == "projects" ]] && keep_app_running=1
-    if ! run_route "$route_id" "$route_destination_value" "$route_sidebar_marker_value" "$route_content_marker_value" "$route_text" "$keep_app_running"; then
+    if ! run_route "$route_id" "$route_destination_value" "$route_navigation_marker_value" "$route_content_marker_value" "$route_text" "$keep_app_running"; then
       return 1
     fi
   done
@@ -862,7 +850,7 @@ run_normal_routes() {
   run_route \
     "project" \
     "project:$seed_project_id" \
-    "work-hub-compact-navigation" \
+    "project-board-more-menu" \
     "project-board-detail" \
     "$(route_text_for "project")"
 }
@@ -910,7 +898,7 @@ run_case() {
   route_artifact_dir=""
   route_id=""
   route_destination=""
-  route_sidebar_marker=""
+  route_navigation_marker=""
   route_content_marker=""
   route_text=""
   route_failure_category=""
@@ -952,14 +940,14 @@ run_case() {
   fi
 
   : >"$case_artifact_dir/route-evidence.tsv"
-  printf 'status\troute\tdestination\tsidebar_marker\tcontent_marker\ttext\tfailure_category\tfailure_reason\n' >"$case_artifact_dir/route-evidence.tsv"
+  printf 'status\troute\tdestination\tnavigation_marker\tcontent_marker\ttext\tfailure_category\tfailure_reason\n' >"$case_artifact_dir/route-evidence.tsv"
   if [[ "$fixture" == "small" ]]; then
     run_normal_routes || return 1
   else
     # The empty fixture preserves the Today CPU/toolbar regression gate. The
     # seeded fixture covers the complete consolidated navigation matrix in en/ja.
     route_text="$(route_text_for "today")"
-    run_route "today" "today" "work-hub-compact-navigation" "today-workflow" "$route_text" || return 1
+    run_route "today" "today" "project-board-more-menu" "today-workflow" "$route_text" || return 1
   fi
 
   printf 'status=passed\nfixture=%s\nlocale=%s\nlanguage_preference=%s\n' "$fixture" "$locale_label" "$locale" >"$case_artifact_dir/summary.txt"

@@ -36,7 +36,7 @@ public struct SmartListCriteria: Codable, Equatable, Sendable {
         timeZoneIdentifier: String
     ) -> Bool {
         // Archived projects are read-only surfaces; smart lists stay focused on
-        // actionable work, matching the board's active sidebar behavior.
+        // actionable work, matching the board's other active lists.
         if let project, project.isArchived {
             return false
         }

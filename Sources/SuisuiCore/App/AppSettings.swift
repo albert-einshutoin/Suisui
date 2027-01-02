@@ -566,7 +566,9 @@ public final class AppSettingsViewModel: ObservableObject {
     private let secretReadinessReader: any ProviderSecretReadinessReading
     private let appleSpeechReadinessProvider: @Sendable () -> AppleSpeechReadinessSnapshot
     private let systemSpeechReadinessProvider: @Sendable () -> SystemSpeechReadinessSnapshot
-    private var savedWeatherLocationPreference: WeatherLocationPreference
+    /// The values last written to (or read from) the store. Compared with
+    /// `settings` so the UI can tell the user when an edit still needs saving.
+    @Published private var savedSettings: AppSettings
     private var rejectedAIProvider: AIProvider?
     private static let settingsSaveFailureMessage = "App settings could not be saved."
     private static let apiKeySaveFailureMessage = "API key could not be saved to Keychain."
@@ -665,7 +667,7 @@ public final class AppSettingsViewModel: ObservableObject {
             voiceModelCatalog: voiceModelCatalog
         )
         self.settings = normalizedSettings
-        self.savedWeatherLocationPreference = normalizedSettings.weatherLocationPreference
+        self.savedSettings = normalizedSettings
         self.openAIAPIKeyInput = ""
         self.openAIAPIKeyStatusLabel = "Not configured"
         self.openAIAPIKeyReadinessState = .missing
@@ -1257,6 +1259,7 @@ public final class AppSettingsViewModel: ObservableObject {
                 // boundary, so disabling it must revoke persisted approval
                 // before another window can launch the old executable.
                 try settingsStore.save(settings)
+                savedSettings = settings
                 CodexExecutionApprovalChanges.invalidate()
             } catch {
                 settings = previousSettings
@@ -1347,7 +1350,8 @@ public final class AppSettingsViewModel: ObservableObject {
     public func setProfileDisplayName(_ name: String) {
         // Keep the editor draft verbatim so typing a space at the end does not
         // move the cursor or discard input before the user chooses Save.
-        settings.profileDisplayName = name
+        // An emptied field is the same as never having set a name.
+        settings.profileDisplayName = name.isEmpty ? nil : name
         clearMessages()
     }
 
@@ -1515,6 +1519,7 @@ public final class AppSettingsViewModel: ObservableObject {
                 // Persist security-sensitive revocation immediately so an
                 // already-open Voice window cannot reload stale approval.
                 try settingsStore.save(settings)
+                savedSettings = settings
                 CodexExecutionApprovalChanges.invalidate()
             } catch {
                 settings = previousSettings
@@ -1573,6 +1578,7 @@ public final class AppSettingsViewModel: ObservableObject {
         settings.approvedCodexExecutable = nil
         do {
             try settingsStore.save(settings)
+            savedSettings = settings
         } catch {
             settings = previousSettings
             errorMessage = Self.settingsSaveFailureMessage
@@ -1691,6 +1697,10 @@ public final class AppSettingsViewModel: ObservableObject {
         clearMessages()
     }
 
+    public var hasUnsavedChanges: Bool {
+        settings != savedSettings
+    }
+
     public func saveSettings() {
         if let rejectedAIProvider {
             errorMessage = unavailableMessage(for: rejectedAIProvider)
@@ -1713,9 +1723,9 @@ public final class AppSettingsViewModel: ObservableObject {
         }
 
         do {
-            let weatherLocationChanged = normalizedSettings.weatherLocationPreference != savedWeatherLocationPreference
+            let weatherLocationChanged = normalizedSettings.weatherLocationPreference != savedSettings.weatherLocationPreference
             try settingsStore.save(normalizedSettings)
-            savedWeatherLocationPreference = normalizedSettings.weatherLocationPreference
+            savedSettings = settings
             errorMessage = nil
             successMessage = "Settings saved."
             NotificationCenter.default.post(name: .suisuiGoogleCalendarReadinessDidChange, object: nil)

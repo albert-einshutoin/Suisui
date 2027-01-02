@@ -187,6 +187,36 @@ func localizedRiskLevel(_ riskLevel: RiskLevel) -> String {
     }
 }
 
+/// Read models carry the risk as text because receipts are stored redacted.
+func localizedRiskLabel(_ label: String) -> String {
+    RiskLevel(rawValue: label.lowercased()).map(localizedRiskLevel) ?? localizedDisplay(label)
+}
+
+/// Names a permission in words for review. A label this app does not know is
+/// shown as it is, so a reviewer never loses sight of a requested permission.
+func localizedCapabilityLabel(_ label: String) -> String {
+    if let tool = ActionTool(rawValue: label) {
+        return localizedActionTool(tool)
+    }
+    switch label {
+    case "permission.calendar": return localizedDisplay("Calendar access")
+    case "permission.reminders": return localizedDisplay("Reminders access")
+    case "permission.notifications": return localizedDisplay("Notifications access")
+    case "permission.fileAccess": return localizedDisplay("File access")
+    case "permission.microphone": return localizedDisplay("Microphone access")
+    case "connected_mac_required": return localizedDisplay("Connected Mac required")
+    case "provider_execution_approval": return localizedDisplay("Execution approval")
+    default: break
+    }
+    let parts = label.split(separator: ".", maxSplits: 2).map(String.init)
+    guard parts.count == 3 else { return label }
+    switch parts[0] {
+    case "mcp": return localizedDisplay("External tool: %@ / %@", parts[1], parts[2])
+    case "connector": return localizedDisplay("External service: %@ / %@", parts[1], parts[2])
+    default: return label
+    }
+}
+
 func localizedActionTool(_ tool: ActionTool) -> String {
     switch tool {
     case .projectCreate: localizedDisplay("Create project")
@@ -244,11 +274,15 @@ func localizedActionTool(_ tool: ActionTool) -> String {
     }
 }
 
+func localizedProjectTaskCounts(_ project: ProjectBoardProject) -> String {
+    let openCount = project.tasks.filter { $0.status != .done }.count
+    return localizedDisplay("%d open / %d total", openCount, project.taskCount)
+}
+
 func localizedSettingsDisplay(_ value: String) -> String {
-    let smokePrefix = "Smoke: "
-    if value.hasPrefix(smokePrefix) {
-        let status = String(value.dropFirst(smokePrefix.count))
-        return localizedDisplay("Smoke: %@", localizedSettingsDisplay(status))
+    // Core joins these prefixes to a separate status sentence.
+    for prefix in ["Smoke: ", "TTS test play failed. "] where value.hasPrefix(prefix) {
+        return localizedDisplay(prefix + "%@", localizedSettingsDisplay(String(value.dropFirst(prefix.count))))
     }
     return localizedDisplay(value)
 }

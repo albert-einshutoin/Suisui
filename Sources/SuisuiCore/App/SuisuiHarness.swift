@@ -45,9 +45,9 @@ public enum SuisuiHarnessTaskLifecycleOperation: String, Codable, CaseIterable, 
             ]
         case .create:
             [
-                "project-board-sidebar",
+                "project-board-places",
                 "project-board-detail",
-                "project-header-add-task",
+                "project-board-add-task",
                 "inline-task-title",
                 "inline-task-detail",
                 "inline-task-create"
@@ -111,12 +111,11 @@ public enum SuisuiHarnessTodayCockpitOperation: String, Codable, CaseIterable, E
         switch self {
         case .openToday:
             [
-                "work-destination-today",
+                "place-today",
                 "today-workflow"
             ]
         case .captureCommand:
             [
-                "today-primary-action",
                 "today-briefing-panel",
                 "today-command-capture-field"
             ]
@@ -130,13 +129,11 @@ public enum SuisuiHarnessTodayCockpitOperation: String, Codable, CaseIterable, E
             ]
         case .localFocusAndPlanning:
             [
-                "today-primary-action",
-                "today-flow-strip"
+                "today-primary-action"
             ]
         case .railContext:
             [
-                "today-assistant-rail",
-                "today-rail-next-action",
+                "today-plan-summary",
                 "today-rail-task-detail"
             ]
         case .railActions:
