@@ -38,6 +38,7 @@ package enum BusinessReview {
         var handoff: Handoff?
         var ledgerRevision: String?
         var decisions: DecisionLog?
+        var deliverableVersion: String?
     }
 
     struct Result: Codable {
@@ -49,6 +50,7 @@ package enum BusinessReview {
         let missing: [String]
         var recovered: ResumePolicy.State?
         var decisions: DecisionReport?
+        var deliverable: Deliverable?
     }
 
     struct Rule: Codable {
@@ -58,6 +60,8 @@ package enum BusinessReview {
 
         let operation: Operation
         let roles: [String]
+        let reportFields: [String]
+        let finishedOutcome: String?
         let columns: [String: String]
         let owner: String
         let identity: String?
@@ -65,7 +69,7 @@ package enum BusinessReview {
     }
 
     // Rules are a versioned part of the package. Input selects a rule, never a handler or permission.
-    private static func rule(for task: String) throws -> Rule {
+    static func rule(for task: String) throws -> Rule {
         guard let url = Bundle.module.url(forResource: "business-rules", withExtension: "json") else {
             throw ProductFailure.unavailable
         }
@@ -81,11 +85,13 @@ package enum BusinessReview {
         let outcome: String
         let state: State
         let operation: String?
+        let facts: [String: String]
 
-        init(_ outcome: String, _ state: State, operation: String? = nil) {
+        init(_ outcome: String, _ state: State, operation: String? = nil, facts: [String: String] = [:]) {
             self.outcome = outcome
             self.state = state
             self.operation = operation
+            self.facts = facts
         }
     }
 
@@ -94,6 +100,9 @@ package enum BusinessReview {
     }
 
     static func assess(_ request: Request, at time: Date) throws -> Result {
+        if let version = request.deliverableVersion, version != Deliverable.version {
+            throw ProductFailure.unsupported
+        }
         var input = request
         let rule = try rule(for: input.task)
         try ProductWire.require((1...1024).contains(input.request.utf8.count))
@@ -166,7 +175,12 @@ package enum BusinessReview {
         } else {
             finding = try compare(input, rule: rule, origins: origins)
         }
-        return try resolve(finding, rule: rule, request: input, covered: covered, now: now)
+        var result = try resolve(finding, rule: rule, request: input, covered: covered, now: now)
+        if request.deliverableVersion != nil {
+            // Bind the caller's original export, before TSV normalization.
+            result.deliverable = try Deliverable(request: request, result: result, facts: finding.facts)
+        }
+        return result
     }
 
     private static func resolve(_ finding: Finding, rule: Rule, request: Request,

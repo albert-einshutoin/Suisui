@@ -72,6 +72,8 @@ The products can share identity, billing, EvidenceRef, and connector contracts, 
 
 ## Implementation research
 
+The [deliverable evaluation study](../architecture/products/deliverable-evaluation.md) separates an accurate report from completed work. P0 freezes the expected report and checks every required condition. P1 replays one change at a time, including prior successes. P2 keeps decomposition and model selection offline until fresh tasks, actual charges and paired human time support a change. A score cannot grant permission, write a file or update a production policy.
+
 The [Cookout and Skills study](../architecture/products/cookout-decisions.md) covers P0 decision reuse, P1 targeted reminders and P2 evidence collection. The Mac task inspector stores review order locally and reserves one reminder for an unanswered choice. Timing requires explicit opt-in. The business review CLI stays read-only. Cross-device delivery still requires shared atomic reservations. The initial 249 work items have no matched review times. Compare new matched observations with independently checked outcomes, repeated questions and rework before claiming savings.
 
 The [haro comparison and integration tests](../architecture/products/haro.md) cover repeated operations, independent diagnosis, evidence gaps, regression after a fix and time for mandatory review. Use the local checks only with independently verified inputs. Measure premature holds, repeated work and completed costs in field data before extending automatic use. Keep the experimental C ABI and Node-API bridges out of the distribution until a consuming host needs them.

@@ -1,5 +1,7 @@
 # Graph 開発ロードマップ
 
+**2027-01-02・[成果物評価](../deliverable-evaluation.md)**　検証中に権限が変わる場合を統合試験に残す。来歴の一致から報告の真偽を断定しない。 [TokiGraphの記録](https://github.com/albert-einshutoin/TokiGraph/blob/9a2a17bcc74823e5ccce6cfe313346b1d514d1a9/docs/roadmap.md)
+
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P1）**　部分置換・並行分岐・未観測・循環を反例に残す。履歴を拡大する前に探索上限での停止と影響範囲を再測定する。
 
 **2027-01-01・[業務別検証](../business-review.md)（P1）**　業務資料をホストで選ぶ際、権限世代が変わった後の再取得と見落としを検証する。

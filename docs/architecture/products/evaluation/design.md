@@ -1,5 +1,7 @@
 # EvalFolio 設計書（Evaluation）
 
+**2027-01-02・[成果物評価](../deliverable-evaluation.md)**　成果物ごとの必須条件を全件照合する。明示失敗・重大誤認・無権限を優先し、未観測だけなら判定不能。項目数だけでは3反例を誤合格にした。 [EvalFolioの記録](https://github.com/albert-einshutoin/EvalFolio/blob/2979c1471aa48989fc94122fadeee2a33a50e348/docs/design.md)
+
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P2）**　事前に固定した判断機会を分母に、観測と独立した正解を突き合わせる。再質問、再利用、誤適用と本人の介入時間の欠測を分離する。
 
 **2027-01-01・[業務規則](../business-review.md)（P0）**　独立した操作監査と必須条件の充足を分けて確認。監査合格だけで業務の達成を宣言しない。

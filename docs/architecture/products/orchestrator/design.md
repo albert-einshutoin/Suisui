@@ -1,5 +1,7 @@
 # Yomikaji 設計書（Orchestrator）
 
+**2027-01-02・[成果物評価](../deliverable-evaluation.md)**　確認した全項目から合格したものだけを完了条件に渡す。3条件を観測して1件不合格の例は再観測になる。 [Yomikajiの記録](https://github.com/albert-einshutoin/Yomikaji/blob/1070ed0bae810c3093065ad3f49b4b1c29fed6fe/docs/design.md)
+
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　複数製品が挙げた同一の論点を1件にまとめる。確認済みの明示回答だけを再利用し、異なる回答が並ぶときは選択を本人に残す。
 
 **2027-01-01・[業務規則](../business-review.md)（P0）**　必須項目を照合してから完了する。未収集は再読、確認済みの差分は提示、未確定の操作は照会を優先。

@@ -1,5 +1,7 @@
 # 業務ルールによる読取と判定
 
+[成果物の出力と独立した再採点](deliverable-evaluation.md)は `deliverableVersion` を明示した場合に利用できる。未指定時は従来の判定結果を返す。
+
 2027-01-01　[8製品の担当](README.md) ・ [規則の一覧](../../../Sources/SuisuiCore/Resources/business-rules.json) ・ [30条件](../../../Tests/SuisuiCoreTests/Fixtures/industry-reviews.json)
 
 `suisui-cli work review` に権限確認済みの資料を渡すと、ローカルで1件の業務を判定する。[ホスト](../../../Sources/SuisuiCore/App/BusinessReview.swift)は入力以外のファイル、DB、モデル、ネットワークを使って根拠を追加しない。パッケージ内の固定規則を使う。読み取り専用で、外部への送信・返金・予約・配布・タイマー登録は行わない。既存の画面、会議確認の入口、独立製品のv1通信仕様は維持した。

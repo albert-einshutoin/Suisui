@@ -1,5 +1,7 @@
 # Agents 開発ロードマップ
 
+**2027-01-02・[成果物評価](../deliverable-evaluation.md)**　案件の混入・同値の別位置・断片の結合を回帰試験に残す。出典を独立に確認できない場合は成果物の根拠にしない。 [Mochiwazaの記録](https://github.com/albert-einshutoin/Mochiwaza/blob/9f55595301dd6d40b189d0e70021f0a4f0d1ce2f/docs/roadmap.md)
+
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　未使用の担当指定書で誤引継ぎと保留を数える。通知・割当ての実行は含めない。
 
 **2027-01-01・[業務別検証](../business-review.md)（P0）**　未使用の帳票で版や単位の揺れを検証し、未対応書式と値欠落を分ける。

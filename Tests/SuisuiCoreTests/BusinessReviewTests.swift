@@ -40,6 +40,24 @@ final class BusinessReviewTests: XCTestCase {
         }
     }
 
+    func testDeliverableIsOptInAndBoundToExactEvidence() throws {
+        func output(_ version: String?, amount: Int) throws -> [String: Any] {
+            var input = try XCTUnwrap(JSONSerialization.jsonObject(with: ProductWire.encode(fixture("trade-1"))) as? [String: Any])
+            input["deliverableVersion"] = version
+            input["docs"] = ["注文:P3\n金額:\(amount) 円\n数量:3 個", "注文:P3\n金額:\(amount) JPY\n数量:3 個"]
+            let data = try BusinessReview.review(JSONSerialization.data(withJSONObject: input))
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        }
+        XCTAssertNil(try output(nil, amount: 12_000)["deliverable"])
+        XCTAssertThrowsError(try output("review-v2", amount: 12_000))
+        let first = try XCTUnwrap(output("review-v1", amount: 12_000)["deliverable"] as? [String: Any])
+        let second = try XCTUnwrap(output("review-v1", amount: 14_000)["deliverable"] as? [String: Any])
+        XCTAssertEqual(first["outcome"] as? String, "consistent")
+        XCTAssertEqual(second["outcome"] as? String, "consistent")
+        XCTAssertNotEqual(first["inputSHA256"] as? String, second["inputSHA256"] as? String)
+        XCTAssertFalse(String(describing: first).contains("注文:P3"))
+    }
+
     func testReviewGroupsOneOwnerQuestionAcrossProductsWithoutClosingOnRead() throws {
         let data = Data(#"""
         {

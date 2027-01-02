@@ -1,5 +1,7 @@
 # Evaluation 開発ロードマップ
 
+**2027-01-02・[成果物評価](../deliverable-evaluation.md)**　同じ採点版で保存済みの新旧成果物を再採点する。診断の項目率と全合格、業務完結は別に集計する。 [EvalFolioの記録](https://github.com/albert-einshutoin/EvalFolio/blob/2979c1471aa48989fc94122fadeee2a33a50e348/docs/roadmap.md)
+
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P2）**　業種別の合成試験を維持する。実運用は独立正解・人の作業時間・欠測数を添え、観測できた範囲だけを報告する。
 
 **2027-01-01・[業務別検証](../business-review.md)（P0）**　欠測を含む長期追跡で、再開・未解決・再発と本人の追加作業時間を区別する。

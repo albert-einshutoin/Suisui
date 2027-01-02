@@ -1,5 +1,7 @@
 # Loop 開発ロードマップ
 
+**2027-01-02・[成果物評価](../deliverable-evaluation.md)**　進捗あり・不明・無進捗で停止違いを測り、取消・残数ゼロでも未照合IDを保持する。自動再送を許さない。 [NemuOkiの記録](https://github.com/albert-einshutoin/NemuOki/blob/0e83e1af6b491e50a4117522ead30de9935aba74/docs/roadmap.md)
+
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　再通知の間隔と停止条件を再生する。実配信を有効にする前に発生回と通知回番号を一括確定し、並行端末で重複しないことを検査する。
 
 **2027-01-01・[業務別検証](../business-review.md)（P1）**　ホストの保存・起床に接続するときは再起動、取消、再配信後の未解決IDと予算を実測する。

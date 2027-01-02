@@ -1,5 +1,7 @@
 # Orchestrator 開発ロードマップ
 
+**2027-01-02・[成果物評価](../deliverable-evaluation.md)**　未確認と不合格を分け、期限切れで旧合格を持ち越さない。分解ごとの手数と完結を比較してから自動生成を検討する。 [Yomikajiの記録](https://github.com/albert-einshutoin/Yomikaji/blob/1070ed0bae810c3093065ad3f49b4b1c29fed6fe/docs/roadmap.md)
+
 **2027-01-02・[判断の引継ぎ](../cookout-decisions.md)（P0・P1）**　合成例の再質問と誤適用を追跡する。提示済みでも、前提版や対立する判断の組が変われば新しい問いとして扱う。
 
 **2027-01-01・[業務別検証](../business-review.md)（P0）**　追加資料で結果が変わったときに、解決した条件だけ再利用できるかを測る。
