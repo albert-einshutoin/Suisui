@@ -60,7 +60,7 @@ final class CockpitSplitClippingTests: XCTestCase {
             shortcutSettingsViewModel: ShortcutSettingsViewModel(client: IdleShortcutClient()),
             makeTextToSpeechPreviewer: { SilentPreviewer() }
         )
-        try assertTrailingMargin(0, width: settingsWidth) {
+        try assertTrailingMargin(width: settingsWidth) {
             SettingsAIFeatureView(settingsViewModel: settings, context: context)
         }
     }
@@ -80,7 +80,7 @@ final class CockpitSplitClippingTests: XCTestCase {
             performReadinessAction: { _ in },
             rerunOnboarding: {}
         )
-        try assertTrailingMargin(0, width: settingsWidth) {
+        try assertTrailingMargin(width: settingsWidth) {
             SettingsOverviewFeatureView(dependencies: dependencies)
         }
     }
@@ -145,29 +145,41 @@ final class CockpitSplitClippingTests: XCTestCase {
         for contentWidth in contentWidths {
             // A divider keeps a few points while a panel is open.
             let width = contentWidth - 8
-            let unused = max(0, width - 2 * Double(SuisuiSpacing.xl) - columnWidth)
             try assertTrailingMargin(
-                Int(SuisuiSpacing.xl) + Int(unused / 2),
                 width: Int(width),
                 publishedWidth: contentWidth,
                 file: file,
                 line: line,
+                margin: { usableWidth in
+                    let unused = max(0, usableWidth - 2 * Double(SuisuiSpacing.xl) - columnWidth)
+                    return Int(SuisuiSpacing.xl) + Int(unused / 2)
+                },
                 content: content
             )
         }
     }
 
+    /// A Mac set to always show scroll bars takes their width from whatever
+    /// scrolls: the whole page, or only the column inside its margins. Content
+    /// must then end where the bar starts. `margin` receives the page's width.
     private func assertTrailingMargin<Content: View>(
-        _ margin: Int,
         width: Int,
         publishedWidth: Double = 776,
         file: StaticString = #filePath,
         line: UInt = #line,
+        margin: (Double) -> Int = { _ in 0 },
         @ViewBuilder content: () -> Content
     ) throws {
         for scheme in [ColorScheme.light, .dark] {
             let image = try render(width: width, publishedWidth: publishedWidth, scheme: scheme, content: content)
-            let edge = width - margin
+            let bars = image.scrollBars
+            let usableWidth = bars.first { $0.upperBound == width }?.lowerBound ?? width
+            let columnEdge = usableWidth - margin(Double(usableWidth))
+            let edge = bars.first { $0.upperBound == columnEdge }?.lowerBound ?? columnEdge
+            // The bar's own track is not page content.
+            let outside = ((edge + 1)..<(width + gutter)).filter { column in
+                !bars.contains { $0.contains(column) }
+            }
             XCTAssertTrue(
                 image.hasInk(x: (edge - 6)..<(edge - 1), y: 0..<height),
                 "the rail must reach its trailing margin (\(width)pt, \(scheme))",
@@ -175,7 +187,7 @@ final class CockpitSplitClippingTests: XCTestCase {
                 line: line
             )
             XCTAssertFalse(
-                image.hasInk(x: (edge + 1)..<(width + gutter), y: 0..<height),
+                image.hasInk(x: outside, y: 0..<height),
                 "nothing may run past the trailing margin (\(width)pt, \(scheme))",
                 file: file,
                 line: line
@@ -243,15 +255,33 @@ final class CockpitSplitClippingTests: XCTestCase {
         ))
         bitmap.size = host.bounds.size
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        return RenderedDesk(bitmap: bitmap)
+        return RenderedDesk(bitmap: bitmap, scrollBars: permanentScrollBars(in: host))
+    }
+
+    /// Columns taken by vertical scroll bars that are always shown. Overlay
+    /// scroll bars float over the content and take none.
+    private func permanentScrollBars(in host: NSView) -> [Range<Int>] {
+        var bars: [Range<Int>] = []
+        var pending = host.subviews
+        while let view = pending.popLast() {
+            pending.append(contentsOf: view.subviews)
+            guard let scrollView = view as? NSScrollView,
+                  scrollView.scrollerStyle == .legacy,
+                  let scroller = scrollView.verticalScroller, scroller.isHidden == false
+            else { continue }
+            let frame = scroller.convert(scroller.bounds, to: host)
+            bars.append(Int(frame.minX.rounded())..<Int(frame.maxX.rounded()))
+        }
+        return bars
     }
 }
 
 private struct RenderedDesk {
     let bitmap: NSBitmapImageRep
+    let scrollBars: [Range<Int>]
 
     /// True when any pixel (top-left origin) differs visibly from the magenta backdrop.
-    func hasInk(x: Range<Int>, y: Range<Int>) -> Bool {
+    func hasInk(x: some Collection<Int>, y: Range<Int>) -> Bool {
         y.contains { row in
             x.contains { column in
                 guard let color = bitmap.colorAt(x: column, y: row) else { return false }

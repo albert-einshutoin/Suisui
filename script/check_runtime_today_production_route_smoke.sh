@@ -492,8 +492,9 @@ verify_today_action_contract() {
 route_text_for() {
   local route="$1"
   case "$route:$locale_label" in
-    secretary:en) printf '%s' "Conversation" ;;
-    secretary:ja) printf '%s' "会話" ;;
+    # The panel's structural marker is this sentence, not the panel title.
+    secretary:en) printf '%s' "Nothing changes until you say OK." ;;
+    secretary:ja) printf '%s' "「OK」を押すまで、何も変わりません。" ;;
     inbox:en) printf '%s' "Inbox" ;;
     inbox:ja) printf '%s' "受信箱" ;;
     today:en) printf '%s' "Today" ;;

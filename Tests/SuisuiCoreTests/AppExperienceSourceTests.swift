@@ -793,6 +793,23 @@ final class AppExperienceSourceTests: XCTestCase {
         )
         XCTAssertTrue(script.contains(#"review-assistant-queue:en) printf '%s' "Pending Actions""#))
         XCTAssertTrue(script.contains(#"review-assistant-queue:ja) printf '%s' "確認待ち""#))
+        // The smoke reads the text inside the marked element, so it has to
+        // expect the sentence that carries the conversation's marker.
+        let conversation = try readPackageFile("Sources/SuisuiApp/Views/VoiceTaskConversationWorkspaceView.swift")
+        let marker = try XCTUnwrap(conversation.range(of: #".accessibilityIdentifier("voice-conversation-workspace")"#))
+        let sentence = "Nothing changes until you say OK."
+        let markedText = try XCTUnwrap(
+            conversation.range(of: "Text(\"", options: .backwards, range: conversation.startIndex..<marker.lowerBound)
+        )
+        XCTAssertTrue(conversation[markedText.upperBound...].hasPrefix(sentence + "\")"))
+        for language in ["en", "ja"] {
+            let strings = try readPackageFile("Sources/SuisuiApp/Resources/\(language).lproj/Localizable.strings")
+            let shown = try XCTUnwrap(
+                strings.components(separatedBy: "\n").first { $0.hasPrefix("\"\(sentence)\" = ") }?
+                    .components(separatedBy: "\"").dropFirst(3).first
+            )
+            XCTAssertTrue(script.contains("secretary:\(language)) printf '%s' \"\(shown)\""))
+        }
         XCTAssertFalse(routeRows.contains { $0.contains("sidebar-destination-review") })
         XCTAssertTrue(script.contains("navigate_to_seed_project()"))
         XCTAssertTrue(script.contains("\"project:$seed_project_id\""))
