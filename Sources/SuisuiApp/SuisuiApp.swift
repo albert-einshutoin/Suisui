@@ -786,11 +786,14 @@ private final class SuisuiAppDelegate: NSObject, NSApplicationDelegate {
             forName: .suisuiDigestNotificationOpened,
             object: nil,
             queue: .main
-        ) { [weak self] _ in
+        ) { [weak self] event in
+            let review = event.object as? TaskReviewDestination
             Task { @MainActor in
-                // A digest is about today's work: land on Today, not the last
-                // visited destination, whether the window is reopened or reused.
-                _ = ProjectBoardSceneCoordinator.shared.requestOpen(route: .primary(.today))
+                if let review {
+                    TaskReviewNavigation.open(review)
+                } else {
+                    _ = ProjectBoardSceneCoordinator.shared.requestOpen(route: .primary(.today))
+                }
                 self?.ensureProjectBoardWindowIsVisible()
             }
         }

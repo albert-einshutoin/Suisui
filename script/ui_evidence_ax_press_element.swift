@@ -3,9 +3,10 @@ import AppKit
 import Foundation
 
 let countsToolbar = CommandLine.arguments.count >= 3 && CommandLine.arguments[2] == "--toolbar-count"
+let restoresBoard = CommandLine.arguments.count >= 3 && CommandLine.arguments[2] == "--restore-board"
 let readsMenuState = CommandLine.arguments.count >= 3 && CommandLine.arguments[2] == "--menu-item-state"
 let pressesMenu = CommandLine.arguments.count >= 3 && CommandLine.arguments[2] == "--menu-press"
-guard (countsToolbar ? CommandLine.arguments.count == 3 :
+guard (countsToolbar || restoresBoard ? CommandLine.arguments.count == 3 :
        readsMenuState ? CommandLine.arguments.count == 5 :
        pressesMenu ? CommandLine.arguments.count == 4 :
        CommandLine.arguments.count == 3 || (
@@ -13,7 +14,7 @@ guard (countsToolbar ? CommandLine.arguments.count == 3 :
       )),
       let rawPID = Int32(CommandLine.arguments[1]),
       rawPID > 0 else {
-    fputs("AX element press requires a pid and identifier [--exact|--center], --toolbar-count, --menu-item-state title localized-title, or --menu-press identifier.\n", stderr)
+    fputs("AX element press requires a pid and identifier [--exact|--center], --toolbar-count, --restore-board, --menu-item-state title localized-title, or --menu-press identifier.\n", stderr)
     exit(2)
 }
 
@@ -254,7 +255,7 @@ func descendants(of roots: [AXUIElement]) -> [AXUIElement] {
     return visited
 }
 
-if countsToolbar {
+if countsToolbar || restoresBoard {
     let projectBoardIdentifiers = Set(["project-board-places", "project-board-more-menu"])
     let projectBoardWindows = windows.filter { window in
         let identifiers = Set(descendants(of: [window]).compactMap {
@@ -265,6 +266,21 @@ if countsToolbar {
     guard projectBoardWindows.count == 1 else {
         fputs("Expected one PID-owned Project Board AX window, found \(projectBoardWindows.count).\n", stderr)
         exit(1)
+    }
+    if restoresBoard {
+        let board = projectBoardWindows[0]
+        guard activateTarget() else {
+            fputs("Owned Project Board application did not become active.\n", stderr)
+            exit(1)
+        }
+        AXUIElementPerformAction(board, kAXRaiseAction as CFString)
+        AXUIElementSetAttributeValue(board, kAXMainAttribute as CFString, kCFBooleanTrue)
+        guard let focused = copyAttribute(appElement, kAXFocusedWindowAttribute as CFString),
+              CFEqual(focused, board), frame(of: board) != nil, runningApp.isActive else {
+            fputs("Owned Project Board did not receive focus.\n", stderr)
+            exit(1)
+        }
+        exit(0)
     }
     let toolbars = descendants(of: projectBoardWindows).filter {
         stringValue(copyAttribute($0, kAXRoleAttribute as CFString)) == (kAXToolbarRole as String)

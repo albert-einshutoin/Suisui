@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SuisuiCore
 @preconcurrency import UserNotifications
 #if canImport(AppKit)
@@ -9,6 +10,19 @@ extension Notification.Name {
     /// Posted when the user taps (default-activates) a digest-style
     /// notification so the app shell can bring the Project Board on screen.
     static let suisuiDigestNotificationOpened = Notification.Name("dev.suisui.digestNotificationOpened")
+}
+
+@MainActor
+enum TaskReviewNavigation {
+    static var pending = ProjectBoardRequestPayloadStore<TaskReviewDestination>()
+
+    static func open(_ target: TaskReviewDestination) {
+        let id = UUID()
+        guard pending.store(target, id: id) else { return }
+        if ProjectBoardSceneCoordinator.shared.requestOpen(id: id, route: .project(target.projectID)) == nil {
+            pending.discard(id: id)
+        }
+    }
 }
 
 extension AppRuntimeFactory {
@@ -58,12 +72,25 @@ final class SuisuiNotificationResponder: NSObject, UNUserNotificationCenterDeleg
     // Deadline notifications stay useful while Suisui is frontmost; a menu
     // bar app is "running" nearly all the time, so suppressing foreground
     // banners would hide most deadline alerts.
+    private static func pendingReview(_ identifier: String) throws -> TaskReviewDestination? {
+        let db = try SQLiteConnection(path: AppRuntimeFactory.applicationDatabaseURL().path, readOnly: true)
+        return try SQLiteProjectBoardStore(connection: db).reviewDestination(notificationID: identifier)
+    }
+
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification,
-        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
-    ) {
-        completionHandler([.banner, .sound])
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        let id = notification.request.identifier
+        if id.hasPrefix("suisui-review-") {
+            do {
+                guard try Self.pendingReview(id) != nil else { return [] }
+            } catch {
+                Logger(subsystem: "dev.suisui.app", category: "task-review").error("Review unavailable.")
+                return []
+            }
+        }
+        return [.banner, .sound]
     }
 
     func userNotificationCenter(
@@ -74,6 +101,24 @@ final class SuisuiNotificationResponder: NSObject, UNUserNotificationCenterDeleg
         let actionIdentifier = response.actionIdentifier
         let content = response.notification.request.content
         let requestIdentifier = response.notification.request.identifier
+
+        if requestIdentifier.hasPrefix("suisui-review-") {
+            guard actionIdentifier == UNNotificationDefaultActionIdentifier else { completionHandler(); return }
+            let completion = UncheckedSendableCompletion(run: completionHandler)
+            Task.detached(priority: .userInitiated) {
+                defer { completion.run() }
+                do {
+                    guard let target = try Self.pendingReview(requestIdentifier) else { return }
+                    await MainActor.run {
+                        NSApp.activate(ignoringOtherApps: true)
+                        NotificationCenter.default.post(name: .suisuiDigestNotificationOpened, object: target)
+                    }
+                } catch {
+                    Logger(subsystem: "dev.suisui.app", category: "task-review").error("Review unavailable.")
+                }
+            }
+            return
+        }
 
         // Tapping a digest-style notification should land the user on the
         // Project Board, not just foreground a windowless app.

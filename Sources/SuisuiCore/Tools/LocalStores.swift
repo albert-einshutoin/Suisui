@@ -1396,9 +1396,10 @@ public final class SQLiteTaskStore: @unchecked Sendable {
         )
     }
 
-    private func delete(
+    func delete(
         id: Int64,
-        expectedSnapshotFingerprint: String?
+        expectedSnapshotFingerprint: String?,
+        beforeTaskDelete: (() throws -> Void)? = nil
     ) throws -> TaskDeletionResult {
         lock.lock()
         defer { lock.unlock() }
@@ -1423,6 +1424,7 @@ public final class SQLiteTaskStore: @unchecked Sendable {
         )
 
         try connection.transaction {
+            try beforeTaskDelete?()
             try deleteRowsIfTableExistsLocked(table: "calendar_links", where: taskPredicate, parameters: taskParameters)
             try deleteRowsIfTableExistsLocked(table: "reminder_links", where: taskPredicate, parameters: taskParameters)
             try deleteRowsIfTableExistsLocked(table: "deadline_rules", where: deadlinePredicate, parameters: deadlineParameters)
