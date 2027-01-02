@@ -99,6 +99,33 @@ extension MeetingExtraction {
             guard page.text.utf8.elementsEqual(original.utf8) else { throw ProductFailure.stale }
         }
     }
+
+    /// Verify a received extraction against one independently selected current matter.
+    /// Each returned field is an entire v1 value from one original scalar range.
+    static func artifactEvidence(_ input: Input, context: ProductContext, receivedContext: ProductContext,
+                                 sourceRef: String, requiredPages: [Int: String], requiredEdition: String?,
+                                 output: Output, requiredFields: [String]) throws -> [Field] {
+        try receivedContext.validate()
+        guard context.workId == receivedContext.workId, context.scopeRef == receivedContext.scopeRef
+        else { throw ProductFailure.denied }
+        guard context.revision == receivedContext.revision else { throw ProductFailure.stale }
+        try ProductWire.require(!requiredFields.isEmpty && requiredFields.count <= 3 &&
+            Set(requiredFields).count == requiredFields.count &&
+            requiredFields.allSatisfy { ["title", "meetingDate", "revision"].contains($0) })
+        let needs = try reviewNeeds(input, context: context, sourceRef: sourceRef,
+                                    currentRevision: context.revision, requiredPages: requiredPages,
+                                    requiredEdition: requiredEdition)
+        _ = try ProductWire.encode(output)
+        try output.validate()
+        try verify(output, for: input)
+        guard !needs.items.contains(where: { requiredFields.contains($0.field) || $0.field == "revision" && requiredEdition != nil })
+        else { throw ProductFailure.unavailable }
+        let fields = try requiredFields.map { name in
+            guard let field = output.fields.first(where: { $0.field == name }) else { throw ProductFailure.unavailable }
+            return field
+        }
+        return fields
+    }
 }
 
 extension ProductPort where P == MeetingExtraction {

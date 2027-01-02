@@ -330,6 +330,18 @@ enum EvidenceQuery: ProductKernel {
         else { throw ProductFailure.stale }
     }
 
+    // Bind both records to the host-authorized work and recheck authority even on failure.
+    static func verifyProvenance(_ recorded: Provenance?, current: Provenance?, snapshot: Snapshot,
+                                 currentSnapshot: () throws -> Snapshot) throws {
+        try snapshot.validate()
+        try snapshot.read(currentSnapshot) {
+            guard let recorded, let current else { throw ProductFailure.uncertain }
+            try snapshot.check(recorded.snapshot)
+            try snapshot.check(current.snapshot)
+            try verifyProvenance(recorded, current: current)
+        }
+    }
+
     // The host must read current authority outside the transaction that supplied the edges.
     // These are separate v1 calls, never an automatic continuation of a partial reply.
     static func collect(_ header: Input, visibleEdges: [Edge], maxPages: Int, maxVisits: Int,

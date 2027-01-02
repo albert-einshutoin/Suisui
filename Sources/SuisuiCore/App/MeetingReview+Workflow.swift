@@ -90,6 +90,8 @@ extension MeetingReview {
         // Pinned by the scorer when reading the report, independently of today's graph.
         let scoredVersions: [String: String]  // Report artifact ID to immutable version.
         let recorded, current: [String: EvidenceQuery.Provenance]  // Keyed by required branch.
+        let graph: EvidenceQuery.Snapshot
+        let currentGraph: @Sendable () throws -> EvidenceQuery.Snapshot
 
         var causes: CauseHistory?
 
@@ -105,18 +107,20 @@ extension MeetingReview {
                 guard !results.isEmpty, results.allSatisfy({ $0.outcome == .improved }) else { return false }
             }
             // A pass from another report, even in the same scope, proves nothing about this work.
+            try context.checkOrigin(workId: graph.workId, scopeRef: graph.scopeRef, revision: graph.revision)
+            guard graph.startId == context.workId, graph.sourceRevision == context.revision else {
+                throw ProductFailure.stale
+            }
             let requirements = Dictionary(uniqueKeysWithValues: request.required.map { ($0.branchRef, $0) })
             for check in request.checks {
                 let branch = check.branchRef
-                try EvidenceQuery.verifyProvenance(recorded[branch], current: current[branch])
+                try EvidenceQuery.verifyProvenance(recorded[branch], current: current[branch],
+                                                   snapshot: graph, currentSnapshot: currentGraph)
                 guard let proof = current[branch] else { throw ProductFailure.uncertain }
-                let origin = proof.snapshot
-                try context.checkOrigin(workId: origin.workId, scopeRef: origin.scopeRef, revision: origin.revision)
                 let id = proof.report.artifactId
                 guard let version = scoredVersions[id] else { throw ProductFailure.uncertain }
                 try ProductWire.require(ProductWire.identifier(version))
                 guard let selected = snapshot.confirmedDocument,
-                      origin.startId == context.workId, origin.sourceRevision == context.revision,
                       proof.lineageId == check.lineageRef, proof.startedOrder == check.started,
                       proof.report.producerId == check.checkRef, id == check.evidenceRef,
                       proof.report.versionId == version,
@@ -203,14 +207,25 @@ extension MeetingReview {
         let result = try plan.explore(request, context: context, at: now, after: previous,
                                       observations: observations, limit: limit)
         guard case .reviewed(let round) = result else { return (nil, result) }
-        guard case let .selected(input, _, target, _, _) = try readSelected(snapshot, selectedDocument: selectedDocument)
+        guard case let .selected(input, output, target, _, _) = try readSelected(snapshot, selectedDocument: selectedDocument)
         else { throw ProductFailure.uncertain }
         let handoff = try MeetingExtraction.reviewHandoff(input, context: context, sourceRef: doc.documentId,
             currentRevision: doc.revision, requiredPages: [1: doc.summary], requiredEdition: target.requiredRevision,
             source: source, assignment: assignment)
-        let gaps = Set(handoff.needs.items.map(\.field))
-        guard !round.verified.contains(where: { $0.outcome == .passed && gaps.contains($0.ref) })
-        else { throw ProductFailure.uncertain }
+        let passed = round.verified.filter { $0.outcome == .passed }.map(\.ref)
+        if !passed.isEmpty {
+            let selected = ProductContext(requestId: context.requestId, scopeRef: doc.scopeRef,
+                                          workId: doc.workId, revision: doc.revision)
+            do {
+                _ = try MeetingExtraction.artifactEvidence(input, context: selected, receivedContext: context,
+                    sourceRef: doc.documentId, requiredPages: [1: doc.summary],
+                    requiredEdition: passed.contains("revision") ? target.requiredRevision : nil,
+                    output: output, requiredFields: passed)
+            } catch ProductFailure.unavailable {
+                // A host assertion without a verifiable field cannot advance the review.
+                throw ProductFailure.uncertain
+            }
+        }
         return (handoff, result)
     }
 

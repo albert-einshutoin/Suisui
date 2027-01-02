@@ -70,6 +70,22 @@ enum RunEvaluation: ProductKernel {
     }
 }
 
+extension RunEvaluation {
+    /// Grades supplied findings only. Evidence, authority and completion remain with the host.
+    static func gradeDeliverable(required: [String], satisfied: [String], failed: [String],
+                                 materialError: Bool, unauthorized: Bool) throws -> String {
+        try ProductWire.bound(required.count <= 128 && satisfied.count <= 128 && failed.count <= 128)
+        try ProductWire.require(!required.isEmpty &&
+            (required + satisfied + failed).allSatisfy(ProductWire.identifier))
+        let plan = Set(required), pass = Set(satisfied), fail = Set(failed)
+        try ProductWire.require(plan.count == required.count && pass.count == satisfied.count &&
+            fail.count == failed.count && pass.isSubset(of: plan) && fail.isSubset(of: plan) &&
+            pass.isDisjoint(with: fail))
+        if materialError || unauthorized || !fail.isEmpty { return "fail" }
+        return pass == plan ? "pass" : "unknown"
+    }
+}
+
 /// One opportunity per planned decision point, regardless of delivery or execution count.
 enum EvalFolioDecisionMetrics {
     struct Plan: Sendable {
